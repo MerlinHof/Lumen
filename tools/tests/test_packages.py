@@ -141,6 +141,14 @@ default_launcher=sorted((definition['launcher']['order'],definition['id'])
                         if definition.get('launcher',{}).get('visible'))
 default_ids=[key for _,key in default_launcher]
 assert default_ids[default_ids.index('lumen.openai')+1]=='lumen.browser'
+system_ids={'lumen.home','lumen.keyboard','lumen.lock-screen','lumen.notifications',
+            'lumen.quick-actions','lumen.reader','lumen.status-bar'}
+assert set(default_ids).isdisjoint(system_ids)
+for path in manifests:
+    definition=json.loads(path.read_text())
+    launcher=definition['launcher']
+    assert bool(launcher.get('system'))==(definition['id'] in system_ids)
+    assert launcher['visible']==(definition['id'] not in system_ids)
 ids=set()
 for manifest in manifests:
  definition=json.loads(manifest.read_text())
@@ -835,4 +843,28 @@ assert any(c.get('value')==40 and c.get('enabled')==1 for c in sliders)
 assert sum(f.get('operation')=='brightness' and f.get('text')=='70' for f in hardware)==1
 assert sum(f.get('operation')=='bluetooth' and f.get('text')=='1' for f in hardware)==1
 assert sum(f.get('operation')=='beta' and f.get('text')=='1' for f in hardware)==1
-print('PASS packaged Settings appearance, masked Wi-Fi connection and GitHub updates.')
+radio,_=app_session('lumen.settings',[
+    component('wifi'),dict(event='service',action=1,ok=1,hardware_controls=1,bluetooth=1),
+    component('tab','selected','1'),component('airplane','changed','1'),
+    dict(event='service',action=1,ok=1,hardware_controls=1,airplane=1),
+    component('tab','selected','0'),component('airplane','changed','0')])
+radio_frames=[f['ui'] for f in radio if any(c.get('id')=='tab' for c in f.get('ui',[]))]
+assert radio_frames
+for ui in radio_frames:
+    plane=[c for c in ui if c.get('id')=='airplane']
+    assert len(plane)==1 and plane[0]['y']<next(c['y'] for c in ui if c.get('id')=='tab')
+    if any(c.get('text')=='Wi-Fi and Bluetooth are off.' for c in ui):
+        assert not any(c.get('id') in ('wifi-power','bluetooth') for c in ui)
+assert [f.get('text') for f in radio if f.get('operation')=='airplane']==['1','0']
+apps,_=app_session('lumen.settings',[
+    component('manage'),dict(event='service',action=3,ok=1,count=2,movable=1,
+      id0='lumen.transfer',name0='File Transfer',version0='1',visible0=1,remove0=0,
+      id1='lumen.quick-actions',name1='Control Center',version1='1',visible1=0,remove1=0,system1=1),
+    component('visible-1','changed','1'),component('remove-1')])
+manage=apps[-1]['ui']
+assert any(c.get('text')=='Control Center' for c in manage)
+assert any(c.get('text')=='System app' for c in manage)
+assert any(c.get('id')=='visible-0' for c in manage)
+assert not any(c.get('id') in ('down-0','visible-1','up-1','remove-1') for c in manage)
+assert not any(f.get('operation')=='app_change' for f in apps)
+print('PASS packaged Settings appearance, Wi-Fi & Bluetooth tabs, app visibility, and GitHub updates.')

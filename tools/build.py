@@ -2,6 +2,7 @@
 """Build explicit source/object lists; never link stray files from an output directory."""
 import argparse,json,os,shlex,subprocess
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from concurrent.futures import ThreadPoolExecutor
 ROOT=Path(__file__).resolve().parents[1]
 def sources():
@@ -15,8 +16,21 @@ def dependencies(target):
     if target=='kindle' and not zig.is_file():raise SystemExit('Zig missing. Run python3 tools/setup.py kindle')
     return mupdf,zig,libs
 def object_path(target,source):return ROOT/'build'/target/'obj'/Path(source).with_suffix('.o')
+def write_runtime_version():
+    """Generate the C identity from the same VERSION read by release packaging."""
+    from package import validate_version
+    version=validate_version((ROOT/'VERSION').read_text().strip())
+    header=ROOT/'build/generated/lumen-version.inc'
+    content=f'#define LUMEN_VERSION "{version}"\n'
+    header.parent.mkdir(parents=True,exist_ok=True)
+    if not header.is_file() or header.read_text()!=content:
+        with NamedTemporaryFile(mode='w',dir=header.parent,prefix='.lumen-version-',delete=False) as tmp:
+            tmp.write(content)
+        os.replace(tmp.name,header)
+    return version
 def build(target,jobs=None):
     jobs=jobs or min(os.cpu_count() or 1,4)
+    write_runtime_version()
     subprocess.run([os.sys.executable,str(ROOT/"tools/embed-runtime.py")],check=True)
     subprocess.run([os.sys.executable,str(ROOT/"tools/gen-app-catalog.py")],check=True)
     mupdf,zig,libs=dependencies(target)

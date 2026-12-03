@@ -283,12 +283,13 @@ static int package_device(const char *operation,const char *data,int action,int 
         if(sscanf(data,"%11s %63s %c",verb,key,&tail)!=2)return package_acknowledge(action,0);
         int app=app_package_find(key),indices[APP_LIMIT],n=launcher_manage_indices(indices),pos=-1;
         for(int i=0;i<n;i++)if(launcher_order[indices[i]]==app){pos=i;break;}
-        if(pos<0)return package_acknowledge(action,0);
+        if(pos<0 || app_package_system_only(app))return package_acknowledge(action,0);
         if(!strcmp(verb,"remove"))return package_acknowledge(action,app_package_can_remove(app) && app_package_remove(key));
         if(!strcmp(verb,"visible"))launcher_visible[app]^=1;
         else {
             int delta=!strcmp(verb,"up") ? -1 : !strcmp(verb,"down") ? 1 : 0;
-            if(!delta || pos+delta<0 || pos+delta>=n)return package_acknowledge(action,0);
+            if(!delta || pos+delta<0 || pos+delta>=n ||
+               app_package_system_only(launcher_order[indices[pos+delta]]))return package_acknowledge(action,0);
             launcher_order[indices[pos]]=launcher_order[indices[pos+delta]];
             launcher_order[indices[pos+delta]]=app;
         }
@@ -301,13 +302,16 @@ static int package_device(const char *operation,const char *data,int action,int 
     if(apps) {
         int indices[APP_LIMIT],count=launcher_manage_indices(indices),page=atoi(data);
         if(page<0 || page>APP_LIMIT || page*8>=count)page=count ? (count-1)/8 : 0;
-        fprintf(out,",\"count\":%d,\"page\":%d",count,page);
+        int movable=0;
+        while(movable<count && !app_package_system_only(launcher_order[indices[movable]]))movable++;
+        fprintf(out,",\"count\":%d,\"page\":%d,\"movable\":%d",count,page,movable);
         for(int r=0;r<8 && page*8+r<count;r++) {
             int app=launcher_order[indices[page*8+r]];char field[32];
             snprintf(field,sizeof(field),"id%d",r);package_field(out,field,app_package_key(app));
             snprintf(field,sizeof(field),"name%d",r);package_field(out,field,tr(app_definition(app)->name));
             snprintf(field,sizeof(field),"version%d",r);package_field(out,field,app_package_version(app));
-            fprintf(out,",\"visible%d\":%d,\"remove%d\":%d",r,launcher_visible[app],r,app_package_can_remove(app));
+            fprintf(out,",\"visible%d\":%d,\"remove%d\":%d,\"system%d\":%d",r,launcher_visible[app],r,
+                    app_package_can_remove(app),r,app_package_system_only(app));
         }
     } else if(storage) {
         storage_scan();

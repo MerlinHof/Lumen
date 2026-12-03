@@ -7,7 +7,7 @@
 An illustrated Home, a shared Reader, and useful tools for a paper screen.
 
 [**Download latest stable**](https://github.com/MerlinHof/Lumen/releases/latest) ·
-[Release notes](docs/releases/8.8.md) ·
+[Release notes](docs/releases/8.9.md) ·
 [Installation](docs/installation.md) ·
 [Build](docs/building.md) ·
 [Agent guide](AGENTS.md)
@@ -67,14 +67,13 @@ Online features depend on their providers. Home Assistant and OpenAI use your
 own server or account configuration. The calendar is local. Timers provide a
 visual interruption while LUMEN is awake and cannot wake the Kindle from deep sleep.
 
-## What's new in 8.8
+## What's new in 8.9
 
-- A sharper, mostly black-and-white Control Center with a coarser checkerboard,
-  redrawn Home and Dark Mode icons, and a shortcut to the main Settings page.
-- Better recovery if a wireless update is interrupted, and validation before
-  release that checks compatibility with older updaters.
+- Fix startup after an update on Kindles with a small temporary filesystem.
+- Restore the one-pixel, pure-black Control Center checkerboard, move Airplane
+  mode above the radio tabs, and improve editing and launcher behavior.
 
-[Full 8.8 release notes](docs/releases/8.8.md) · [Version history](docs/changelog.md)
+[Full 8.9 release notes](docs/releases/8.9.md) · [Version history](docs/changelog.md)
 
 <table>
 <tr>

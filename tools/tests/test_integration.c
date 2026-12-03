@@ -497,7 +497,7 @@ int main(int argc, char **argv) {
     status_sheet_hatch(hatch_top);
     assert(ui_pixels[(hatch_top-1)*WIDTH+2]==191);
     for(int y=0;y<4;y++)for(int x=0;x<8;x++)
-        assert(ui_pixels[(hatch_top+y)*WIDTH+x]==((((x/2)^(y/2))&1) ? 0 : 191));
+        assert(ui_pixels[(hatch_top+y)*WIDTH+x]==(((x^(hatch_top+y))&1)==0 ? 0 : 191));
     shot17("control-center");
     tap17(535,100);
     assert(package_overlay_front(0)<0);
@@ -516,8 +516,14 @@ int main(int argc, char **argv) {
         "lumen.clock","lumen.todo","lumen.settings","lumen.transfer"};
     for(size_t i=0;i<sizeof(first)/sizeof(*first);i++)
         assert(!strcmp(app_package_key(home_ids[i]),first[i]));
-    int notifications=app_package_find("lumen.notifications");
-    assert(notifications>=0 && !launcher_visible[notifications]);
+    const char *system_keys[]={"lumen.home","lumen.keyboard","lumen.lock-screen","lumen.notifications",
+                              "lumen.quick-actions","lumen.reader","lumen.status-bar"};
+    for(size_t i=0;i<sizeof(system_keys)/sizeof(*system_keys);i++) {
+        int system_app=app_package_find(system_keys[i]);
+        assert(system_app>=0 && app_package_system_only(system_app) && !launcher_visible[system_app]);
+        assert(!app_package_can_remove(system_app));
+        for(int j=0;j<visible;j++)assert(home_ids[j]!=system_app);
+    }
     assert(app_package_installed(app_package_find("lumen.home")) && app_package_installed(app_package_find("lumen.transfer")));
     assert(options[OPT_APP_ICON_STYLE] == 1);
     shot17("home-engraved");

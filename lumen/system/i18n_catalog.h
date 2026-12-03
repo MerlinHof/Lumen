@@ -556,6 +556,7 @@ static const Translation translations[]={
 {"Konfiguration exportieren",{"Konfiguration exportieren","Export settings","Exporter les réglages"}},
 {"Konfiguration importieren",{"Konfiguration importieren","Import settings","Importer les réglages"}},
 {"Kontext wählen",{"Kontext wählen","Choose context","Choisir le contexte"}},
+{"Kontrollzentrum",{"Kontrollzentrum","Control Center","Centre de contrôle"}},
 {"Kopfrechnen",{"Kopfrechnen","Mental maths","Calcul mental"}},
 {"Kopieren",{"Kopieren","Copy","Copier"}},
 {"Kopiert.",{"Kopiert.","Copied.","Copié."}},

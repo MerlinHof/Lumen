@@ -376,7 +376,14 @@ static void package_paint_frame_mode(const char *text,int mode) {
                 component->top=y-8;
                 component->width=90;
                 component->height=48;
-                widget_shape(x-10,y-8,90,48,RADIUS_MEDIUM,3,0);
+                widget_shape(x-10,y-8,90,48,15,3,0);
+                /* Keep the forgiving target; invert only the rendered track. */
+                if(widget_count && widgets[widget_count-1].x==x-10 &&
+                   widgets[widget_count-1].y==y-8+ui_y_offset) {
+                    Widget *feedback=&widgets[widget_count-1];
+                    feedback->paint_x=x+18;feedback->paint_y=y+1+ui_y_offset;
+                    feedback->paint_w=48;feedback->paint_h=30;
+                }
             } else button_h(x,y,w,h,label,package_value(&j,item,"primary"));
             package_component_count++;
             continue;

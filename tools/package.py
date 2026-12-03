@@ -61,11 +61,18 @@ def add_zip_entry(archive, name, content, mode=0o644):
     info.external_attr=(stat.S_IFREG | stat.S_IMODE(mode))<<16
     archive.writestr(info,content,compress_type=zipfile.ZIP_DEFLATED,compresslevel=6)
 
+def runtime_version_present(binary, version):
+    """The native --version banner is retained in the stripped ARM executable."""
+    return f'LUMEN {version} / MuPDF '.encode('ascii') in binary
+
 def package():
     version=validate_version((ROOT/'VERSION').read_text().strip());dist=ROOT/'dist';dist.mkdir(exist_ok=True)
     tag=os.environ.get('LUMEN_RELEASE_TAG','v'+version)
     if tag not in {'v'+version,'lumen-beta'}:raise ValueError('Invalid publication tag')
     mapping=runtime_mapping();validate_runtime_mapping(mapping);validate_app_coverage(mapping)
+    native=ROOT/mapping['lumen/bin/lumen']
+    if not native.is_file() or not runtime_version_present(native.read_bytes(),version):
+        raise RuntimeError(f'Stale Kindle executable: build LUMEN {version} before packaging.')
     bundle=dist/('LUMEN-'+version);payload=bundle/'Kindle'
     if bundle.exists():shutil.rmtree(bundle)
     manifest={}

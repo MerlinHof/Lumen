@@ -2,7 +2,7 @@ static int v1_visible(int *out) {
     int n = 0;
     for (int i = 0; i < APP_LIMIT; i++) {
         int id = launcher_order[i];
-        if (app_package_foreground(id) && launcher_visible[id] && !app_package_deleted(id))
+        if (app_package_foreground(id) && !app_package_system_only(id) && launcher_visible[id] && !app_package_deleted(id))
             out[n++] = id;
     }
     return n;

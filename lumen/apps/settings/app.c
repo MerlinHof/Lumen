@@ -7,6 +7,7 @@ static const char *const preference_names[]={LUMEN_DEVICE_PREFERENCES(PREFERENCE
 #undef PREFERENCE_NAME
 static int screen,tab,page,count,prefs[sizeof(preference_names)/sizeof(*preference_names)],
     sleep_minutes=10,autostart,release_state,enabled,busy;
+static int movable_count;
 static int airplane,battery_level=-1,battery_remaining=-1,battery_charging,battery_awake;
 static int battery_low[7],battery_high[7],battery_last[7],battery_day_awake[7],battery_received;
 static int brightness=-1,bluetooth=-1,beta_updates;
@@ -16,7 +17,7 @@ static char joining_name[129],wifi_error[192];
 static int update_check_requested;
 static char version[24],new_version[24],network_name[129],total[40],sizes[5][40];
 static int ratios[5];
-static struct {char id[64],name[129],version[24];int saved,locked,connected,visible,remove;} rows[8];
+static struct {char id[64],name[129],version[24];int saved,locked,connected,visible,remove,system;} rows[8];
 static const char *word(const char *de,const char *en,const char *fr) {
     return lumen_language==1 ? en : lumen_language==2 ? fr : de;
 }
@@ -93,11 +94,6 @@ static void toggle_row(const char *id,int y,const char *title,int selected) {
     lumen_toggle_action(id,492,y+4,selected);lumen_list_divider(28,y+55,572);
 }
 static void draw_wifi(void) {
-    toggle_row("airplane",182,word("Flugmodus","Airplane mode","Mode avion"),airplane);
-    if(airplane) {
-        lumen_wrapped(30,277,540,95,word("WLAN und Bluetooth sind aus.","Wi-Fi and Bluetooth are off.","Le Wi-Fi et le Bluetooth sont désactivés."),PAINT_BODY,3);
-        return;
-    }
     toggle_row("wifi-power",244,word("WLAN","Wi-Fi","Wi-Fi"),enabled);
     if(!enabled) {
         lumen_wrapped(28,321,544,100,word("WLAN ist ausgeschaltet.","Wi-Fi is off.","Le Wi-Fi est désactivé."),PAINT_TITLE,3);
@@ -182,12 +178,18 @@ static void draw_apps(void) {
         lumen_app_icon(30,y+9,44,rows[i].id);
         lumen_text(85,y+4,240,34,rows[i].name,PAINT_BODY,0,1);
         lumen_text(85,y+36,240,24,rows[i].version,PAINT_SECONDARY,-1,1);
+        if(rows[i].system) {
+            lumen_text_right(321,y+9,192,44,word("System-App","System app","App système"),PAINT_SECONDARY);
+            ui_paint_icon_button(526,y+10,IC_LOCK);
+            lumen_list_divider(28,y+67,572);
+            continue;
+        }
         char id[24];
         if(page*8+i>0) {
             snprintf(id,sizeof(id),"up-%d",i);
             lumen_icon_action(id,329,y+10,IC_UP);
         }
-        if(page*8+i+1<count) {
+        if(page*8+i+1<movable_count) {
             snprintf(id,sizeof(id),"down-%d",i);
             lumen_icon_action(id,375,y+10,IC_DOWN);
         }
@@ -294,18 +296,13 @@ static void draw_system(void) {
 }
 static void draw_bluetooth(void) {
     const char *radio="Bluetooth";
-    if(airplane) {
-        toggle_row("airplane",182,word("Flugmodus","Airplane mode","Mode avion"),1);
-        lumen_wrapped(30,277,540,95,word("WLAN und Bluetooth sind aus.","Wi-Fi and Bluetooth are off.","Le Wi-Fi et le Bluetooth sont désactivés."),PAINT_BODY,3);
-        return;
-    }
     if(bluetooth<0) {
-        lumen_text(30,187,320,48,radio,PAINT_BODY,120,1);
-        lumen_text_right(356,187,212,48,word("Nicht verfügbar","Unavailable","Indisponible"),PAINT_SECONDARY);
-        lumen_list_divider(28,242,572);
+        lumen_text(30,244,320,48,radio,PAINT_BODY,120,1);
+        lumen_text_right(356,244,212,48,word("Nicht verfügbar","Unavailable","Indisponible"),PAINT_SECONDARY);
+        lumen_list_divider(28,299,572);
         return;
     }
-    toggle_row("bluetooth",187,radio,bluetooth);
+    toggle_row("bluetooth",244,radio,bluetooth);
     if(!bluetooth)return;
     if(bluetooth_discovery>0) {
         const char *title=bluetooth_remote ? word("Lautsprecher des Macs","Mac speaker","Enceinte du Mac") :
@@ -316,12 +313,12 @@ static void draw_bluetooth(void) {
                 word("Verbinden","Connect","Connecter")) :
             bluetooth_connected==1 ? word("Verbunden · simuliert","Connected · simulated","Connectée · simulation") :
                 word("Koppeln · simuliert","Pair · simulated","Associer · simulation");
-        lumen_list_action("bluetooth-speaker",258,64,title,detail,IC_NEXT);
+        lumen_list_action("bluetooth-speaker",315,64,title,detail,IC_NEXT);
         if(bluetooth_connected==2)lumen_schedule(350);
         return;
     }
     if(bluetooth_discovery==0)
-        lumen_button_action("bluetooth-scan",28,265,544,50,
+        lumen_button_action("bluetooth-scan",28,322,544,50,
             word("Nach Geräten suchen","Find devices","Rechercher des appareils"),0);
 }
 static void draw_content(void) {
@@ -339,8 +336,12 @@ static void draw_content(void) {
     ui_paint_heading(name(screen),0);
     if(screen==WIFI) {
         const char *tabs[]={word("WLAN","Wi-Fi","Wi-Fi"),"Bluetooth"};
-        lumen_segments("tab",28,131,544,44,tabs,2,tab);
-        if(tab)draw_bluetooth();else draw_wifi();
+        toggle_row("airplane",122,word("Flugmodus","Airplane mode","Mode avion"),airplane);
+        lumen_segments("tab",28,188,544,44,tabs,2,tab);
+        if(airplane)
+            lumen_wrapped(30,260,540,95,word("WLAN und Bluetooth sind aus.",
+                "Wi-Fi and Bluetooth are off.","Le Wi-Fi et le Bluetooth sont désactivés."),PAINT_BODY,3);
+        else if(tab)draw_bluetooth();else draw_wifi();
     }
     else if(screen==APPEARANCE)draw_appearance();
     else if(screen==TIME)draw_time();
@@ -367,7 +368,7 @@ static void read_rows(void) {
 #define GET_TEXT(field) snprintf(key,sizeof(key),#field "%d",i);lumen_string(key,rows[i].field,sizeof(rows[i].field))
 #define GET_INT(field) snprintf(key,sizeof(key),#field "%d",i);rows[i].field=lumen_number(key)
         GET_TEXT(id);GET_TEXT(name);GET_TEXT(version);
-        GET_INT(saved);GET_INT(locked);GET_INT(connected);GET_INT(visible);GET_INT(remove);
+        GET_INT(saved);GET_INT(locked);GET_INT(connected);GET_INT(visible);GET_INT(remove);GET_INT(system);
 #undef GET_TEXT
 #undef GET_INT
     }
@@ -463,7 +464,7 @@ static int component_input(void) {
         const char *verbs[]={"up","down","visible"},*prefixes[]={"up-","down-","visible-"};
         for(int i=0;i<3;i++) {
             row=row_action(id,prefixes[i],8);
-            if(row>=0 && *rows[row].id && (i==2 ? changed : clicked)) {
+            if(row>=0 && *rows[row].id && !rows[row].system && (i==2 ? changed : clicked)) {
                 app_change(verbs[i],row);
                 break;
             }
@@ -543,7 +544,13 @@ static int input(const Input *in) {
                     word("LUMEN ist aktuell.","LUMEN is up to date.","LUMEN est à jour."),0);
             }
         } else if((in->x==2 || in->x==3) && in->y) {
-            count=lumen_number("count");page=lumen_number("page");read_rows();
+            count=lumen_number("count");page=lumen_number("page");
+            if(in->x==3) {
+                movable_count=lumen_number("movable");
+                /* Older hosts don't report system rows. */
+                if(movable_count<=0)movable_count=count;
+            }
+            read_rows();
             if(in->x==2) {
                 enabled=lumen_number("enabled");busy=lumen_number("busy");airplane=lumen_number("airplane");
                 int result=lumen_number("connection");

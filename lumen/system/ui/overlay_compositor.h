@@ -243,12 +243,12 @@ static int package_overlay_front(uint64_t before) {
 static int package_overlays_allowed(void) {
     return !sleeping && !updating && !editor_ui.keyboard && !dropdown && !power_menu && !extra_ringing();
 }
-/* Two-pixel ink checks give the obscured content a paper hatching instead
- * of gray dimming. Keep the opposite checks transparent. */
+/* Keep the original one-pixel checkerboard, using black ink on alternate
+ * pixels and leaving the other pixels unchanged. */
 static void status_sheet_hatch(int top) {
     for(int y=top;y<HEIGHT;y++)
-        for(int x=0;x<WIDTH;x++)
-            if(((x/2)^((y-top)/2))&1)ui_pixels[y*WIDTH+x]=0;
+        for(int x=y&1;x<WIDTH;x+=2)
+            ui_pixels[y*WIDTH+x]=0;
 }
 static void package_overlays_draw(void) {
     int stack[MAX_PACKAGE_OVERLAYS],count=0;

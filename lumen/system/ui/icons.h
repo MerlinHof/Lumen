@@ -14,29 +14,34 @@ static void icon_native(int x, int y, int kind) {
     int c = x + 22, d = y + 22;
     switch (kind) {
     case IC_COPY:
-        outline_surface(x+15,y+6,21,26,4,0);
-        control_surface(x+7,y+13,23,26,4,255);
-        outline_surface(x+7,y+13,23,26,4,0);
+        /* Two pages and visible ink on the foreground page. */
+        outline_surface(x+15,y+5,21,28,3,0);
+        control_surface(x+7,y+12,23,28,3,255);
+        outline_surface(x+7,y+12,23,28,3,0);
+        stroke(x+12,y+23,x+24,y+23,3);
+        stroke(x+12,y+29,x+21,y+29,3);
         break;
     case IC_PASTE:
+        /* Clipboard clip and the downward insertion arrow. */
         outline_surface(x+9,y+8,26,31,4,0);
-        control_surface(x+16,y+5,12,9,3,255);
-        outline_surface(x+16,y+5,12,9,3,0);
-        stroke(x+15,y+22,x+29,y+22,2);
-        stroke(x+15,y+29,x+27,y+29,2);
+        control_surface(x+15,y+5,14,9,3,0);
+        stroke(c,y+18,c,y+31,3);
+        stroke(x+16,y+25,c,y+31,3);
+        stroke(c,y+31,x+28,y+25,3);
         break;
     case IC_SPARKLE:
-        stroke(x+19,y+6,x+23,y+17,3);stroke(x+23,y+17,x+34,y+21,3);
-        stroke(x+34,y+21,x+23,y+25,3);stroke(x+23,y+25,x+19,y+36,3);
-        stroke(x+19,y+36,x+15,y+25,3);stroke(x+15,y+25,x+4,y+21,3);
-        stroke(x+4,y+21,x+15,y+17,3);stroke(x+15,y+17,x+19,y+6,3);
-        stroke(x+35,y+5,x+35,y+15,2);stroke(x+30,y+10,x+40,y+10,2);
+        /* A speech bubble makes Ask distinct from document actions. */
+        outline_surface(x+6,y+7,32,24,5,0);
+        stroke(x+14,y+30,x+14,y+37,3);
+        stroke(x+14,y+37,x+22,y+30,3);
+        disc(x+14,y+19,2,0);disc(c,y+19,2,0);disc(x+30,y+19,2,0);
         break;
     case IC_HIGHLIGHT:
-        stroke(x+12,y+28,x+30,y+9,3);stroke(x+30,y+9,x+36,y+15,3);
-        stroke(x+36,y+15,x+19,y+33,3);stroke(x+19,y+33,x+12,y+28,3);
-        stroke(x+12,y+28,x+9,y+36,2);stroke(x+9,y+36,x+19,y+33,2);
-        stroke(x+8,y+40,x+32,y+40,2);
+        stroke(x+12,y+28,x+29,y+10,7);
+        stroke(x+28,y+10,x+34,y+15,4);
+        stroke(x+34,y+15,x+18,y+33,5);
+        stroke(x+17,y+32,x+11,y+37,3);
+        rect(x+7,y+39,30,3,0);
         break;
     case IC_AIRPLANE:
         stroke(c,y+7,c,y+37,3);

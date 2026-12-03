@@ -7,6 +7,8 @@ from pathlib import Path
 import re
 import zipfile
 
+from package import runtime_version_present
+
 
 def require(condition, message):
     if not condition:
@@ -59,6 +61,8 @@ def verify(dist, version, tag):
         binary = archive.read('payload/lumen/bin/lumen')
         require(binary[:7] == b'\x7fELF\1\1\1' and binary[16:20] == b'\2\0\x28\0',
                 'Wireless package does not contain the supported ARM executable')
+        require(runtime_version_present(binary, version),
+                f'Wireless package carries a native binary other than LUMEN {version}')
     print(f'PASS wireless metadata, legacy API and {len(files)} payload checksums ({version})')
 
 

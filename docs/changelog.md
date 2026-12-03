@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.9
+
+- [Kindle startup recovery and interface fixes](releases/8.9.md).
+
 ## 8.8
 
 - [Stability and polish](releases/8.8.md): wireless update hardening and a sharper monochrome Control Center.
