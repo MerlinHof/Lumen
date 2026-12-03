@@ -3,13 +3,14 @@
 import hashlib
 import json
 import os
+import runpy
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
+from zipfile import ZipFile
 
 from build import ROOT, dependencies
 from package import add_zip_entry
-from zipfile import ZipFile
 
 
 def build_recovery():
@@ -29,7 +30,13 @@ def build_recovery():
                ZIG_LOCAL_CACHE_DIR=str(ROOT / '.local/cache/zig-local'))
     with TemporaryDirectory() as temporary:
         temp = Path(temporary)
+        with ZipFile(archive) as release:
+            launcher = release.read('payload/lumen/launch.sh')
         (temp / 'recovery_release.h').write_text(
+            'static const unsigned char recovery_launcher[] = {\n' +
+            ',\n'.join(','.join(str(byte) for byte in launcher[i:i+24])
+                        for i in range(0,len(launcher),24)) + '\n};\n' +
+
             f'#define RECOVERY_URL "{expected_url}"\n#define RECOVERY_SHA256 "{digest}"\n'
             f'#define RECOVERY_SIZE {metadata["size"]}\n#define RECOVERY_INSTALLED {metadata["installed_size"]}\n')
         objects = []
@@ -54,6 +61,11 @@ def build_recovery():
         add_zip_entry(archive, checksum.name, checksum.read_bytes())
         script = ROOT / 'tools/install-wirelessly.py'
         add_zip_entry(archive, 'Install-LUMEN-Wirelessly.py', script.read_bytes())
+        command=runpy.run_path(str(script))['recovery_command']
+        command_text=command(output.name,checksum.read_text().split()[0])
+        if len(command_text)>=512:
+            raise RuntimeError('Recovery command exceeds the Kindle Terminal input limit.')
+        add_zip_entry(archive,'Kindle-Recovery-Command.txt',(command_text+'\n').encode())
     print(bundle)
 
 

@@ -101,4 +101,4 @@ jobs:
           fi
           if gh release view "v$VERSION" >/dev/null 2>&1; then exit 0; fi
           test -f "docs/releases/$VERSION.md"
-          gh release create "v$VERSION" --target "$(git rev-parse HEAD)" --latest --title "LUMEN $VERSION" --notes-file "docs/releases/$VERSION.md" "dist/LUMEN-$VERSION.zip" "dist/LUMEN-$VERSION.zip.sha256" "dist/LUMEN-$VERSION.lumen-system" "dist/LUMEN-$VERSION.wireless.json" "dist/LUMEN-$VERSION-sdk.zip" "dist/LUMEN-$VERSION-wireless-recovery.zip" build/apps/kindle/*/*.lumen-app
+          gh release create "v$VERSION" --target "$(git rev-parse HEAD)" --latest --title "LUMEN $VERSION" --notes-file "docs/releases/$VERSION.md" "dist/LUMEN-$VERSION.zip" "dist/LUMEN-$VERSION.zip.sha256" "dist/LUMEN-$VERSION.lumen-system" "dist/LUMEN-$VERSION.wireless.json" "dist/LUMEN-$VERSION-sdk.zip" "dist/LUMEN-$VERSION-wireless-recovery.zip" "dist/LUMEN-$VERSION-wireless-recovery.arm" build/apps/kindle/*/*.lumen-app

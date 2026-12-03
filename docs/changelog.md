@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.6
+
+- Add a paired wireless repair for older Kindles stuck while preparing an update, and run maintenance from executable temporary storage.
+
 ## 8.5
 
 - Fix opening books in the Reader after the shared selection toolbar migration.

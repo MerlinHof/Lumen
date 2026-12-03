@@ -45,18 +45,26 @@ number to the current stable release, such as `8.5.1`, and publish to the
 rolling `lumen-beta` prerelease. The workflow uploads the verified runtime before
 publishing its wireless metadata.
 
-## Wireless recovery for 8.5
+## Wireless recovery from 8.1
 
-If **Settings → System → Update** still stops while preparing the update, open
-**File Transfer** on the Kindle. On a computer on the same network, download
-and unzip `LUMEN-8.5-wireless-recovery.zip` from the 8.5 release. Open Terminal
-in the extracted folder, run this command with the address shown on the Kindle,
-and enter the pairing code when prompted.
+If LUMEN 8.1 stops at “Preparing,” open **File Transfer** on the Kindle.
+On a computer on the same network, unzip the 8.6 wireless recovery kit and
+run the following command from the extracted folder using the address shown
+on the Kindle. Enter its pairing code when prompted.
 
 ```sh
-python3 Install-LUMEN-Wirelessly.py LUMEN-8.5-wireless-recovery.arm http://KINDLE-IP:PORT
+python3 Install-LUMEN-Wirelessly.py LUMEN-8.6-wireless-recovery.arm http://KINDLE-IP:PORT
 ```
 
-The recovery program downloads the verified stable package directly on the
-Kindle and uses the same full-install journal. Leave the Kindle connected to
-Wi-Fi as it installs and restarts.
+Wait until the script says the update is ready. Exit LUMEN to the Kindle home
+screen and open LUMEN again. The repaired launcher applies the verified
+package and retains the normal rollback journal. The Kindle’s built-in
+Terminal also supports the same preparation command, which is provided in
+`Kindle-Recovery-Command.txt` and available with `--command`. Restart only once the log at
+`/mnt/us/lumen/update-recovery.log` says `LUMEN RECOVERY READY`.
+
+The 8.1 Settings updater requires an executable copy under the Kindle's
+user-storage directory. Its previous File Transfer installer also executed
+the updater from that directory. The recovery path uses File Transfer’s
+paired Terminal to run the verified repair from temporary executable storage,
+while keeping books, notes and settings on the Kindle.

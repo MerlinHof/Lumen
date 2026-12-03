@@ -6,6 +6,7 @@ mkdir /tmp/lumen-session 2>/dev/null || exit 0
 # Record ownership so unrelated processes are never signalled on cleanup.
 native_pid=
 pillow_disabled=0
+updater=
 
 cleanup() {
     trap '' TERM
@@ -38,7 +39,7 @@ cleanup() {
             ;;
         esac
     fi
-    rm -f /tmp/lumen-session/system-installer
+    [ -z "$updater" ] || rm -f "$updater"
     rmdir /tmp/lumen-session 2>/dev/null
 
 }
@@ -74,12 +75,20 @@ lipc-set-prop -i com.lab126.powerd preventScreenSaver 0
 while :; do
     rm -f .update/relaunch
     recovered=0
+    if [ -f .update/recovery-ready ]; then
+        lipc-set-prop -i com.lab126.powerd preventScreenSaver 1
+        if [ -z "$updater" ]; then updater=$(mktemp /var/tmp/lumen-installer.XXXXXX) || exit 1; fi
+        if ! { cp .update/recovery-installer "$updater" && chmod 700 "$updater" && "$updater" --recover-pending; }; then
+            echo 'Wireless recovery did not complete. Keeping the last usable runtime.'
+            recovered=1
+        fi
+    fi
     if [ -f .update/system-ready ]; then
         lipc-set-prop -i com.lab126.powerd preventScreenSaver 1
     fi
-    updater=/tmp/lumen-session/system-installer
     if [ -f .update/system-installer ] &&
        { [ -f .update/system-ready ] || [ -f .update/system-journal ] || [ -f .update/system-starting ]; }; then
+        if [ -z "$updater" ]; then updater=$(mktemp /var/tmp/lumen-installer.XXXXXX) || exit 1; fi
         cp .update/system-installer "$updater" && chmod 700 "$updater" || exit 1
         if [ -f .update/system-starting ]; then
             "$updater" --system-rollback || exit 1
@@ -99,7 +108,8 @@ while :; do
     lipc-set-prop -i com.lab126.powerd preventScreenSaver 0
     rollback_wireless || exit 1
     if [ -f .update/approved ]; then
-        if ! bin/lumen --apply-wireless; then
+        if [ -z "$updater" ]; then updater=$(mktemp /var/tmp/lumen-installer.XXXXXX) || exit 1; fi
+        if ! { cp bin/lumen "$updater" && chmod 700 "$updater" && "$updater" --apply-wireless; }; then
             echo 'wireless update rejected'
             rm -f .update/approved .update/incoming .update/received
             rollback_wireless || exit 1
