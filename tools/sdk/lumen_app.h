@@ -150,6 +150,12 @@ static inline void lumen_select_menu(const char **options,const int *icons,int c
 static inline void lumen_select_anchored(const char **options,int count,int selected,int action,const char *anchor) {
  lumen_select_menu(options,NULL,count,selected,action,anchor);
 }
+static inline void lumen_select_reader_fonts(const char **options,int count,int selected,int action,const char *anchor) {
+ fputs("{\"request\":\"select\",\"reader_fonts\":true,\"options\":[",stdout);
+ for(int i=0;i<count;i++){if(i)putchar(',');lumen_json(options[i]);}
+ printf("],\"selected\":%d,\"action\":%d,\"anchor\":",selected,action);
+ lumen_json(anchor);puts("}");fflush(stdout);
+}
 static void lumen_select(const char **options,int count,int selected,int action) {
  lumen_select_anchored(options,count,selected,action,NULL);
 }
@@ -298,6 +304,13 @@ static inline void lumen_slider(const char *id,int x,int y,int w,int h,const cha
  fputs(",\"suffix\":",stdout);lumen_json(suffix);
  fputs(",\"unavailable\":",stdout);lumen_json(unavailable);
  printf(",\"min\":%d,\"max\":%d,\"step\":%d,\"value\":%d,\"enabled\":%d}",
+        minimum,maximum,step,value,!!enabled);
+}
+static inline void lumen_slider_full(const char *id,int x,int y,int w,int h,
+                                     int minimum,int maximum,int step,int value,int enabled) {
+ lumen_cmd("component_slider",x,y,w,h);
+ fputs(",\"id\":",stdout);lumen_json(id);
+ printf(",\"min\":%d,\"max\":%d,\"step\":%d,\"value\":%d,\"enabled\":%d,\"wide\":1}",
         minimum,maximum,step,value,!!enabled);
 }
 static void lumen_segments(const char *id,int x,int y,int w,int h,const char **labels,int count,int selected) {

@@ -1,7 +1,7 @@
 /* Keep the current miniature and its neighbors across status/slider redraws. */
-enum { PREVIEW_W=302, PREVIEW_H=414 };
+enum { PREVIEW_W=344, PREVIEW_H=459 };
 static struct { int page,valid,image; unsigned char pixels[PREVIEW_W*PREVIEW_H]; } preview_tiles[3];
-static unsigned preview_epoch;
+static int preview_epoch=-1;
 static void document_previews(void) {
     if(preview_epoch!=reader_ui.layout_epoch){
         memset(preview_tiles,0,sizeof(preview_tiles));preview_epoch=reader_ui.layout_epoch;
@@ -18,14 +18,18 @@ static void document_previews(void) {
                 engine_render(number,pixels,PREVIEW_W,PREVIEW_W,PREVIEW_H,1,0,0);
         }
         if(!preview_tiles[id].valid)continue;
-        int x=(WIDTH-PREVIEW_W)/2+delta*(PREVIEW_W+14),y=198;
-        int start=x<0 ? -x : 0,end=x+PREVIEW_W>WIDTH ? WIDTH-x : PREVIEW_W;
-        for(int row=0;row<PREVIEW_H;row++)
+        int w=delta ? 270 : PREVIEW_W,h=delta ? 360 : PREVIEW_H;
+        int x=delta<0 ? 108-w : delta>0 ? WIDTH-108 : (WIDTH-w)/2;
+        int y=163+(PREVIEW_H-h)/2;
+        int start=x<0 ? -x : 0,end=x+w>WIDTH ? WIDTH-x : w;
+        if(!delta)ui_paint_surface(x+3,y+4,w,h,4,216,-1);
+        for(int row=0;row<h;row++)
             for(int col=start;col<end;col++) {
-                int shade=pixels[row*PREVIEW_W+col];
-                ui_pixels[(y+row)*WIDTH+x+col]=delta ? 72+shade*183/255 : shade;
+                int shade=pixels[(row*PREVIEW_H/h)*PREVIEW_W+col*PREVIEW_W/w];
+                ui_pixels[(y+row)*WIDTH+x+col]=delta ? 95+shade*160/255 : shade;
             }
-        if(delta==0)outline_surface(x-1,y-1,PREVIEW_W+2,PREVIEW_H+2,4,125);
+        if(!delta)outline_surface(x-1,y-1,w+2,h+2,4,145);
+
     }
 }
 /* App-owned module; assembled by apps/host/compose.h. */

@@ -487,7 +487,7 @@ int main(int argc, char **argv) {
     assert(quick_slot>=0 && package_overlays[quick_slot].owner==-1);
     int quick_process=package_overlays[quick_slot].process;
     for(int i=0;i<200 && !*app_overlay_frame(quick_process);i++){usleep(3000);package_overlay_poll(quick_process);}
-    assert(strstr(app_overlay_frame(quick_process),"Schnellzugriff"));
+    assert(strstr(app_overlay_frame(quick_process),"Kontrollzentrum"));
     ui_draw();tap17(535,100);
     assert(package_overlay_front(0)<0);
     assert(package_pager.count>1 && package_pager.page==0);

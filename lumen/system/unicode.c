@@ -99,11 +99,12 @@ int ui_display_text(const char *string,int family,int size,int width,int height,
     fz_font *font=NULL;fz_text *text=NULL;fz_pixmap *pix=NULL;fz_device *dev=NULL;
     int ok=0;
     static const char *names[]={"Helvetica","Times-Roman","Times-Italic","Helvetica-Bold","Times-Bold"};
-    if(family<0 || family>4)family=1;
+    if(family<0 || family>9)family=1;
     memset(pixels,255,(size_t)width*height);
     fz_var(font);fz_var(text);fz_var(pix);fz_var(dev);fz_var(ok);
     fz_try(ctx) {
-        font=fz_new_base14_font(ctx,names[family]);
+        font=family>=5 ? lumen_reader_font_preview(ctx,family-5) : fz_new_base14_font(ctx,names[family]);
+        if(!font)fz_throw(ctx,FZ_ERROR_FORMAT,"Preview font unavailable");
         text=fz_new_text(ctx);
         fz_show_string(ctx,text,font,(fz_matrix){size,0,0,-size,0,0},string,0,0,FZ_BIDI_NEUTRAL,FZ_LANG_UNSET);
         fz_rect bounds=fz_bound_text(ctx,text,NULL,fz_identity);

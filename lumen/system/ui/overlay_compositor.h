@@ -159,10 +159,11 @@ static uint64_t overlay_priority(const PackageOverlay *overlay) {
 /* A status-owned sheet may use a small allowlist of host controls. Other
  * overlays still receive input only through their normal process surface. */
 static void status_sheet_state(int process) {
+    int airplane=settings_airplane_enabled();
     DeviceCapabilities caps=device_capabilities();
-    char event[160];
-    snprintf(event,sizeof(event),"{\"event\":\"controls\",\"dark\":%d,\"brightness\":%d,\"bluetooth\":%d}",
-             options[OPT_INVERT],caps.brightness,caps.bluetooth);
+    char event[176];
+    snprintf(event,sizeof(event),"{\"event\":\"controls\",\"dark\":%d,\"brightness\":%d,\"bluetooth\":%d,\"airplane\":%d}",
+             options[OPT_INVERT],caps.brightness,caps.bluetooth,airplane);
     app_overlay_event(process,event);
 }
 static int status_sheet_toggle(const char *key) {
@@ -209,11 +210,15 @@ static int status_sheet_input(int index,const Input *in) {
             int before=options[OPT_INVERT];options[OPT_INVERT]=!before;
             if(!library_options_save())options[OPT_INVERT]=before;
             full=1;
-        } else if(!strcmp(command,"bluetooth") && caps.bluetooth>=0)device_bluetooth(!caps.bluetooth);
-        else if(!strcmp(command,"brightness") && caps.brightness>=0) {
+        } else if(!strcmp(command,"airplane")) {
+            if(!settings_airplane_set(!settings_airplane_enabled()))
+                ui_message("Flugmodus konnte nicht geändert werden.");
+        } else if(!strcmp(command,"bluetooth") && caps.bluetooth>=0 && !settings_airplane_enabled())
+            device_bluetooth(!caps.bluetooth);
+        else if(!strcmp(command,"brightness-wide") && caps.brightness>=0) {
             OverlayBounds b=action->bounds;
-            PackageComponent slider={.left=b.x,.width=b.w,.minimum=0,.maximum=100,.step=5};
-            if(in->x>=slider_track_start(b.x,b.w)-10)device_brightness(slider_value_at(&slider,in->x));
+            PackageComponent slider={.left=b.x,.width=b.w,.minimum=0,.maximum=100,.step=5,.slider_wide=1};
+            if(in->x>=slider_track_start(b.x,b.w,1)-10)device_brightness(slider_value_at(&slider,in->x));
         }
         status_sheet_state(layer->process);
     }

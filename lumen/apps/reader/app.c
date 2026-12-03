@@ -249,18 +249,20 @@ static void draw(void) {
     lumen_document_page(chrome);
     if(chrome) {
 
-        lumen_text(28,74,420,44,title,PAINT_HEADING,0,1);
+        lumen_text(28,70,407,49,title,PAINT_HEADING,0,1);
         lumen_icon_action("contents",468,74,IC_CONTENTS);
         lumen_icon_action("settings",528,74,IC_SETTINGS);
-        lumen_list_divider(28,134,572);
-        if(page>0)lumen_custom_action("previous",0,198,144,414);
-        lumen_custom_action("return-page",149,198,302,414);
-        if(page+1<total)lumen_custom_action("next",456,198,144,414);
-        lumen_list_divider(28,657,572);
-        char location[40];
+        if(page>0)lumen_custom_action("previous",0,167,122,455);
+        lumen_custom_action("return-page",128,163,344,459);
+        if(page+1<total)lumen_custom_action("next",478,167,122,455);
+        lumen_list_divider(28,647,572);
+        char location[40],last[20];
         snprintf(location,sizeof(location),"%d / %d",page+1,total);
-        lumen_slider("book-position",28,671,544,56,location,1,total>1 ? total : 2,1,page+1,total>1,"","");
-        lumen_button_action("jump",181,744,238,44,word("Zu Seite …","Go to page…","Aller à la page…"),0);
+        snprintf(last,sizeof(last),"%d",total);
+        lumen_slider_full("book-position",28,650,544,46,1,total>1 ? total : 2,1,page+1,total>1);
+        lumen_text(32,695,70,30,"1",PAINT_SECONDARY,-1,1);
+        lumen_text_right(503,695,65,30,last,PAINT_SECONDARY);
+        lumen_button_action("jump",224,699,152,45,location,0);
         return;
     }
     int mode=preferences[9];char indicator[80];
@@ -295,7 +297,8 @@ static int activate(const char *id) {
         int index=index_for(id,"setting-");
         if(index>=0) {
             int count=0;const char **options=choices(index,&count);
-            if(options)lumen_select_anchored(options,count,preferences[index]-(index==1 ? 16 : 0),10+index,id);
+            if(index==0)lumen_select_reader_fonts(options,count,preferences[0],10,id);
+            else if(options)lumen_select_anchored(options,count,preferences[index]-(index==1 ? 16 : 0),10+index,id);
             else if(index==7)setting(index,!preferences[index]);
         } else {
             static const int step[]={0,2,5,3,0,4,2},low[]={0,16,110,0,0,0,0},

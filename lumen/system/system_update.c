@@ -25,31 +25,61 @@ static int read_manifest(const char*file,Package*p) {
  return ok && package_manifest(text,p);
 }
 int system_update_trial(void){char p[2048];path(p,"system-trial");return !access(p,F_OK);}
+static const char *stage_error;
+const char *system_update_stage_error(void) { return stage_error ? stage_error : ""; }
+
 int system_update_stage(const char*archive,const char*version) {
  char stage[2048],helper[2048],binary[2048],ready[2048],journal[2048];
  path(stage,"system-stage");path(helper,"system-installer");path(ready,"system-ready");path(journal,"system-journal");
+ stage_error="Eine frühere Installation muss beim Neustart wiederhergestellt werden.";
  if(!access(journal,F_OK))return 0;
- package_remove(stage);Package*p=calloc(1,sizeof(*p));if(!p)return 0;
- int ok=package_extract(archive,stage,p) && !strcmp(p->format,"lumen-system-1") && !strcmp(p->version,version);
+ stage_error="Die Update-Ablage ist nicht beschreibbar.";
+ if(!package_remove(stage) || (unlink(ready) && errno!=ENOENT))return 0;
+ Package*p=calloc(1,sizeof(*p));
+ if(!p)return 0;
+ stage_error="Die Update-Dateien konnten nicht entpackt werden.";
+ int ok=package_extract(archive,stage,p);
+ if(ok) {
+   stage_error="Das Update-Paket hat ein ungültiges Format.";
+   ok=!strcmp(p->format,"lumen-system-1") && !strcmp(p->version,version);
+ }
  int executable=0;
  for(int i=0;ok && i<p->count;i++) {
+   stage_error="Das Update-Paket enthält einen ungültigen Dateipfad.";
    ok=runtime_path(p->files[i].path);
-   if(!strcmp(p->files[i].path,"lumen/bin/lumen")) {
-     snprintf(binary,sizeof(binary),"%s/%s",stage,p->files[i].path);FILE*f=fopen(binary,"rb");unsigned char head[20];
-     executable=f && fread(head,1,20,f)==20 && !memcmp(head,"\177ELF\1\1\1",7) && head[16]==2 && !head[17] && head[18]==40 && !head[19];if(f)fclose(f);
+   if(ok && !strcmp(p->files[i].path,"lumen/bin/lumen")) {
+     snprintf(binary,sizeof(binary),"%s/%s",stage,p->files[i].path);
+     FILE*f=fopen(binary,"rb");unsigned char head[20];
+     executable=f && fread(head,1,20,f)==20 && !memcmp(head,"\177ELF\1\1\1",7) &&
+                head[16]==2 && !head[17] && head[18]==40 && !head[19];
+     if(f)fclose(f);
 #ifdef LUMEN_HOST
      executable=1;
 #endif
    }
  }
- free(p);snprintf(binary,sizeof(binary),"%s/../bin/lumen",data_root);
- if(ok && executable) {
-   ok=package_copy(binary,helper);
-   /* FAT applies mount-wide permissions and can reject a per-file chmod. */
-   if(ok && access(helper,X_OK))ok=!chmod(helper,0700) && !access(helper,X_OK);
-   if(ok)ok=atomic_write(ready,version,strlen(version));
- } else ok=0;
- if(!ok)package_remove(stage);return ok;
+ free(p);
+ if(ok) {
+   stage_error="Die Update-Datei ist kein unterstütztes Kindle-Programm.";
+   ok=executable;
+ }
+ if(ok) {
+   stage_error="Die Installationshilfe konnte nicht gesichert werden.";
+   snprintf(binary,sizeof(binary),"%s/../bin/lumen",data_root);
+   /* The launcher installs from a private executable copy, even if the
+      USB partition strips executable permissions. Preserve a helper already
+      backing a transaction until the journal has been resolved. */
+   char tmp[2048];path(tmp,"system-installer.new");
+   ok=package_copy(binary,tmp) && !rename(tmp,helper);
+   if(!ok)unlink(tmp);
+ }
+ if(ok) {
+   stage_error="Der Update-Status konnte nicht gespeichert werden.";
+   ok=atomic_write(ready,version,strlen(version));
+ }
+ if(!ok){package_remove(stage);unlink(helper);}
+ else stage_error=NULL;
+ return ok;
 }
 /* Every original is durably copied before the write-ahead journal is committed.
  * Recovery is repeatable: backups are copied, never consumed during rollback. */

@@ -19,6 +19,63 @@ static int settings_autostart(int enabled) {
 }
 static int emulator_bluetooth_discovery;
 static int emulator_wifi_connected=1;
+static int airplane_mode,airplane_loaded,airplane_wifi,airplane_bluetooth;
+static void settings_airplane_file(char path[2048]) {
+    snprintf(path,2048,"%s/airplane-mode.txt",data_root);
+}
+static void settings_airplane_init(void) {
+    if(airplane_loaded)return;
+    airplane_loaded=1;
+    char path[2048],tail;settings_airplane_file(path);
+    FILE *f=fopen(path,"r");
+    if(!f)return;
+    int wifi,bluetooth;
+    if(fscanf(f,"%d %d %c",&wifi,&bluetooth,&tail)==2 && wifi>=0 && wifi<=1 &&
+       bluetooth>=-1 && bluetooth<=1){
+        airplane_wifi=wifi;airplane_bluetooth=bluetooth;airplane_mode=1;
+        if(device_wifi_enabled())device_wifi(0);
+        if(device_capabilities().bluetooth==1)device_bluetooth(0);
+    }
+    fclose(f);
+}
+static int settings_airplane_enabled(void) {
+    settings_airplane_init();return airplane_mode;
+}
+static int settings_airplane_set(int enabled) {
+    settings_airplane_init();
+    if(enabled==airplane_mode)return 1;
+    wifi_join_poll();
+    if(wifi_join.child>0)return 0;
+    char path[2048],value[16];settings_airplane_file(path);
+    int wifi=device_wifi_enabled(),bluetooth=device_capabilities().bluetooth;
+    int new_wifi=enabled ? 0 : airplane_wifi;
+    int new_bluetooth=enabled ? 0 : airplane_bluetooth;
+    if(wifi!=new_wifi && !device_wifi(new_wifi))return 0;
+    if(bluetooth>=0 && new_bluetooth>=0 && bluetooth!=new_bluetooth && !device_bluetooth(new_bluetooth)) {
+        if(wifi!=new_wifi)device_wifi(wifi);
+        return 0;
+    }
+    int stored;
+    if(enabled) {
+        int n=snprintf(value,sizeof(value),"%d %d\n",wifi,bluetooth);
+        stored=atomic_write(path,value,(size_t)n);
+    } else stored=!unlink(path) || errno==ENOENT;
+    if(!stored) {
+        if(wifi!=new_wifi)device_wifi(wifi);
+        if(bluetooth>=0 && new_bluetooth>=0 && bluetooth!=new_bluetooth)device_bluetooth(bluetooth);
+        return 0;
+    }
+    if(enabled){airplane_wifi=wifi;airplane_bluetooth=bluetooth;}
+    airplane_mode=enabled;wifi_ui.enabled=new_wifi;
+    if(!new_wifi){
+        connect_stop();
+        if(!device_emulated())network_disconnect();
+        wifi_ui.ssid[0]=0;wifi_count=0;wifi_ui.scanning=0;
+    }
+    if(enabled)emulator_bluetooth_discovery=0;
+    status_ui.status_time=0;
+    return 1;
+}
 static int settings_emulated_wifi(const char *operation,const char *data,int action) {
     int on=device_wifi_enabled();
     if(!strcmp(operation,"wifi_power")) {
@@ -37,12 +94,16 @@ static int settings_emulated_wifi(const char *operation,const char *data,int act
     if(!out)return 0;
     fprintf(out,",\"enabled\":%d,\"busy\":0,\"count\":%d,\"page\":0,\"connection\":%d",
             on,on,on && emulator_wifi_connected ? 2 : 3);
+    fprintf(out,",\"airplane\":%d",settings_airplane_enabled());
     if(on)fputs(",\"name0\":\"LUMEN Demo\",\"locked0\":0",out);
     if(on && emulator_wifi_connected)fputs(",\"saved0\":1,\"connected0\":1",out);
     package_reply_end(out,&message);return 1;
 }
 static int settings_wifi_operation(const char *operation,const char *data,int action) {
     if(!strcmp(operation,"wifi_start")) {
+        if(settings_airplane_enabled()) {
+            wifi_ui.enabled=0;wifi_count=0;return package_acknowledge(action,1);
+        }
         wifi_join_poll();
         if(wifi_join.state!=1)wifi_open();
         return package_acknowledge(action,1);
@@ -94,7 +155,7 @@ static int settings_wifi_operation(const char *operation,const char *data,int ac
     if(!out)return 0;
     fprintf(out,",\"enabled\":%d,\"busy\":%d,\"count\":%d,\"page\":%d",
         wifi_ui.enabled,wifi_ui.scanning,wifi_count,page);
-    fprintf(out,",\"connection\":%d",wifi_join.state);
+    fprintf(out,",\"connection\":%d,\"airplane\":%d",wifi_join.state,settings_airplane_enabled());
     if(*wifi_join.reason)package_field(out,"connection_error",wifi_join.reason);
     for(int i=0;i<6 && page*6+i<wifi_count;i++) {
         WifiNetwork *n=&wifi_networks[page*6+i];
@@ -108,8 +169,26 @@ static int package_device(const char *operation,const char *data,int action,int 
     int provider=app_package_provider_id(PROVIDER_DEVICE_CONTROL);
     if(provider<0 || app_process_owner()!=provider || active_app()!=provider)
         return package_acknowledge(action,0);
+    if(!strcmp(operation,"airplane")) {
+        if(strcmp(data,"0") && strcmp(data,"1"))return package_acknowledge(action,0);
+        if(!settings_airplane_set(*data=='1')) {
+            ui_message("Flugmodus konnte nicht geändert werden.");
+            return package_acknowledge(action,0);
+        }
+        return package_acknowledge(action,1);
+    }
+    if(settings_airplane_enabled() &&
+       (!strcmp(operation,"wifi_connect") || !strcmp(operation,"wifi_scan") ||
+        (!strcmp(operation,"wifi_power") && *data=='1') ||
+        (!strcmp(operation,"bluetooth") && *data=='1')))return package_acknowledge(action,0);
     if(!strncmp(operation,"wifi_",5))return device_emulated() ?
         settings_emulated_wifi(operation,data,action) : settings_wifi_operation(operation,data,action);
+    if(!strcmp(operation,"battery")) {
+        char *message=NULL;size_t length=0;FILE *out=package_reply(&message,&length,action,1);
+        if(!out)return 0;
+        battery_history_fields(out);package_reply_end(out,&message);
+        return 1;
+    }
     if(!strcmp(operation,"beta")) {
         if(strcmp(data,"0") && strcmp(data,"1"))return package_acknowledge(action,0);
         return package_acknowledge(action,release_set_beta(*data=='1'));
@@ -246,7 +325,7 @@ static int package_device(const char *operation,const char *data,int action,int 
     } else {
         release_poll();
         DeviceCapabilities caps=device_capabilities();
-        fprintf(out,",\"hardware_controls\":1,\"brightness\":%d,\"bluetooth\":%d",caps.brightness,caps.bluetooth);
+        fprintf(out,",\"hardware_controls\":1,\"brightness\":%d,\"bluetooth\":%d,\"airplane\":%d",caps.brightness,caps.bluetooth,settings_airplane_enabled());
         fprintf(out,",\"beta_updates\":%d,\"emulated\":%d,\"bluetooth_discovery\":%d,\"bluetooth_connected\":%d,\"bluetooth_remote\":%d",
                 release_beta_enabled(),device_emulated(),emulator_bluetooth_discovery,device_bluetooth_connection(),device_bluetooth_remote());
         for(size_t i=0;i<sizeof(device_preferences)/sizeof(*device_preferences);i++) {

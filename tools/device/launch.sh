@@ -38,6 +38,7 @@ cleanup() {
             ;;
         esac
     fi
+    rm -f /tmp/lumen-session/system-installer
     rmdir /tmp/lumen-session 2>/dev/null
 
 }
@@ -76,14 +77,17 @@ while :; do
     if [ -f .update/system-ready ]; then
         lipc-set-prop -i com.lab126.powerd preventScreenSaver 1
     fi
-    if [ -x .update/system-installer ]; then
+    updater=/tmp/lumen-session/system-installer
+    if [ -f .update/system-installer ] &&
+       { [ -f .update/system-ready ] || [ -f .update/system-journal ] || [ -f .update/system-starting ]; }; then
+        cp .update/system-installer "$updater" && chmod 700 "$updater" || exit 1
         if [ -f .update/system-starting ]; then
-            .update/system-installer --system-rollback || exit 1
+            "$updater" --system-rollback || exit 1
             rm -f .update/system-starting
             recovered=1
-        elif ! .update/system-installer --system-maintenance; then
+        elif ! "$updater" --system-maintenance; then
             echo 'Update failed, recovering previous runtime'
-            .update/system-installer --system-rollback || exit 1
+            "$updater" --system-rollback || exit 1
             rm -rf .update/system-stage
             rm -f .update/system-ready .update/system-installer
             recovered=1
@@ -113,7 +117,7 @@ while :; do
     echo "native_exit=$result"
     rm -f /var/tmp/lumen-native
     if [ "$result" != 0 ]; then
-        if [ -f .update/system-starting ] && [ -x .update/system-installer ]; then
+        if [ -f .update/system-starting ] && [ -r .update/system-installer ]; then
             # Leave the marker for the next pass to restore the old runtime.
             continue
         fi

@@ -211,7 +211,12 @@ static void check_worker(int install,pid_t parent) {
     struct stat info;if(stat(binary,&info) || info.st_size!=length)goto failed;
     progress_file(3,length);
     failure="Das Update konnte nicht auf dem Kindle vorbereitet werden.";
-    if(getppid()!=parent || !system_update_stage(binary,tag+1))goto failed;
+    if(getppid()!=parent)goto failed;
+    if(!system_update_stage(binary,tag+1)) {
+        const char *reason=system_update_stage_error();
+        if(*reason)failure=reason;
+        goto failed;
+    }
     result(4,tag,"");
     goto done;
 failed: result(-1,tag,failure);

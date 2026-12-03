@@ -42,3 +42,28 @@ static fz_font *load_fallback(fz_context *ctx, int script, int language, int ser
 void lumen_fonts_install(fz_context *ctx) {
     fz_install_load_system_font_funcs(ctx, NULL, load_cjk, load_fallback);
 }
+
+/* Use the same family resolver as the pinned MuPDF HTML layout engine. */
+typedef struct fz_html_font_set fz_html_font_set;
+fz_html_font_set *fz_new_html_font_set(fz_context *ctx);
+fz_font *fz_load_html_font(fz_context *,fz_html_font_set *,const char *,int,int,int);
+void fz_drop_html_font_set(fz_context *,fz_html_font_set *);
+const char *lumen_reader_font_family(int index) {
+    static const char *names[]={"serif","sans-serif","monospace","Times","Noto Serif"};
+    return names[index>=0 && index<5 ? index : 0];
+}
+const char *lumen_reader_font_css(int index) {
+    return index==4 ? "\"Noto Serif\"" : lumen_reader_font_family(index);
+}
+fz_font *lumen_reader_font_preview(fz_context *ctx,int index) {
+    fz_html_font_set *set=fz_new_html_font_set(ctx);
+    fz_font *font=NULL;
+    fz_try(ctx) {
+        font=fz_load_html_font(ctx,set,lumen_reader_font_family(index),0,0,0);
+        if(!font)font=fz_load_html_font(ctx,set,"serif",0,0,0);
+        font=fz_keep_font(ctx,font);
+    }
+    fz_always(ctx) {fz_drop_html_font_set(ctx,set);}
+    fz_catch(ctx) {fz_rethrow(ctx);}
+    return font;
+}

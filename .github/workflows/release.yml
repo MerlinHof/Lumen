@@ -29,6 +29,16 @@ jobs:
           python3 -c 'import sys;sys.path.insert(0,"tools");from package import validate_version;validate_version(open("VERSION").read().strip())'
           echo "number=$VERSION" >> "$GITHUB_OUTPUT"
           if [ "$RELEASE_BRANCH" = beta ]; then
+            # A published beta must keep matching downloads and metadata for
+            # Kindles that already fetched its checksum.
+            if gh release view lumen-beta --json assets --jq '.assets[].name' > /tmp/lumen-beta-assets &&
+              grep -Fxq "LUMEN-$VERSION.zip" /tmp/lumen-beta-assets &&
+              grep -Fxq "LUMEN-$VERSION.zip.sha256" /tmp/lumen-beta-assets &&
+              grep -Fxq "LUMEN-$VERSION.lumen-system" /tmp/lumen-beta-assets &&
+              grep -Fxq "LUMEN-$VERSION.wireless.json" /tmp/lumen-beta-assets; then
+              echo 'publish=false' >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
             STABLE=$(gh api "repos/$GITHUB_REPOSITORY/contents/VERSION?ref=main" --jq '.content' | base64 -d)
             if python3 -c 'import sys; ver=lambda s: tuple(int(n) for n in s.strip().split(".")); sys.exit(not ver(sys.argv[1]) > ver(sys.argv[2]))' "$VERSION" "$STABLE"; then
               test -f "docs/releases/$VERSION.md"

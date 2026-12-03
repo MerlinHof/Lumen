@@ -138,7 +138,8 @@ static void status(void) {
         label(left+29,timer_width-29,timer,0,0,1);
         action(left,timer_width,"open","lumen.clock","clock-timer");
     }
-    symbol(286,14,28,IC_DOWN);
+    ui_paint_line(292,24,300,31,2,0);
+    ui_paint_line(300,31,308,24,2,0);
     action(271,58,"sheet","lumen.quick-actions","");
     lumen_end();
 }

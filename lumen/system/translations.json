@@ -6083,5 +6083,50 @@
     "LUMEN wird gestartet …",
     "Starting LUMEN…",
     "Démarrage de LUMEN…"
+  ],
+  "Eine frühere Installation muss beim Neustart wiederhergestellt werden.": [
+    "Eine frühere Installation muss beim Neustart wiederhergestellt werden.",
+    "Restart LUMEN to recover the previous installation.",
+    "Redémarrez LUMEN pour récupérer l’installation précédente."
+  ],
+  "Die Update-Ablage ist nicht beschreibbar.": [
+    "Die Update-Ablage ist nicht beschreibbar.",
+    "The update folder is not writable.",
+    "Le dossier de mise à jour est en lecture seule."
+  ],
+  "Die Update-Dateien konnten nicht entpackt werden.": [
+    "Die Update-Dateien konnten nicht entpackt werden.",
+    "Could not extract the update files.",
+    "Impossible d’extraire les fichiers de mise à jour."
+  ],
+  "Das Update-Paket hat ein ungültiges Format.": [
+    "Das Update-Paket hat ein ungültiges Format.",
+    "The update package format is invalid.",
+    "Le format du paquet est invalide."
+  ],
+  "Das Update-Paket enthält einen ungültigen Dateipfad.": [
+    "Das Update-Paket enthält einen ungültigen Dateipfad.",
+    "The update package contains an invalid path.",
+    "Le paquet contient un chemin invalide."
+  ],
+  "Die Update-Datei ist kein unterstütztes Kindle-Programm.": [
+    "Die Update-Datei ist kein unterstütztes Kindle-Programm.",
+    "The update executable is incompatible with this Kindle.",
+    "Le programme est incompatible avec ce Kindle."
+  ],
+  "Die Installationshilfe konnte nicht gesichert werden.": [
+    "Die Installationshilfe konnte nicht gesichert werden.",
+    "Could not save the installation helper.",
+    "Impossible d’enregistrer l’utilitaire d’installation."
+  ],
+  "Der Update-Status konnte nicht gespeichert werden.": [
+    "Der Update-Status konnte nicht gespeichert werden.",
+    "Could not save the update state.",
+    "Impossible d’enregistrer l’état de la mise à jour."
+  ],
+  "Flugmodus konnte nicht geändert werden.": [
+    "Flugmodus konnte nicht geändert werden.",
+    "Could not change airplane mode.",
+    "Impossible de modifier le mode avion."
   ]
 }

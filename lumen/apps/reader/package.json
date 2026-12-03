@@ -3,7 +3,7 @@
   "api": 2,
   "id": "lumen.reader",
   "name": "Lesen",
-  "version": "1.4.3",
+  "version": "1.4.4",
   "sources": [
     "app.c"
   ],

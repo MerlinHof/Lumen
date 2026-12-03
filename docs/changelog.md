@@ -1,5 +1,7 @@
 # Changelog
 
+- [8.3 beta](releases/8.3.md) · Installer preparation, Control Center, airplane mode, battery history, and Reader previews.
+
 - [8.2 beta](releases/8.2.md) · Reader page previews and reading time, Quick Actions, and refined shared controls.
 
 - [8.1](releases/8.1.md) · Wireless update integrity, smoother ARM emulation, shared sliders, and beta opt-in.

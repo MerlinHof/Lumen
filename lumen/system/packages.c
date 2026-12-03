@@ -86,7 +86,9 @@ int package_manifest(const char *text,Package *p) {
  json_string(&j,json_get(&j,0,"id"),p->id,sizeof(p->id));
  json_string(&j,json_get(&j,0,"name"),p->name,sizeof(p->name));
  p->launcher_order=1000;p->launcher_visible=1;
- p->api=json_number(&j,json_get(&j,0,"api"));int files=json_get(&j,0,"files");
+ double api=json_number(&j,json_get(&j,0,"api"));
+ p->api=api==1 || api==2 ? (int)api : 0;
+ int files=json_get(&j,0,"files");
  if(!strcmp(p->format,"lumen-app-2")) {
    static const char *const surfaces[]={"foreground","overlay","background"};
    char entry[16];
@@ -182,22 +184,24 @@ int package_extract(const char *archive,const char *destination,Package *p) {
    for(int i=0;i<p->count;i++) {
      PackageFile*r=&p->files[i];char entry[512],file[2048],actual[65];
      snprintf(entry,sizeof(entry),"payload/%s",r->path);snprintf(file,sizeof(file),"%s/%s",destination,r->path);
-     if(!parent_dir(file))fz_throw(ctx,FZ_ERROR_SYSTEM,"Unsafe destination");
-     fd=open(file,O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW,0700);if(fd<0)fz_throw(ctx,FZ_ERROR_SYSTEM,"Create failed");
+     if(!parent_dir(file))fz_throw(ctx,FZ_ERROR_SYSTEM,"Cannot create parent for %s",r->path);
+     fd=open(file,O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW,0700);if(fd<0)fz_throw(ctx,FZ_ERROR_SYSTEM,"Cannot create %s: %s",r->path,strerror(errno));
      stream=fz_open_archive_entry(ctx,zip,entry);fz_sha256 h;fz_sha256_init(&h);size_t total=0;unsigned char b[32768];
      while((n=fz_read(ctx,stream,b,sizeof(b)))) {
        total+=n;if(total>r->size)fz_throw(ctx,FZ_ERROR_FORMAT,"Entry too large");
        size_t sent=0;while(sent<n){ssize_t w=write(fd,b+sent,n-sent);if(w<=0)fz_throw(ctx,FZ_ERROR_SYSTEM,"Write failed");sent+=w;}
        fz_sha256_update(&h,b,n);
      }
-     hex(&h,actual);if(total!=r->size || strcmp(actual,r->sha256) || fsync(fd))fz_throw(ctx,FZ_ERROR_FORMAT,"Checksum failed");
+     hex(&h,actual);
+     if(total!=r->size || strcmp(actual,r->sha256))fz_throw(ctx,FZ_ERROR_FORMAT,"Checksum failed for %s",r->path);
+     if(fsync(fd))fz_throw(ctx,FZ_ERROR_SYSTEM,"Cannot sync %s: %s",r->path,strerror(errno));
      close(fd);fd=-1;fz_drop_stream(ctx,stream);stream=NULL;
    }
    char file[2048];snprintf(file,sizeof(file),"%s/manifest.json",destination);
    if(!atomic_write(file,text,strlen(text)))fz_throw(ctx,FZ_ERROR_SYSTEM,"Manifest write failed");ok=1;
  }
  fz_always(ctx){if(fd>=0)close(fd);fz_drop_stream(ctx,stream);fz_drop_buffer(ctx,manifest);fz_drop_archive(ctx,zip);}
- fz_catch(ctx){fz_ignore_error(ctx);}
+ fz_catch(ctx){fprintf(stderr,"LUMEN package extraction: %s\n",fz_caught_message(ctx));fz_ignore_error(ctx);}
  fz_drop_context(ctx);if(!ok)package_remove(destination);return ok;
 }
 int package_peek(const char *archive,Package *p) {

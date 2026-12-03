@@ -79,11 +79,7 @@ static void style(int leading, int margin) {
              "em, i { font-style:italic !important; } strong, b { font-weight:bold !important; } "
              "img { max-width:100%%; height:auto; }",
              margin,
-             preferred_font == 1   ? "sans-serif"
-             : preferred_font == 2 ? "monospace"
-             : preferred_font == 3 ? "Times"
-             : preferred_font == 4 ? "\"Noto Serif\""
-                                   : "serif",
+             lumen_reader_font_css(preferred_font),
              leading / 100.0, preferred_align ? "justify" : "left", preferred_spacing / 10.0,
              preferred_paragraph);
     fz_style_document(ctx, doc, 0, css);

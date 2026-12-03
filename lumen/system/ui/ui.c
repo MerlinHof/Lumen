@@ -113,7 +113,7 @@ static int widget_count, pressed = -1, press_canceled, down_y, history[64], hist
 static int dropdown, drop_target,
     drop_count, drop_selected, drop_first, drop_visible;
 static unsigned drop_generation;
-static int drop_x, drop_y, drop_w,drop_icons[48];
+static int drop_x, drop_y, drop_w,drop_icons[48],drop_reader_fonts;
 static const char **drop_labels;
 static size_t keyboard_capacity(void);
 static int hit(int x, int y) {
@@ -222,6 +222,7 @@ static void open_dropdown(int target, const char **labels, int count, int select
     drop_generation++;
     editor_ui.keyboard = 0;
     drop_target = target;
+    drop_reader_fonts=0;
     for(int i=0;i<48;i++)drop_icons[i]=-1;
     drop_labels = labels;
     drop_count = count;
@@ -936,7 +937,9 @@ int ui_select_app(const char *id) {
     full=1;
     return activate_app(app);
 }
+static void settings_airplane_init(void);
 void ui_init(void) {
+    settings_airplane_init();
     app_packages_scan();
     if(!system_update_trial() || !app_package_foreground(startup_app()))app_packages_seed();
     app_provider_overlay_send(PROVIDER_TEXT_INPUT,"{\"event\":\"prepare\"}");
@@ -1007,7 +1010,11 @@ static int restore_anchor(const Book *book, int fallback, int bookmark) {
     return fallback;
 }
 
+static void battery_history_sample(void);
+static void battery_history_save(void);
+static void battery_history_sleep(void);
 void ui_save(void) {
+    battery_history_sample();battery_history_save();
     package_input_checkpoint();
     apps_checkpoint();
     apps_save();
@@ -1156,7 +1163,7 @@ static int finish_document_open(void) {
 }
 static int refresh_status(int force) {
     time_t now = time(NULL);
-    if (force || !status_ui.status_time || now < status_ui.status_time || now - status_ui.status_time >= 30) {
+    if(force || !status_ui.status_time || now < status_ui.status_time || now - status_ui.status_time >= 30) {
         char previous_wifi[sizeof(status_ui.wifi)], previous_battery[sizeof(status_ui.battery)];
         memcpy(previous_wifi,status_ui.wifi,sizeof(previous_wifi));
         memcpy(previous_battery,status_ui.battery,sizeof(previous_battery));
@@ -1164,12 +1171,14 @@ static int refresh_status(int force) {
         int before = status_ui.battery_charging;
         status_ui.battery_charging = device_charging();
         status_ui.status_time = status_ui.charging_checked = now;
+        battery_history_sample();
         return before != status_ui.battery_charging || strcmp(previous_wifi,status_ui.wifi) || strcmp(previous_battery,status_ui.battery);
     }
     if (now < status_ui.charging_checked || now - status_ui.charging_checked >= (status_ui.battery_charging ? 5 : 30)) {
         int before = status_ui.battery_charging;
         status_ui.battery_charging = device_charging();
         status_ui.charging_checked = now;
+        battery_history_sample();
         return before != status_ui.battery_charging;
     }
     return 0;
@@ -1459,10 +1468,12 @@ static int ui_dispatch_input(const Input *in) {
         connect_stop();
         ui_save();
         sleeping=1;
+        battery_history_sleep();
         full=1;
         return 1;
     }
     if (in->kind == INPUT_WAKE) {
+        battery_history_sleep();
         full=1;
         if (sleeping) {
             pressed=-1;
@@ -1796,8 +1807,11 @@ static void overlays(void) {
                 stroke(drop_x + drop_w - 29, y + 24, drop_x + drop_w - 24, y + 29, 2);
                 stroke(drop_x + drop_w - 24, y + 29, drop_x + drop_w - 15, y + 18, 2);
             }
-            label_ellipsis(drop_x + 46, y, drop_w - 85, 48,
-                           tr(drop_labels[i]), &small, 0);
+            if(drop_reader_fonts) {
+                label_ellipsis(drop_x+42,y,drop_w-142,48,drop_labels[i],&small,0);
+                type_display(drop_x+drop_w-96,y,52,48,"Ag",5+i,24,0);
+            } else label_ellipsis(drop_x + 46, y, drop_w - 85, 48,
+                                 tr(drop_labels[i]), &small, 0);
             if (row + 1 < drop_visible)
                 rect(drop_x + 10, y + 47, drop_w - 20, 2, 190);
         }

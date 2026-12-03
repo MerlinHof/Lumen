@@ -5,6 +5,7 @@
 #include "activity_lifecycle.h"
 #include "reading_activity.h"
 #include "device_service_state.h"
+#include "power_history.h"
 #include "alarm_actions.h"
 #include "legacy_preferences_io.h"
 #include "time_sync_zone.h"

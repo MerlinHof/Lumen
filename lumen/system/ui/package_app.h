@@ -111,7 +111,7 @@ static const char *package_labels[48];
 static void package_ui_choice(int choice){char event[128];snprintf(event,sizeof(event),"{\"event\":\"select\",\"action\":%d,\"value\":%d}",package_select_action,choice);app_process_send(event);}
 typedef struct {
     int left,top,width,height,kind,checked,count;
-    int minimum,maximum,step,slider_value;
+    int minimum,maximum,step,slider_value,slider_wide;
     char id[64],label[120],value[1024];
 } PackageComponent;
 enum { PACKAGE_COMPONENT_LIMIT=144 };
@@ -136,10 +136,10 @@ static struct {
     int active,owner,value;
     char id[64];
 } package_slider;
-static int slider_track_start(int x,int w) { return x+w/2+2; }
-static int slider_track_end(int x,int w) { return x+w-76; }
+static int slider_track_start(int x,int w,int wide) { return wide ? x+10 : x+w/2+2; }
+static int slider_track_end(int x,int w,int wide) { return wide ? x+w-10 : x+w-76; }
 static int slider_value_at(const PackageComponent *c,int x) {
-    int left=slider_track_start(c->left,c->width),right=slider_track_end(c->left,c->width);
+    int left=slider_track_start(c->left,c->width,c->slider_wide),right=slider_track_end(c->left,c->width,c->slider_wide);
     if(x<=left)return c->minimum;
     if(x>=right)return c->maximum;
     int span=right-left;
@@ -394,7 +394,8 @@ static void package_paint_frame_mode(const char *text,int mode) {
             if(!*id || (enabled && (value<min || value>max)))continue;
             if(enabled && package_slider.active && package_slider.owner==(int)active_app() && !strcmp(package_slider.id,id))
                 value=package_slider.value;
-            int start=slider_track_start(x,w),end=slider_track_end(x,w);
+            int wide=!!package_value(&j,item,"wide");
+            int start=slider_track_start(x,w,wide),end=slider_track_end(x,w,wide);
             int middle=y+h/2;
             if(enabled) {
                 int knob=start+(end-start)*(value-min)/(max-min);
@@ -405,13 +406,14 @@ static void package_paint_frame_mode(const char *text,int mode) {
                 if(mode==PACKAGE_PAINT_FOREGROUND) {
                     PackageComponent *c=&package_components[package_component_count++];
                     *c=(PackageComponent){.left=x,.top=y,.width=w,.height=h,.kind=COMPONENT_SLIDER,
-                        .minimum=min,.maximum=max,.step=step,.slider_value=value};
+                        .minimum=min,.maximum=max,.step=step,.slider_value=value,.slider_wide=wide};
                     snprintf(c->id,sizeof(c->id),"%s",id);
                 }
             } else {
                 ui_paint_surface(start,middle-2,end-start,4,2,215,-1);
                 json_string(&j,json_get(&j,item,"unavailable"),display,sizeof(display));
             }
+            if(wide)continue;
             label_ellipsis(x+2,y,enabled ? w/2-15 : w/2-24,h,label,
                            ui_font(UI_BODY),enabled ? 0 : 145);
             if(enabled)type_label(end+13,y,x+w-end-14,h,display,UI_SECONDARY);
@@ -862,7 +864,7 @@ static int package_slider_input(const Input *in) {
         if(c->kind!=COMPONENT_SLIDER)continue;
         if(active ? strcmp(c->id,package_slider.id)!=0 :
            (in->kind!=INPUT_DOWN && in->kind!=INPUT_TAP) ||
-           in->x<slider_track_start(c->left,c->width)-10 || in->x>=c->left+c->width ||
+           in->x<slider_track_start(c->left,c->width,c->slider_wide)-10 || in->x>=c->left+c->width ||
            in->y<c->top || in->y>=c->top+c->height)continue;
         if(in->kind==INPUT_HOLD)return 2;
         int value=slider_value_at(c,in->x);
@@ -1186,6 +1188,10 @@ static void package_dispatch_request(const char *message) {
             }
             package_select_action=package_value(&j,0,"action");
             open_dropdown(2001,package_labels,count,package_value(&j,0,"selected"),x,y,width);
+            int samples=json_get(&j,0,"reader_fonts");
+            char preview[8];
+            json_string(&j,samples,preview,sizeof(preview));
+            if(count==5 && !strcmp(preview,"true"))drop_reader_fonts=1;
             int icons=json_get(&j,0,"icons");
             if(icons>=0 && j.tokens[icons].type=='[' && j.tokens[icons].count==count)
                 for(int i=0;i<count;i++) {
