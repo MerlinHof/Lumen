@@ -508,6 +508,8 @@ int main(int argc, char **argv) {
     assert(status_sheet_open());
     assert(strstr(app_overlay_frame(quick_process),"Dunkelmodus"));
     assert(!strstr(app_overlay_frame(quick_process),"Kontrollzentrum"));
+    assert(!strstr(app_overlay_frame(quick_process),"\"text\":\"Ein\"") &&
+           !strstr(app_overlay_frame(quick_process),"\"text\":\"Aus\""));
     int hatch_top=package_overlays[quick_slot].bounds.y+package_overlays[quick_slot].bounds.h;
     memset(ui_pixels,191,sizeof(ui_pixels));
     status_sheet_hatch(hatch_top);

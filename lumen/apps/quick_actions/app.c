@@ -15,9 +15,8 @@ static void mode(int x,int icon,const char *label,int enabled,int available,cons
     lumen_cmd("icon",x+46,85,44,44);
     printf(",\"icon\":%d,\"ink\":%d}",icon,enabled ? 255 : 0);
     lumen_text(x,144,136,29,label,PAINT_BODY,0,0);
-    const char *state=!available ? word("Nicht verfügbar","Unavailable","Indisponible") :
-        enabled ? word("Ein","On","Activé") : word("Aus","Off","Désactivé");
-    lumen_text(x,171,136,25,state,PAINT_SECONDARY,0,0);
+    if(!available)
+        lumen_text(x,171,136,25,word("Nicht verfügbar","Unavailable","Indisponible"),PAINT_SECONDARY,0,0);
     if(available)action(command,x,69,136,130,"","");
 }
 static void shortcut(int x,int icon,const char *title,const char *command,const char *app,const char *intent) {
