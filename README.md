@@ -14,7 +14,7 @@ Read, learn, write, organize, and explore on a paper screen.
 
 </div>
 
-![LUMEN’s native Home, Reader, and Notes on illustrated Kindle frames](docs/images/intentional-hero.png)
+![LUMEN’s native Home, Reader, and Notes in thin-bezel Kindle concept frames](docs/images/intentional-hero.png)
 
 ## Intentional computing
 
@@ -51,12 +51,12 @@ or account you configure yourself.
 
 <table>
 <tr>
-<td width="50%" align="center"><img src="docs/images/intentional-home.png" width="290" alt="LUMEN Home with an engraved landscape and app icons in a Kindle bezel"><br><strong>Home</strong></td>
-<td width="50%" align="center"><img src="docs/images/intentional-reader.png" width="290" alt="The native LUMEN book reader in a Kindle bezel"><br><strong>Reader</strong></td>
+<td width="50%" align="center"><img src="docs/images/intentional-home.png" width="290" alt="LUMEN Home with an engraved landscape and app icons in a thin-bezel Kindle concept frame"><br><strong>Home</strong></td>
+<td width="50%" align="center"><img src="docs/images/intentional-reader.png" width="290" alt="The native LUMEN book reader in a thin-bezel Kindle concept frame"><br><strong>Reader</strong></td>
 </tr>
 <tr>
-<td width="50%" align="center"><img src="docs/images/intentional-library.png" width="290" alt="The LUMEN Library cover grid in a Kindle bezel"><br><strong>Library</strong></td>
-<td width="50%" align="center"><img src="docs/images/intentional-control-center.png" width="290" alt="Native LUMEN Control Center in a Kindle bezel"><br><strong>Control Center</strong></td>
+<td width="50%" align="center"><img src="docs/images/intentional-library.png" width="290" alt="The LUMEN Library cover grid in a thin-bezel Kindle concept frame"><br><strong>Library</strong></td>
+<td width="50%" align="center"><img src="docs/images/intentional-control-center.png" width="290" alt="Native LUMEN Control Center in a thin-bezel Kindle concept frame"><br><strong>Control Center</strong></td>
 </tr>
 </table>
 
@@ -65,15 +65,15 @@ or account you configure yourself.
 <br>
 <table>
 <tr>
-<td width="50%" align="center"><img src="docs/images/intentional-notes.png" width="290" alt="LUMEN Notes open in a Kindle bezel"><br><strong>Notes</strong></td>
-<td width="50%" align="center"><img src="docs/images/intentional-todo.png" width="290" alt="LUMEN ToDo with a checklist in a Kindle bezel"><br><strong>ToDo</strong></td>
+<td width="50%" align="center"><img src="docs/images/intentional-notes.png" width="290" alt="LUMEN Notes open in a thin-bezel Kindle concept frame"><br><strong>Notes</strong></td>
+<td width="50%" align="center"><img src="docs/images/intentional-todo.png" width="290" alt="LUMEN ToDo with a checklist in a thin-bezel Kindle concept frame"><br><strong>ToDo</strong></td>
 </tr>
 </table>
 </details>
 
-*Native LUMEN 9.0 screenshots with demo content, shown inside illustrated Kindle
-bezels. The logical screen is 600 × 800. These are not photos of a physical
-E-Ink panel.*
+*Native LUMEN 9.0 screenshots with demo content, presented in a fictional
+2030 Kindle concept with thin bezels and rounded display corners. The concept
+is for illustration only; supported hardware is listed below.*
 
 ## Install or update
 
