@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.5
+
+- Fix opening books in the Reader after the shared selection toolbar migration.
+
 ## 8.4
 
 - Add a verified wireless recovery path, redesign Control Center, and unify the icon toolbar for selected text.

@@ -329,6 +329,7 @@ static int input(const Input *in) {
             context_open(text,lumen_number("lookup"));
             return 1;
         }
+        view=BOOK;chrome=0;lumen_back=0;lumen_ready=0;state();return 1;
     }
     if(in->kind==INPUT_BACK && view!=BOOK){if(confirm>=0)confirm=-1;else show(BOOK);return 1;}
     if(in->kind==INPUT_PAGE) {

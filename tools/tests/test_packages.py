@@ -732,6 +732,11 @@ assert any(f.get('operation')=='tap' and f.get('text')=='400 380 1' for f in fra
 assert any(f.get('operation')=='chapter' and f.get('text')=='0' for f in frames)
 assert any(c.get('id')=='book-position' for f in frames for c in f.get('ui',[]))
 assert struct.unpack('=iii',(reader_state/'reader-controls').read_bytes())==(1,0,2)
+opening,_=app_session('lumen.reader',[
+    dict(event='intent',operation='open',text=''),
+    dict(event='service',action=1,ok=1,title='Opened book',total=7)])
+assert any(f.get('operation')=='state' for f in opening)
+assert any(c.get('type')=='document_page' for f in opening for c in f.get('ui',[]))
 selection,_=app_session('lumen.reader',[
     dict(event='service',action=1,ok=1,title='Sample',total=7),
     dict(event='intent',operation='selection-context',text='Darcy',lookup=0)])

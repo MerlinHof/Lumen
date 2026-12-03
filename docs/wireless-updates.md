@@ -40,21 +40,21 @@ Stable updates come from `main`. Under **Settings → System → Update**,
 published by the `beta` branch. Disabling it returns discovery to stable
 releases. Installed versions are never downgraded.
 
-Stable releases use two numbers, such as `8.4`. Beta builds add a patch
-number to the current stable release, such as `8.4.1`, and publish to the
+Stable releases use two numbers, such as `8.5`. Beta builds add a patch
+number to the current stable release, such as `8.5.1`, and publish to the
 rolling `lumen-beta` prerelease. The workflow uploads the verified runtime before
 publishing its wireless metadata.
 
-## Wireless recovery for 8.4
+## Wireless recovery for 8.5
 
 If **Settings → System → Update** still stops while preparing the update, open
 **File Transfer** on the Kindle. On a computer on the same network, download
-and unzip `LUMEN-8.4-wireless-recovery.zip` from the 8.4 release. Open Terminal
+and unzip `LUMEN-8.5-wireless-recovery.zip` from the 8.5 release. Open Terminal
 in the extracted folder, run this command with the address shown on the Kindle,
 and enter the pairing code when prompted.
 
 ```sh
-python3 Install-LUMEN-Wirelessly.py LUMEN-8.4-wireless-recovery.arm http://KINDLE-IP:PORT
+python3 Install-LUMEN-Wirelessly.py LUMEN-8.5-wireless-recovery.arm http://KINDLE-IP:PORT
 ```
 
 The recovery program downloads the verified stable package directly on the
