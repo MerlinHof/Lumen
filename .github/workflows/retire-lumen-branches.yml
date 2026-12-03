@@ -1,0 +1,37 @@
+name: Retire selected LUMEN branches
+on:
+  push:
+    branches: [beta]
+    paths: [.github/workflows/retire-lumen-branches.yml]
+permissions:
+  contents: write
+jobs:
+  retire:
+    if: github.repository == 'MerlinHof/Lumen'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Retire only the four reviewed branch heads
+        shell: bash
+        run: |
+          set -euo pipefail
+          refs=(development/6.1 development/6.2 development/6.4 release/6.1-preview.1)
+          heads=(66dbee2f35823487d7afd231f2589d6115121bde ee57a1dbfe861b2b1ff616ec87d312e439a0474e 0320c319c4823cac7e43084f4c9bdfd921158286 d563073d955028da21cab82b3de612f7dd61d352)
+          preview="$(git ls-remote --tags origin refs/tags/v6.1-preview.1 | cut -f1)"
+          [[ "$preview" == "${heads[3]}" ]]
+          leases=()
+          deletes=()
+          for i in "${!refs[@]}"; do
+            ref="refs/heads/${refs[$i]}"
+            current="$(git ls-remote --heads origin "$ref" | cut -f1)"
+            [[ -z "$current" ]] && continue
+            [[ "$current" == "${heads[$i]}" ]]
+            leases+=("--force-with-lease=$ref:$current")
+            deletes+=(":$ref")
+          done
+          if (( ${#deletes[@]} )); then
+            git push --atomic "${leases[@]}" origin "${deletes[@]}"
+          fi
+          remaining="$(git ls-remote --heads origin | cut -f2 | sort)"
+          [[ "$remaining" == $'refs/heads/beta\nrefs/heads/main' ]]
