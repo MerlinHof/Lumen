@@ -498,7 +498,9 @@ static void package_paint_frame_mode(const char *text,int mode) {
             } else if(link) {
                 char detail[256];
                 json_string(&j,json_get(&j,item,"detail"),detail,sizeof(detail));
-                ListLayout row=list_row(28,top,544,height,-1,62,label,detail,ui_font(UI_PRIMARY),1);
+                int leading=json_get(&j,item,"leading_icon")>=0 ? package_value(&j,item,"leading_icon") : -1;
+                if(leading<0 || leading>IC_LAST)leading=-1;
+                ListLayout row=list_row(28,top,544,height,leading,62,label,detail,ui_font(UI_PRIMARY),1);
                 icon(526,row.action_y,IC_NEXT);
             } else if(field) {
                 json_string(&j,json_get(&j,item,"value"),component->value,sizeof(component->value));

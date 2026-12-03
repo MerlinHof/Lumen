@@ -7,7 +7,7 @@ static const char *const preference_names[]={LUMEN_DEVICE_PREFERENCES(PREFERENCE
 #undef PREFERENCE_NAME
 static int screen,tab,page,count,prefs[sizeof(preference_names)/sizeof(*preference_names)],
     sleep_minutes=10,autostart,release_state,enabled,busy;
-static int movable_count;
+static int movable_count,wifi_page_size=LUMEN_WIFI_PAGE_SIZE;
 static int airplane,battery_level=-1,battery_remaining=-1,battery_charging,battery_awake;
 static int battery_low[7],battery_high[7],battery_last[7],battery_day_awake[7],battery_received;
 static int brightness=-1,bluetooth=-1,beta_updates;
@@ -30,6 +30,8 @@ static const char *name(int target) {
     return word(names[target][0],names[target][1],names[target][2]);
 }
 #include "web_interface.h"
+static const char *const section_ids[]={"wifi","appearance","date-time","manage","web-interface","system"};
+static const int section_screens[]={WIFI,APPEARANCE,TIME,APPS,WEB,SYSTEM};
 static void request(const char *operation,const char *data,int action) {
     lumen_service("device",operation,data,action);
 }
@@ -44,7 +46,10 @@ static void wifi_join(const char *name,const char *password) {
 }
 static void load(void) {
     char number[16];snprintf(number,sizeof(number),"%d",page);
-    if(screen==WIFI && !tab)request("wifi_list",number,2);
+    if(screen==WIFI && !tab) {
+        snprintf(number,sizeof(number),"%d %d",page,LUMEN_WIFI_PAGE_SIZE);
+        request("wifi_list",number,2);
+    }
     else if(screen==APPS)request("apps",number,3);
     else if(screen==WEB || screen==WEB_OPTIONS)web_request("status","");
     else if(screen==SYSTEM && tab==1)request("storage","",4);
@@ -93,35 +98,40 @@ static const char **values(int id,int *count,int *selected) {
     *selected=0;for(int i=0;i<6;i++)if(ids[i]==prefs[id])*selected=i;
     return options;
 }
-static void toggle_row(const char *id,int y,const char *title,int selected) {
+static void toggle_row_plain(const char *id,int y,const char *title,int selected) {
     lumen_text(30,y,453,48,title,PAINT_BODY,0,1);
-    lumen_toggle_action(id,492,y+4,selected);lumen_list_divider(28,y+55,572);
+    lumen_toggle_action(id,492,y+4,selected);
 }
+static void toggle_row(const char *id,int y,const char *title,int selected) {
+    toggle_row_plain(id,y,title,selected);
+    lumen_list_divider(28,y+55,572);
+}
+static const char *enable_label(void) {return word("Aktivieren","Enable","Activer");}
 static void draw_wifi(void) {
-    toggle_row("wifi-power",244,word("WLAN","Wi-Fi","Wi-Fi"),enabled);
+    toggle_row_plain("wifi-power",244,enable_label(),enabled);
     if(!enabled) {
         lumen_wrapped(28,321,544,100,word("WLAN ist ausgeschaltet.","Wi-Fi is off.","Le Wi-Fi est désactivé."),PAINT_TITLE,3);
         return;
     }
-    for(int i=0;i<6 && page*6+i<count;i++) {
-        int y=306+i*57;
+    for(int i=0;i<wifi_page_size && page*wifi_page_size+i<count;i++) {
+        int y=298+i*52;
         int pending=joining && !strcmp(rows[i].name,joining_name);
         int icon=pending ? IC_CLOCK : rows[i].connected ? IC_DONE :
                  rows[i].saved ? IC_BOOKMARK : rows[i].locked ? IC_LOCK : IC_WIFI;
-        ui_paint_icon_button(29,y+7,icon);
-        lumen_text(79,y+3,431,31,rows[i].name,PAINT_BODY,0,1);
-        lumen_text(79,y+32,430,23,pending ? word("Verbindung wird hergestellt …","Connecting…","Connexion…") : rows[i].connected ? word("Verbunden","Connected","Connecté") :
+        ui_paint_icon_button(29,y+4,icon);
+        lumen_text(79,y+1,431,27,rows[i].name,PAINT_BODY,0,1);
+        lumen_text(79,y+27,430,23,pending ? word("Verbindung wird hergestellt …","Connecting…","Connexion…") : rows[i].connected ? word("Verbunden","Connected","Connecté") :
             rows[i].saved ? word("Gespeichert","Saved","Enregistré") :
             rows[i].locked ? word("Passwort geschützt","Password protected","Protégé") :
             word("Offenes Netz","Open network","Réseau ouvert"),PAINT_SECONDARY,-1,1);
         char id[24];
         snprintf(id,sizeof(id),"network-%d",i);
-        if(!joining)lumen_custom_action(id,28,y,482,56);
+        if(!joining)lumen_custom_action(id,28,y,482,51);
         if(rows[i].saved && !joining) {
             snprintf(id,sizeof(id),"forget-%d",i);
-            lumen_icon_action(id,522,y+7,IC_TRASH);
+            lumen_icon_action(id,522,y+4,IC_TRASH);
         }
-        lumen_list_divider(28,y+56,572);
+        lumen_list_divider(28,y+51,572);
     }
     if(!count)lumen_wrapped(28,321,544,100,busy ? word("Suche läuft …","Scanning…","Recherche…") :
         word("Keine Netzwerke gefunden.","No networks found.","Aucun réseau trouvé."),PAINT_TITLE,3);
@@ -132,7 +142,7 @@ static void draw_wifi(void) {
         else snprintf(feedback,sizeof(feedback),"%s",wifi_error);
         lumen_text(28,674,544,47,feedback,PAINT_SECONDARY,-1,1);
     }
-    lumen_pager(745,page,(count+5)/6);
+    lumen_pager(745,page,(count+wifi_page_size-1)/wifi_page_size);
     if(!joining)lumen_icon_action("wifi-scan",528,745,IC_RESTART);
     if(busy || joining)lumen_schedule(joining ? 400 : 1000);
 }
@@ -299,14 +309,12 @@ static void draw_system(void) {
     }
 }
 static void draw_bluetooth(void) {
-    const char *radio="Bluetooth";
     if(bluetooth<0) {
-        lumen_text(30,244,320,48,radio,PAINT_BODY,120,1);
+        lumen_text(30,244,320,48,enable_label(),PAINT_BODY,120,1);
         lumen_text_right(356,244,212,48,word("Nicht verfügbar","Unavailable","Indisponible"),PAINT_SECONDARY);
-        lumen_list_divider(28,299,572);
         return;
     }
-    toggle_row("bluetooth",244,radio,bluetooth);
+    toggle_row_plain("bluetooth",244,enable_label(),bluetooth);
     if(!bluetooth)return;
     if(bluetooth_discovery>0) {
         const char *title=bluetooth_remote ? word("Lautsprecher des Macs","Mac speaker","Enceinte du Mac") :
@@ -332,17 +340,18 @@ static void draw_content(void) {
             word("Beleuchtung, Sprache und Sperrbild","Brightness, language and lock screen","Luminosité, langue et veille"),
             word("Zeit, Zeitzone und WLAN-Abgleich","Time, time zone and synchronization","Heure, fuseau et synchronisation"),
             word("Sichtbarkeit & Reihenfolge","Visibility and order","Visibilité et ordre"),
-            word("Speicher, Version und Konfiguration","Storage, updates and configuration","Stockage, mises à jour et configuration"),
-            word("Dateien übertragen und Browser verbinden","Transfer files and pair a browser","Transférer des fichiers et connecter un navigateur")};
-        const char *sections[]={"wifi","appearance","date-time","manage","system","web-interface"};
-        for(int i=1;i<=WEB;i++)lumen_form_link(sections[i-1],name(i),hints[i-1]);
+            word("Dateien übertragen und Browser verbinden","Transfer files and pair a browser","Transférer des fichiers et connecter un navigateur"),
+            word("Speicher, Version und Konfiguration","Storage, updates and configuration","Stockage, mises à jour et configuration")};
+        static const int icons[]={IC_WIFI,IC_BRIGHTNESS,IC_CLOCK,IC_GRID,IC_GLOBE,IC_SETTINGS};
+        for(size_t i=0;i<sizeof(section_screens)/sizeof(*section_screens);i++)
+            lumen_form_link_icon(section_ids[i],name(section_screens[i]),hints[i],icons[i]);
         return;
     }
     if(screen==WEB || screen==WEB_OPTIONS){draw_web_interface();return;}
     ui_paint_heading(name(screen),0);
     if(screen==WIFI) {
         const char *tabs[]={word("WLAN","Wi-Fi","Wi-Fi"),"Bluetooth"};
-        toggle_row("airplane",122,word("Flugmodus","Airplane mode","Mode avion"),airplane);
+        toggle_row_plain("airplane",122,word("Flugmodus","Airplane mode","Mode avion"),airplane);
         lumen_segments("tab",28,188,544,44,tabs,2,tab);
         if(airplane)
             lumen_wrapped(30,260,540,95,word("WLAN und Bluetooth sind aus.",
@@ -402,8 +411,8 @@ static int component_input(void) {
         return 1;
     }
     if(screen==HOME && clicked) {
-        const char *sections[]={"wifi","appearance","date-time","manage","system","web-interface"};
-        for(int i=0;i<WEB;i++)if(!strcmp(id,sections[i])){show(i+1);return 1;}
+        for(size_t i=0;i<sizeof(section_screens)/sizeof(*section_screens);i++)
+            if(!strcmp(id,section_ids[i])){show(section_screens[i]);return 1;}
     }
     if(screen==WEB) {
         if(clicked && !strcmp(id,"settings"))show(WEB_OPTIONS);
@@ -440,7 +449,7 @@ static int component_input(void) {
     }
     if(screen==WIFI) {
         if(joining)return 1;
-        int row=row_action(id,"network-",6),forget=row_action(id,"forget-",6);
+        int row=row_action(id,"network-",wifi_page_size),forget=row_action(id,"forget-",wifi_page_size);
         if(changed && !strcmp(id,"wifi-power"))request("wifi_power",value,5);
         else if(clicked && enabled && !strcmp(id,"wifi-scan"))request("wifi_scan","",5);
         else if(clicked && enabled && forget>=0 && rows[forget].saved)
@@ -573,6 +582,7 @@ static int input(const Input *in) {
             }
             read_rows();
             if(in->x==2) {
+                wifi_page_size=lumen_number("page_size")==LUMEN_WIFI_PAGE_SIZE ? LUMEN_WIFI_PAGE_SIZE : 6;
                 enabled=lumen_number("enabled");busy=lumen_number("busy");airplane=lumen_number("airplane");
                 int result=lumen_number("connection");
                 if(joining==2 && result!=1 && result!=0) {

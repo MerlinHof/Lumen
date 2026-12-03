@@ -747,14 +747,15 @@ static void mention_context(DocumentMention *result,int page,const char *match,c
     snprintf(result->quote,sizeof(result->quote),"... %s%.*s%s ...",left,result->length,match,right);
 }
 /* Scan once to populate a small pager, keeping adjacent pages for context. */
-int engine_mentions(const char *term,int through,DocumentMention *out,int capacity) {
+int engine_mentions_scan(const char *term,int through,DocumentMention *out,int capacity,int *complete) {
+    if(complete)*complete=0;
     if(!doc || !*term || strlen(term)>128 || through<0 || capacity<1)return 0;
     if(through>=count)through=count-1;
     struct timespec started;
     clock_gettime(CLOCK_MONOTONIC,&started);
     char *previous=NULL,*text=mention_page_text(0);
-    int found=0;
-    for(int page=0;page<=through && found<capacity;page++) {
+    int found=0,page=0;
+    for(;page<=through && found<capacity;page++) {
         struct timespec now;
         clock_gettime(CLOCK_MONOTONIC,&now);
         if(now.tv_sec-started.tv_sec>7)break;
@@ -767,7 +768,11 @@ int engine_mentions(const char *term,int through,DocumentMention *out,int capaci
         free(previous);previous=text;text=next;
     }
     free(text);free(previous);
+    if(complete)*complete=page>through && found<capacity;
     return found;
+}
+int engine_mentions(const char *term,int through,DocumentMention *out,int capacity) {
+    return engine_mentions_scan(term,through,out,capacity,NULL);
 }
 
 static fz_stext_page *selection_get(int number, fz_page *p) {

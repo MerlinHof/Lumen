@@ -41,6 +41,17 @@ static void input_tests18(void) {
     assert(menu.actions[0]==SELECTION_COPY);
     Input copy={.kind=INPUT_TAP,.x=menu.x+36,.y=menu.y+30};
     ui_input(&copy);assert(!strcmp(clipboard_text,"copy")&&!editor_ui.clip_active);
+    open_keyboard(0,"Search","Buch");ui_draw();
+    ui_input(&hold);ui_input(&release);menu=clipboard_menu();
+    assert(menu.actions[2]==SELECTION_DICTIONARY);
+    Input lookup={.kind=INPUT_TAP,.x=menu.x+6+2*SELECTION_CELL+36,.y=menu.y+30};
+    ui_input(&lookup);
+    assert(dictionary_card.active && dictionary_card.editor && editor_ui.clip_active==2);
+    assert(!strcmp(dictionary_card.word,"Buch") && strstr(dictionary_card.definition,"Sammlung von Seiten"));
+    assert(dictionary_card.y+dictionary_card.height<menu.anchor_top);
+    Input dismiss_lookup={.kind=INPUT_TAP,.x=565,.y=520};
+    ui_input(&dismiss_lookup);
+    assert(!dictionary_card.active && !editor_ui.clip_active && !strcmp(editor_ui.edit,"Buch"));
     open_keyboard(0,"Search","");ui_draw();hold.x=28;ui_input(&hold);assert(editor_ui.clip_active==1&&editor_ui.note_cursor==0);release.x=hold.x;ui_input(&release);
     menu=clipboard_menu();
     assert(menu.count==1 && menu.actions[0]==SELECTION_PASTE);

@@ -1,6 +1,9 @@
 #ifndef LUMEN_DEVICE_PREFERENCES_H
 #define LUMEN_DEVICE_PREFERENCES_H
 
+/* Maximum rows requested by the Settings app from wifi_list. */
+enum { LUMEN_WIFI_PAGE_SIZE = 7 };
+
 /* Public preference names. Keep the original order for Protocol 1 replies. */
 #define LUMEN_DEVICE_PREFERENCES(X) \
     X("language", LANGUAGE) \

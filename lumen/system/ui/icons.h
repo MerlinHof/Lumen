@@ -13,6 +13,21 @@ static void icon_chevron(int cx, int cy, int direction) {
 static void icon_native(int x, int y, int kind) {
     int c = x + 22, d = y + 22;
     switch (kind) {
+    case IC_DICTIONARY:
+        /* Two pages and distinct short definition lines. */
+        outline_surface(x+5,y+9,34,26,4,0);
+        stroke(c,y+10,c,y+34,3);
+        stroke(x+11,y+17,x+17,y+17,3);stroke(x+11,y+24,x+17,y+24,3);
+        stroke(x+27,y+17,x+33,y+17,3);stroke(x+27,y+24,x+31,y+24,3);
+        break;
+    case IC_CONTEXT:
+        /* Text above and below the highlighted passage. */
+        stroke(x+11,y+9,x+33,y+9,3);
+        stroke(x+11,y+15,x+29,y+15,3);
+        control_surface(x+7,y+20,30,9,2,0);
+        stroke_color(x+12,y+24,x+32,y+24,2,255);
+        stroke(x+11,y+35,x+33,y+35,3);
+        break;
     case IC_COPY:
         /* Two pages and visible ink on the foreground page. */
         outline_surface(x+15,y+5,21,28,3,0);

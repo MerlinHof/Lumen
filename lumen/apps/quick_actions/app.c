@@ -1,5 +1,9 @@
 #include "lumen_app.h"
 
+/* Stay below half the short edge: the shared renderer switches fully
+ * rounded ends to a capsule. These corners use its superellipse profile. */
+enum { MODE_CORNER_RADIUS=23, SHORTCUT_CORNER_RADIUS=18 };
+
 static const char *word(const char *de,const char *en,const char *fr) {
     return lumen_language==1 ? en : lumen_language==2 ? fr : de;
 }
@@ -11,7 +15,7 @@ static void action(const char *command,int x,int y,int width,int height,const ch
     putchar('}');
 }
 static void mode(int x,int icon,const char *label,int enabled,int available,const char *command) {
-    ui_paint_surface(x+35,77,66,60,14,enabled ? 0 : 255,enabled ? -1 : 2);
+    ui_paint_surface(x+35,77,66,60,MODE_CORNER_RADIUS,enabled ? 0 : 255,enabled ? -1 : 2);
     lumen_cmd("icon",x+46,85,44,44);
     printf(",\"icon\":%d,\"ink\":%d}",icon,enabled ? 255 : 0);
     lumen_text(x,144,136,29,label,PAINT_BODY,0,0);
@@ -20,7 +24,7 @@ static void mode(int x,int icon,const char *label,int enabled,int available,cons
     if(available)action(command,x,69,136,130,"","");
 }
 static void shortcut(int x,int icon,const char *title,const char *command,const char *app,const char *intent) {
-    ui_paint_surface(x,306,260,52,10,255,2);
+    ui_paint_surface(x,306,260,52,SHORTCUT_CORNER_RADIUS,255,2);
     ui_paint_icon_button(x+10,310,icon);
     lumen_text(x+56,310,185,44,title,PAINT_BODY,0,1);
     action(command,x,306,260,52,app,intent);

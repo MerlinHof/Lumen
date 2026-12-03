@@ -6,6 +6,13 @@ enum { PREVIEW_W=344, PREVIEW_H=459,
        PREVIEW_PAGE_H=(728*PREVIEW_H+HEIGHT/2)/HEIGHT };
 static struct { int page,valid,image; unsigned char pixels[PREVIEW_W*PREVIEW_H]; } preview_tiles[3];
 static int preview_epoch=-1;
+static int document_preview_target=-1,document_preview_epoch=-1,document_preview_highlight;
+static char document_search_query[129];
+static int document_search_epoch=-1,document_match_page=-1;
+static int document_preview_number(void) {
+    return document_preview_epoch==reader_ui.layout_epoch && document_preview_target>=0?
+        document_preview_target : page;
+}
 static float preview_zoom,preview_panx,preview_pany;
 static void document_previews(void) {
     if(preview_epoch!=reader_ui.layout_epoch || zoom!=preview_zoom ||
@@ -13,8 +20,9 @@ static void document_previews(void) {
         memset(preview_tiles,0,sizeof(preview_tiles));preview_epoch=reader_ui.layout_epoch;
         preview_zoom=zoom;preview_panx=panx;preview_pany=pany;
     }
+    int center=document_preview_number();
     for(int delta=-1;delta<=1;delta++) {
-        int number=page+delta;
+        int number=center+delta;
         if(number<0 || number>=engine_count())continue;
         int id=number%3;
         unsigned char *pixels=preview_tiles[id].pixels;
@@ -38,11 +46,28 @@ static void document_previews(void) {
                 int shade=pixels[(row*PREVIEW_H/h)*PREVIEW_W+col*PREVIEW_W/w];
                 ui_pixels[(y+row)*WIDTH+x+col]=delta ? 95+shade*160/255 : shade;
             }
-        /* Crisp monochrome frame outside the page, without clipping its corners. */
-        rect(x-2,y-2,w+4,2,0);
-        rect(x-2,y+h,w+4,2,0);
-        rect(x-2,y,2,h,0);
-        rect(x+w,y,2,h,0);
+        /* Outline the paper without hiding text in the content rectangle. */
+        outline_surface(x-2,y-2,w+4,h+4,6,0);
+        if(!delta && !preview_tiles[id].image && document_preview_highlight &&
+           document_search_epoch==reader_ui.layout_epoch && document_preview_epoch==reader_ui.layout_epoch) {
+            TextSelection hits;
+            if(engine_find_text(number,document_search_query,PREVIEW_PAGE_W,PREVIEW_PAGE_H,zoom,
+                                panx*PREVIEW_W/WIDTH,pany*PREVIEW_H/HEIGHT,&hits)) {
+                unsigned char mask[PREVIEW_PAGE_H][(PREVIEW_PAGE_W+7)/8]={0};
+                for(int i=0;i<hits.count;i++) {
+                    TextRect r=hits.rects[i];
+                    int x0=(int)fmaxf(0,floorf(r.x0)),x1=(int)fminf(PREVIEW_PAGE_W,ceilf(r.x1));
+                    int y0=(int)fmaxf(0,floorf(r.y0)),y1=(int)fminf(PREVIEW_PAGE_H,ceilf(r.y1));
+                    for(int yy=y0;yy<y1;yy++)for(int xx=x0;xx<x1;xx++)
+                        mask[yy][xx/8]|=(unsigned char)(1u<<(xx%8));
+                }
+                for(int yy=0;yy<PREVIEW_PAGE_H;yy++)for(int xx=0;xx<PREVIEW_PAGE_W;xx++) {
+                    if(!(mask[yy][xx/8]&(1u<<(xx%8))))continue;
+                    unsigned char *p=&ui_pixels[(y+PREVIEW_PAGE_Y+yy)*WIDTH+x+PREVIEW_PAGE_X+xx];
+                    *p=selection_tone(*p);
+                }
+            }
+        }
 
     }
 }
@@ -124,7 +149,10 @@ static int document_surface(void) {
     }
     if (!engine_render(page, ui_pixels + 12 * WIDTH + 28, WIDTH, 544, 728, zoom, panx, pany))
         ui_message("Dieses Buch konnte nicht geöffnet oder dargestellt werden.");
-    annotations_draw();
+    TextSelection matches;
+    int has_matches=page==document_match_page && document_search_epoch==reader_ui.layout_epoch &&
+        engine_find_text(page,document_search_query,544,728,zoom,panx,pany,&matches);
+    annotations_draw_with_matches(has_matches ? &matches : NULL);
     if (rounding_profile() && engine_reflowable()) {
         TextRect images[64];
         int n = engine_image_rects(images, 64);

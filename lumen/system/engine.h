@@ -16,6 +16,7 @@ int engine_count(void);
 enum { DOCUMENT_MENTION_LIMIT=24 };
 typedef struct {int page,offset,length;char quote[1440];} DocumentMention;
 int engine_mentions(const char *term,int through,DocumentMention *out,int capacity);
+int engine_mentions_scan(const char *term,int through,DocumentMention *out,int capacity,int *complete);
 int engine_reflowable(void);
 int engine_relayout(int size, int leading, int margin, int oldpage);
 int engine_render(int page, unsigned char *pixels, int stride, int width, int height, float zoom,

@@ -98,7 +98,7 @@ static int selection_release;
 static int64_t activity16;
 static int annotations_write(void);
 static void annotations_load(void);
-static void annotations_draw(void);
+static void annotations_draw_with_matches(const TextSelection *matches);
 static void json_escape16(FILE *,const char *);
 static void document_excerpt_close(void),document_excerpt_poll(void);
 static int document_excerpt_wait(void);
@@ -257,6 +257,20 @@ static void rect(int x, int y, int w, int h, int color) {
         return;
     for (int j = top; j < bottom; j++)
         memset(ui_pixels + j * WIDTH + left, color, (size_t)(right - left));
+}
+/* Convert grayscale glyph coverage into paper-white ink on solid black.
+ * The framebuffer's existing dark-mode pass reverses this pair together. */
+static inline unsigned char selection_tone(unsigned char pixel) {
+    return pixel<175 ? 255 : 0;
+}
+static void selection_contrast(int x,int y,int w,int h) {
+    int left=x<0 ? 0 : x, right=x+w>WIDTH ? WIDTH : x+w;
+    int top=y<0 ? 0 : y, bottom=y+h>HEIGHT ? HEIGHT : y+h;
+    for(int row=top;row<bottom;row++)
+        for(int col=left;col<right;col++) {
+            unsigned char *pixel=ui_pixels+row*WIDTH+col;
+            *pixel=selection_tone(*pixel);
+        }
 }
 static unsigned glyph(const char **s) {
     unsigned c = utf8_next(s);
@@ -1326,7 +1340,7 @@ void ui_draw(void) {
         heading("Startseite");
         wrapped(28,175,"Startseiten-App fehlt.",ui_font(UI_BODY),544,2);
         button_h(28,280,544,48,"Einstellungen",0);
-        button_h(28,345,544,48,"Dateiübertragung",0);
+        button_h(28,345,544,48,"Weboberfläche",0);
         return;
     }
     if (active_app()!=document_provider())
@@ -1343,8 +1357,9 @@ input_overlays18:
     overlays();
     extra_overlay();
     clipboard_draw();
-    if(active_app()==document_provider() && reader_ui.selecting==2 && !dropdown && !editor_ui.keyboard)
-        selection_menu_draw(reader_selection_menu());
+    if(active_app()==document_provider() && reader_ui.selecting==2 && !dropdown && !editor_ui.keyboard &&
+       !dictionary_card.active)selection_menu_draw(reader_selection_menu());
+    dictionary_card_draw();
     polish_draw();
     v1_effect();
     notification_draw();
@@ -1460,6 +1475,7 @@ static int ui_dispatch_input(const Input *in) {
         return 2;
     }
     if (in->kind == INPUT_SLEEP) {
+        dictionary_card_close();
         reading_pace.shown=0;
         if(sleeping)return 2;
         int handled=polish_power(in);
@@ -1501,6 +1517,7 @@ static int ui_dispatch_input(const Input *in) {
         return 1;
     }
     if (in->kind == INPUT_CANCEL) {
+        dictionary_card_close();
         package_slider_input(in);
         package_pointer_input(in);
         notification_input(in,0);
@@ -1519,6 +1536,8 @@ static int ui_dispatch_input(const Input *in) {
         if(in->kind==INPUT_TAP || in->kind==INPUT_SWIPE || in->kind==INPUT_DOWN ||
            in->kind==INPUT_MOVE || in->kind==INPUT_HOLD)return 2;
     }
+    int lookup=dictionary_card_input(in);
+    if(lookup)return lookup;
     int visible=notification_visible();
     if(notification_input(in,visible)) { pressed=-1; return 1; }
     if(package_overlays_allowed()) {
@@ -1940,7 +1959,16 @@ static SelectionMenu reader_selection_menu(void) {
         if(x0<left)left=x0;
         if(x1>right)right=x1;
     }
-    return selection_menu(1,1,0,(left+right)/2,top,bottom,790);
+    const char *selected=reader_ui.selection.text;
+    return selection_menu(1,1,0,selection_dictionary_word(selected,strlen(selected)),
+                          (left+right)/2,top,bottom,790);
+}
+static void dictionary_card_close(void) {
+    if(!dictionary_card.active)return;
+    if(dictionary_card.editor)editor_ui.clip_active=0;
+    else reader_ui.selecting=0;
+    dictionary_card.active=0;
+    pressed=-1;
 }
 static int reader_selection_input(const Input *in) {
     if(active_app()!=document_provider() || reader_ui.selecting!=2)return 0;
@@ -1949,7 +1977,9 @@ static int reader_selection_input(const Input *in) {
     enum SelectionAction action=in->kind==INPUT_TAP ?
         selection_menu_action(reader_selection_menu(),in->x,in->y) : SELECTION_NONE;
     const char *selected_text=reader_ui.selection.text;
-    if(action==SELECTION_COPY) {
+    if(action==SELECTION_DICTIONARY) {
+        dictionary_card_open(reader_selection_menu(),selected_text,0);
+    } else if(action==SELECTION_COPY) {
         document_selection_operation("selection_copy",0);
         ui_message("Kopiert.");
     } else if(action==SELECTION_MARK) {
@@ -2034,6 +2064,7 @@ int ui_prepare_home(void) {
 }
 
 static void app_leave(AppId app, void *ctx) {
+    dictionary_card_close();
     package_overlays_leave(app);
     package_input_checkpoint();
     if(editor_ui.autosave)editor_ui.keyboard=0;
@@ -2145,6 +2176,10 @@ static int app_handle_input(const Input *in) {
     if(active_app()==startup_app() && in->kind==INPUT_TAP && in->x>=28 && in->x<572) {
         if(in->y>=280 && in->y<328) {
             AppIntent intent={.app=app_package_provider_id(PROVIDER_DEVICE_CONTROL),.kind=INTENT_OPEN};
+            app_send(&intent);
+        } else if(in->y>=345 && in->y<393) {
+            AppIntent intent={.app=app_package_provider_id(PROVIDER_FILE_TRANSFER),
+                .kind=INTENT_OPEN,.text="web-interface"};
             app_send(&intent);
         }
     }

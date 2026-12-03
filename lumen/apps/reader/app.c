@@ -1,10 +1,12 @@
 #include "lumen_app.h"
 #include "lumen_geometry.h"
 
-enum {BOOK,CONTENTS,SETTINGS,CONTEXT};
+enum {BOOK,CONTENTS,SETTINGS,CONTEXT,SEARCH};
 static int context_action=100,mention_state,wiki_state,mention_index,mention_count;
 static char context_term[129],wiki_title[180],wiki_extract[2600];
-static struct {char quote[1440];int offset,length;} mentions[24];
+static struct {char quote[1440],chapter[384];int offset,length,page;} mentions[24];
+static int flip_page=-1,flip_match,search_complete;
+static char search_query[129];
 static int private_preferences=1,preferences_loaded;
 static int book_minutes,chapter_minutes;
 static int view,chrome,page,total,preferences[11],reflowable=1,settings_page,category,list_page,count,confirm=-1;
@@ -72,8 +74,21 @@ static const char *setting_label(int i) {
     return word(names[i][0],names[i][1],names[i][2]);
 }
 static const int margin_sizes[]={0,6,12,24};
+static const int leading_sizes[]={120,145,170};
+static const char **reading_presets(void) {
+    static const char *names[4];
+    names[0]=word("Klassisch","Classic","Classique");
+    names[1]=word("Modern","Modern","Moderne");
+    names[2]=word("Kompakt","Compact","Compact");
+    names[3]=word("Gut lesbar","Accessible","Accessible");
+    return names;
+}
 static int choice_index(int id) {
     if(id==1)return preferences[id]-16;
+    if(id==2) {
+        for(int i=0;i<3;i++)if(preferences[id]==leading_sizes[i])return i;
+        return -1;
+    }
     if(id==3) {
         for(int i=0;i<4;i++)if(preferences[id]==margin_sizes[i])return i;
         return -1;
@@ -89,7 +104,10 @@ static const char **choices(int id,int *count) {
         *count=19;
         for(int i=0;i<19;i++){snprintf(sizes[i],sizeof(sizes[i]),"%d",i+16);values[i]=sizes[i];}
     }
-    else if(id==3) {
+    else if(id==2) {
+        *count=3;values[0]=word("Kompakt","Compact","Compact");
+        values[1]=word("Normal","Normal","Normal");values[2]=word("Locker","Relaxed","Aéré");
+    } else if(id==3) {
         *count=4;values[0]=word("Sehr schmal","Tiny","Très étroites");
         values[1]=word("Schmal","Small","Étroites");
         values[2]=word("Mittel","Medium","Moyennes");values[3]=word("Breit","Large","Larges");
@@ -114,10 +132,14 @@ static const char **choices(int id,int *count) {
 }
 static void draw_settings(void) {
     ui_paint_heading(word("Lesen","Reading","Lecture"),0);
-    lumen_text(30,113,540,35,settings_page ? word("Abstände & Gesten","Spacing and gestures","Espacement et gestes") :
+    if(!settings_page && reflowable)
+        lumen_select_action("reader-preset",111,word("Lesestil","Reading style","Style de lecture"),
+            word("Vorlagen","Presets","Préréglages"));
+    else lumen_text(30,113,540,35,settings_page ?
+        word("Abstände & Gesten","Spacing and gestures","Espacement et gestes") :
         word("Schrift & Satz","Typography","Typographie"),PAINT_SECONDARY,-1,1);
     for(int row=0;row<8 && settings_page*8+row<11;row++) {
-        int id=settings_page*8+row,y=155+row*68,n=0;
+        int id=settings_page*8+row,y=(settings_page ? 155 : 175)+row*65,n=0;
         const char **options=choices(id,&n);
         char key[16];snprintf(key,sizeof(key),"setting-%d",id);
         if(id==10 && !reflowable) {
@@ -194,8 +216,59 @@ static void context_draw(void) {
         PAINT_BODY,3);
 
 }
+static int previewed_page(void) { return flip_page>=0 ? flip_page : page; }
+static void preview(int target,int match) {
+    if(target<0 || target>=total)return;
+    flip_page=target;flip_match=match;view=BOOK;chrome=lumen_back=1;
+    number(match ? "preview_match" : "preview_page",target,0);
+}
+static void finish_preview(int keep) {
+    if(keep && flip_page>=0)number(flip_match ? "search_continue" : "goto",flip_page,1);
+    else request("preview_cancel","",0);
+    flip_page=-1;flip_match=0;view=BOOK;chrome=lumen_back=0;
+}
+static void search_begin(void) {
+    flip_page=-1;flip_match=0;view=SEARCH;lumen_back=1;
+    request("preview_cancel","",0);
+    lumen_request("input",word("Im Buch suchen","Search in book","Rechercher dans le livre"),search_query,91);
+}
+static void search_submit(const char *query) {
+    query+=strspn(query," \t\n\r");
+    size_t n=strlen(query);
+    while(n && strchr(" \t\n\r",query[n-1]))n--;
+    if(!n || n>=sizeof(search_query))return;
+    snprintf(search_query,sizeof(search_query),"%.*s",(int)n,query);
+    mention_count=mention_index=0;mention_state=1;search_complete=0;
+    context_action=context_action>=99000 ? 100 : context_action+2;
+    request("search_book",search_query,context_action);
+}
+static void search_draw(void) {
+    ui_paint_heading(word("Im Buch suchen","Search in book","Rechercher dans le livre"),0);
+    lumen_button_action("search-edit",28,134,544,49,*search_query ? search_query :
+        word("Suchbegriff eingeben","Enter a search term","Saisir une recherche"),0);
+    if(mention_state==2 && mention_count>0) {
+        char position[64];
+        snprintf(position,sizeof(position),"%s %d",word("Seite","Page","Page"),mentions[mention_index].page+1);
+        lumen_text(28,206,125,34,position,PAINT_SECONDARY,0,1);
+        lumen_text(155,206,417,34,mentions[mention_index].chapter,PAINT_SECONDARY,0,1);
+        lumen_excerpt(28,249,544,337,mentions[mention_index].quote,11,
+                      mentions[mention_index].offset,mentions[mention_index].length);
+        lumen_button_action("search-open",28,604,544,50,word("Treffer ansehen","Preview match","Aperçu du résultat"),1);
+        lumen_pager(674,mention_index,mention_count);
+        if(!search_complete)lumen_text(28,737,544,33,mention_count==24 ?
+            word("Erste 24 Treffer","First 24 matches","24 premiers résultats") :
+            word("Teilergebnisse","Partial results","Résultats partiels"),PAINT_SECONDARY,-1,1);
+    } else lumen_wrapped(28,245,544,135,mention_state==1 ?
+        word("Buch wird durchsucht …","Searching the book…","Recherche dans le livre…") :
+        *search_query && mention_state!=0 && !search_complete ?
+        word("Die Suche konnte nicht abgeschlossen werden.","Search could not finish.","La recherche n’a pas pu aboutir.") :
+        *search_query && mention_state!=0 ? word("Keine Treffer gefunden.","No matches found.","Aucun résultat.") :
+        word("Suche nach einem Wort oder einer Phrase.","Search for a word or phrase.","Rechercher un mot ou une expression."),
+        PAINT_BODY,4);
+}
 static void draw(void) {
     if(view==CONTEXT){context_draw();return;}
+    if(view==SEARCH){search_draw();return;}
     lumen_fullscreen=view==BOOK && !chrome && total>0;
     if(view==SETTINGS){draw_settings();return;}
     if(view==CONTENTS) {
@@ -235,20 +308,25 @@ static void draw(void) {
     lumen_document_page(chrome);
     if(chrome) {
 
-        lumen_text(28,70,407,49,title,PAINT_HEADING,0,1);
+        int shown=previewed_page();
+        lumen_text(28,70,365,49,title,PAINT_HEADING,0,1);
+        lumen_icon_action("book-search",408,74,IC_SEARCH);
         lumen_icon_action("contents",468,74,IC_CONTENTS);
         lumen_icon_action("settings",528,74,IC_SETTINGS);
-        if(page>0)lumen_custom_action("previous",0,167,122,455);
+        if(shown>0)lumen_custom_action("previous",0,167,122,455);
         lumen_custom_action("return-page",128,163,344,459);
-        if(page+1<total)lumen_custom_action("next",478,167,122,455);
-        lumen_list_divider(28,647,572);
+        if(shown+1<total)lumen_custom_action("next",478,167,122,455);
         char location[40],last[20];
-        snprintf(location,sizeof(location),"%d / %d",page+1,total);
+        snprintf(location,sizeof(location),"%d / %d",shown+1,total);
         snprintf(last,sizeof(last),"%d",total);
-        lumen_slider_full("book-position",28,650,544,46,1,total>1 ? total : 2,1,page+1,total>1);
-        lumen_text(32,695,70,30,"1",PAINT_SECONDARY,-1,1);
-        lumen_text_right(503,695,65,30,last,PAINT_SECONDARY);
-        lumen_button_action("jump",224,699,152,45,location,0);
+        lumen_slider_full("book-position",28,636,544,46,1,total>1 ? total : 2,1,shown+1,total>1);
+        lumen_text(32,678,70,26,"1",PAINT_SECONDARY,-1,1);
+        lumen_text_right(503,678,65,26,last,PAINT_SECONDARY);
+        lumen_button_action("jump",224,680,152,42,location,0);
+        char original[64];
+        snprintf(original,sizeof(original),word("Zurück zu Seite %d","Back to page %d","Retour à la page %d"),page+1);
+        lumen_button_action("return-page",28,730,264,48,original,0);
+        lumen_button_action("continue-page",308,730,264,48,word("Hier weiterlesen","Continue here","Continuer ici"),1);
         return;
     }
     int mode=preferences[9];char indicator[80];
@@ -273,6 +351,13 @@ static int index_for(const char *id,const char *prefix) {
     return !*end && value>=0 && value<=10 ? (int)value : -1;
 }
 static int activate(const char *id) {
+    if(view==SEARCH) {
+        if(!strcmp(id,"search-edit"))
+            lumen_request("input",word("Im Buch suchen","Search in book","Rechercher dans le livre"),search_query,91);
+        else if(!strcmp(id,"search-open") && mention_state==2 && mention_count>0)
+            preview(mentions[mention_index].page,1);
+        return 1;
+    }
     if(view==CONTEXT) {
         if(!strcmp(id,"context-close"))show(BOOK);
         else if(!strcmp(id,"context-wiki") && wiki_state!=1) {
@@ -282,12 +367,16 @@ static int activate(const char *id) {
         return 1;
     }
     if(view==SETTINGS) {
+        if(reflowable && !strcmp(id,"reader-preset")) {
+            lumen_select_anchored(reading_presets(),4,-1,21,id);
+            return 1;
+        }
         int index=index_for(id,"setting-");
         if(index>=0) {
             int count=0;const char **options=choices(index,&count);
             if(index==0)lumen_select_reader_fonts(options,count,preferences[0],10,id);
             else if(options && (index!=10 || reflowable))
-                lumen_select_anchored(options,count,choice_index(index)<0 ? 2 : choice_index(index),10+index,id);
+                lumen_select_anchored(options,count,choice_index(index),10+index,id);
             else if(index==7)setting(index,!preferences[index]);
         } else {
             static const int step[]={0,2,5,3,0,4,2},low[]={0,16,110,0,0,0,0},
@@ -322,13 +411,15 @@ static int activate(const char *id) {
             else lumen_open("lumen.library");
         }
     } else if(chrome) {
-        if(!strcmp(id,"settings")){settings_page=0;show(SETTINGS);}
-        else if(!strcmp(id,"contents"))show(CONTENTS);
-        else if(!strcmp(id,"previous") && page>0)number("goto",page-1,1);
-        else if(!strcmp(id,"next") && page+1<total)number("goto",page+1,1);
-        else if(!strcmp(id,"return-page"))chrome=0;
+        if(!strcmp(id,"settings")){finish_preview(0);settings_page=0;show(SETTINGS);}
+        else if(!strcmp(id,"contents")){finish_preview(0);show(CONTENTS);}
+        else if(!strcmp(id,"book-search")){mention_state=0;search_begin();}
+        else if(!strcmp(id,"previous"))preview(previewed_page()-1,0);
+        else if(!strcmp(id,"next"))preview(previewed_page()+1,0);
+        else if(!strcmp(id,"return-page"))finish_preview(0);
+        else if(!strcmp(id,"continue-page"))finish_preview(1);
         else if(!strcmp(id,"jump")){
-            char value[24];snprintf(value,sizeof(value),"%d",page+1);
+            char value[24];snprintf(value,sizeof(value),"%d",previewed_page()+1);
             lumen_request("input",word("Seite","Page","Page"),value,90);
         }
     }
@@ -353,29 +444,41 @@ static int input(const Input *in) {
             context_open(text,lumen_number("lookup"));
             return 1;
         }
+        flip_page=-1;flip_match=0;search_query[0]=0;mention_state=0;
         view=BOOK;chrome=0;lumen_back=0;lumen_ready=0;state();return 1;
     }
+    if(in->kind==INPUT_BACK && view==BOOK && chrome){finish_preview(0);return 1;}
     if(in->kind==INPUT_BACK && view!=BOOK){if(confirm>=0)confirm=-1;else show(BOOK);return 1;}
     if(in->kind==INPUT_PAGE) {
-        if(view==CONTEXT) {
+        if(view==CONTEXT || view==SEARCH) {
             if(in->x>=0 && in->x<mention_count)mention_index=in->x;
             return 1;
         }
         if(view==SETTINGS)settings_page=in->x;
         else if(view==CONTENTS){list_page=in->x;contents();}
+        else if(total && chrome)preview(in->x,0);
         else if(total)number("goto",in->x,1);
         return 1;
     }
+    if(in->kind==INPUT_SELECT && view==SETTINGS && reflowable && in->x==21 &&
+       in->y>=0 && in->y<4)number("preset",in->y,1);
     if(in->kind==INPUT_SELECT && view==SETTINGS && in->x>=10 && in->x<=20 && in->y>=0) {
         int id=in->x-10,count=0;
         if(choices(id,&count) && in->y<count && (id!=10 || reflowable))
-            setting(id,id==1 ? in->y+16 : id==3 ? margin_sizes[in->y] : in->y);
+            setting(id,id==1 ? in->y+16 : id==2 ? leading_sizes[in->y] : id==3 ? margin_sizes[in->y] : in->y);
+    }
+    if(in->kind==INPUT_TEXT && in->x==91 && view==SEARCH) {
+        char query[129];
+        if(wire_bounded_string("text",query,sizeof(query)))search_submit(query);
+        else lumen_request("notify","",word("Bitte kürzeren Suchbegriff eingeben.",
+            "Enter a shorter search term.","Saisissez un terme plus court."),0);
+        return 1;
     }
     if(in->kind==INPUT_TEXT && in->x==90 && view==BOOK && chrome) {
         char value[24],*end;
         if(lumen_string("text",value,sizeof(value))) {
             long target=strtol(value,&end,10);
-            if(!*end && target>=1 && target<=total)number("goto",(int)target-1,1);
+            if(!*end && target>=1 && target<=total)preview((int)target-1,0);
         }
         return 1;
     }
@@ -388,18 +491,11 @@ static int input(const Input *in) {
             lumen_request("notify","",message,0);
             return 1;
         }
-        if(in->x==6) {
-            char definition[2048];
-            const char *message=in->y && lumen_string("definition",definition,sizeof(definition)) ? definition :
-                word("Kein Eintrag im Offline-Wörterbuch.","No entry in the offline dictionary.","Aucune entrée dans le dictionnaire hors ligne.");
-            lumen_request("notify","",message,0);
-            return 1;
-        }
-
         if(in->x>=100) {
-            if(view!=CONTEXT)return 1;
+            if(view!=CONTEXT && view!=SEARCH)return 1;
             if(in->x==context_action) {
                 mention_count=lumen_number("mention_count");
+                if(view==SEARCH)search_complete=in->y && lumen_number("complete");
                 if(!in->y || mention_count<1 || mention_count>(int)(sizeof(mentions)/sizeof(*mentions)))mention_count=0;
                 for(int i=0;i<mention_count;i++) {
                     char key[20];
@@ -407,6 +503,8 @@ static int input(const Input *in) {
                     if(!wire_bounded_string(key,mentions[i].quote,sizeof(mentions[i].quote))){mention_count=i;break;}
                     snprintf(key,sizeof(key),"offset%d",i);mentions[i].offset=lumen_number(key);
                     snprintf(key,sizeof(key),"length%d",i);mentions[i].length=lumen_number(key);
+                    snprintf(key,sizeof(key),"hit_page%d",i);mentions[i].page=lumen_number(key);
+                    snprintf(key,sizeof(key),"hit_chapter%d",i);lumen_string(key,mentions[i].chapter,sizeof(mentions[i].chapter));
                 }
                 mention_state=mention_count ? 2 : 3;
             } else if(in->x==context_action+1) {
@@ -451,7 +549,7 @@ static int input(const Input *in) {
         if(view==BOOK && chrome && !strcmp(id,"book-position") && !strcmp(gesture,"selected") &&
            lumen_string("text",value,sizeof(value))) {
             char *end;long target=strtol(value,&end,10);
-            if(!*end && target>=1 && target<=total)number("goto",(int)target-1,1);
+            if(!*end && target>=1 && target<=total)preview((int)target-1,0);
             return 1;
         }
         if(!strcmp(gesture,"clicked"))return activate(id);
@@ -465,8 +563,8 @@ static int input(const Input *in) {
         number("turn",in->dx<0 ? 1 : -1,1);return 1;
     }
     if(in->kind!=INPUT_TAP || view!=BOOK || !total)return 0;
-    if(chrome)chrome=0;
-    else if(in->y<78 || in->y>=722)chrome=1;
+    if(chrome)finish_preview(0);
+    else if(in->y<78 || in->y>=722){chrome=1;lumen_back=flip_page>=0;}
     else {
         char tap[48];snprintf(tap,sizeof(tap),"%d %d %d",in->x,in->y,
                              in->x<(preferences[8] ? 80 : 200) ? -1 : 1);

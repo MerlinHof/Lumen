@@ -58,6 +58,19 @@ static void test_power_state(void) {
     assert(power_state_status("Powerd state: Screen Saver")==POWER_ASLEEP);
     assert(power_state_status("")==POWER_UNKNOWN);
 }
+static void test_selection_contrast(void) {
+    memset(ui_pixels,255,sizeof(ui_pixels));
+    ui_pixels[14*WIDTH+31]=61;
+    ui_pixels[14*WIDTH+32]=189;
+    TextSelection old={.count=1,.rects={{1,1,6,5}}};
+    TextSelection active={.count=1,.rects={{2,2,7,5}}};
+    TextSelection match={.count=1,.rects={{3,2,8,5}}};
+    paint_highlight_union(&old,&active,&match);
+    assert(ui_pixels[14*WIDTH+30]==0 && ui_pixels[14*WIDTH+31]==255);
+    assert(ui_pixels[14*WIDTH+32]==0 && ui_pixels[14*WIDTH+36]==255);
+    selection_contrast(65,65,2,1);
+    assert(ui_pixels[65*WIDTH+65]==0 && ui_pixels[65*WIDTH+67]==255);
+}
 static void test_editor_feedback(void) {
     memset(ui_pixels,255,WIDTH*HEIGHT);
     package_paint_frame("{\"ui\":[{\"type\":\"text\",\"x\":40,\"y\":280,\"w\":510,\"h\":54,"
@@ -122,6 +135,7 @@ int main(int argc, char **argv) {
     test_power_state();
     test_package_surfaces();
     test_editor_feedback();
+    test_selection_contrast();
     assert(atomic_write("build/tests/test-data/photo-default-seeded","1",1));
     /* Mimic an existing installation with the retired executable and personal
        data. The migration removes only the old package, not its appdata. */
@@ -189,7 +203,7 @@ int main(int argc, char **argv) {
     tap17(553,77);assert(active_app()==app_package_find("lumen.reader"));
     settle_app();ui_draw();
     if(!reader_ui.reader_chrome)tap17(300,70);
-    tap17(20,20);
+    tap17(20,20); /* With no detour, the title-bar Back returns to Notes. */
     assert(active_app()==app_package_find("lumen.notes") && strstr(app_process_frame(),"Edited during an autosave."));
     tap17(20,20);
     assert(active_app()==app_package_find("lumen.notes") && strstr(app_process_frame(),"Title"));
@@ -312,10 +326,25 @@ int main(int argc, char **argv) {
     reader_ui.selection.rects[0]=(TextRect){255,288,300,318};
     reader_ui.selection.count=1;
     SelectionMenu menu=reader_selection_menu();
-    assert(menu.count==5 && menu.actions[0]==SELECTION_COPY && menu.actions[1]==SELECTION_AI);
+    assert(menu.count==6 && menu.actions[0]==SELECTION_COPY && menu.actions[1]==SELECTION_DICTIONARY);
     tap17(menu.x+36,menu.y+30);
     assert(!strcmp(clipboard_text,"Darcy") && reader_ui.selecting==0);
     notification_dismiss();
+
+    snprintf(reader_ui.selection.text,sizeof(reader_ui.selection.text),"Buch");
+    reader_ui.selecting=2;menu=reader_selection_menu();
+    int page_before_dictionary=page;
+    tap17(menu.x+6+SELECTION_CELL+36,menu.y+30);
+    assert(dictionary_card.active && !dictionary_card.editor && reader_ui.selecting==2);
+    assert(!strcmp(dictionary_card.word,"Buch") && strstr(dictionary_card.definition,"Sammlung von Seiten"));
+    assert(dictionary_card.y>=menu.anchor_bottom && dictionary_card.y+dictionary_card.height<790);
+    ui_draw();shot17("reader-dictionary");
+    Input dictionary_idle={.kind=INPUT_STATUS};
+    ui_input(&dictionary_idle);
+    assert(dictionary_card.active);
+    tap17(WIDTH-1,HEIGHT-1);
+    assert(!dictionary_card.active && !reader_ui.selecting && page==page_before_dictionary);
+    assert(!selection_dictionary_word("two words",9) && selection_dictionary_word("île",4));
     selection_send_intent("selection-context","Darcy",0);
     settle_app();
     for(int i=0;i<25 && document_excerpt_wait()>=0;i++){usleep(10000);document_excerpt_poll();}
@@ -347,9 +376,15 @@ int main(int argc, char **argv) {
     assert(memcmp(original_preview,preview_tiles[page%3].pixels,sizeof(original_preview)));
     assert(reader_set_value(10,original_indent) && reader_set_value(3,original_margin));
     puts("PASS Reader preview black frame, margin repagination and first-line indent.");
-    int page_before=page;
+    int page_before=page,progress_before=library[current].page;
+    char preview_target[24];snprintf(preview_target,sizeof(preview_target),"%d",
+        page>0 ? page-1 : engine_count()>1 ? page+1 : page);
+    assert(package_document("preview_page",preview_target,0));
+    assert(document_preview_number()==atoi(preview_target) && page==page_before &&
+           library[current].page==progress_before);
     tap17(300,300);
-    assert(!reader_ui.reader_chrome && page==page_before);
+    assert(!reader_ui.reader_chrome && page==page_before && library[current].page==progress_before);
+    assert(document_preview_number()==page_before);
     tap17(300,70);assert(reader_ui.reader_chrome);
     tap17(550,95);assert(active_app()==app_package_find("lumen.reader") && strstr(app_process_frame(),"Schriftfamilie"));
     tap17(314,766);
@@ -528,6 +563,15 @@ int main(int argc, char **argv) {
     assert(!strstr(app_overlay_frame(quick_process),"Kontrollzentrum"));
     assert(!strstr(app_overlay_frame(quick_process),"\"text\":\"Ein\"") &&
            !strstr(app_overlay_frame(quick_process),"\"text\":\"Aus\""));
+    /* The actual Control Center package uses shared rounded surfaces. The
+       offset samples are inside the old, tighter corners, but outside these. */
+    ui_draw();
+    assert(ui_pixels[77*WIDTH+72]==255 && ui_pixels[77*WIDTH+96]==0);
+    assert(ui_pixels[306*WIDTH+33]==255 && ui_pixels[306*WIDTH+158]==0);
+    options[OPT_ROUNDING]=0;
+    ui_draw();
+    assert(ui_pixels[77*WIDTH+72]==0 && ui_pixels[306*WIDTH+33]==0);
+    options[OPT_ROUNDING]=1;
     int hatch_top=package_overlays[quick_slot].bounds.y+package_overlays[quick_slot].bounds.h;
     memset(ui_pixels,191,sizeof(ui_pixels));
     status_sheet_hatch(hatch_top);

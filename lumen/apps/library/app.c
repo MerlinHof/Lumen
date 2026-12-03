@@ -3,7 +3,7 @@
 enum {SHELF,DETAIL,PREFERENCES};
 static struct {char id[17],title[384],author[256];int pin,progress;} books[7],item;
 static char query[128],selected[17],filename[256],raw_author[192],format[16];
-static int view,page,pages,sort=-1,has_recent,query_api=1,detail_page,detail_total,kilobytes,supported,confirm;
+static int view,page,pages,sort=-1,has_recent,query_api=1,grid,detail_page,detail_total,kilobytes,supported,confirm;
 static const char *word(const char *de,const char *en,const char *fr) {
     return lumen_language==1 ? en : lumen_language==2 ? fr : de;
 }
@@ -13,11 +13,12 @@ static void load(void) {
     if(view==DETAIL) {
         lumen_service(catalog_service(),"detail",selected,2);
     } else if(query_api) {
-        int offset=has_recent && page>0 ? 3+(page-1)*6 : page*6;
         char data[280];
         query[strcspn(query,"\r\n")]=0;
-        snprintf(data,sizeof(data),"%d %d %d 3\n%s\nLUMEN Lesetest.epub\nLUMEN – Willkommen.txt",
-                 offset,page==0 && has_recent ? 3 : 6,sort,query);
+        int featured=!grid && !*query;
+        int offset=featured && has_recent && page>0 ? 3+(page-1)*6 : page*6;
+        snprintf(data,sizeof(data),"%d %d %d %d\n%s\nLUMEN Lesetest.epub\nLUMEN – Willkommen.txt",
+                 offset,featured && page==0 && has_recent ? 3 : 6,sort,featured ? 3 : 1,query);
         lumen_service("books","query",data,1);
     } else {
         char data[160];snprintf(data,sizeof(data),"%d\n%s",page,query);
@@ -54,6 +55,27 @@ static int shelf_row(int index,int top,int featured) {
     lumen_icon_action(id,528,center-22,IC_MORE_VERTICAL);
     return top+height;
 }
+static void shelf_grid(int top) {
+    for(int i=0;i<6;i++) {
+        const typeof(*books) *book=&books[i];
+        if(!*book->id)continue;
+        int x=28+(i%3)*184,y=top+(i/3)*280;
+        cover(x+18,y+4,140,194,book->id);
+        lumen_wrapped(x+4,y+205,126,56,book->title,PAINT_BODY,2);
+        if(book->pin)ui_paint_icon_button(x+4,y+4,IC_PIN);
+        char id[16];
+        snprintf(id,sizeof(id),"book-%d",i);
+        lumen_rounded_action(id,x,y,176,224,14);
+        snprintf(id,sizeof(id),"more-%d",i);
+        lumen_icon_action(id,x+132,y+226,IC_MORE_VERTICAL);
+    }
+}
+static const char **layout_modes(void) {
+    static const char *modes[2];
+    modes[0]=word("Liste","List","Liste");
+    modes[1]=word("Cover-Raster","Cover grid","Grille de couvertures");
+    return modes;
+}
 static void shelf(void) {
     const int featured=*books[6].id!=0;
     ui_paint_heading(word("Bibliothek","Library","Bibliothèque"),2);
@@ -61,8 +83,11 @@ static void shelf(void) {
     lumen_icon_action("preferences",528,74,IC_SETTINGS);
     if(*query)lumen_text(28,119,544,25,query,PAINT_SECONDARY,-1,1);
     int top=*query ? 148 : 131;
-    if(featured)top=shelf_row(6,top,1);
-    for(int i=0;i<(featured ? 3 : 6);i++)top=shelf_row(i,top,0);
+    if(grid) shelf_grid(top);
+    else {
+        if(featured)top=shelf_row(6,top,1);
+        for(int i=0;i<(featured ? 3 : 6);i++)top=shelf_row(i,top,0);
+    }
     if(!featured && !*books[0].id)lumen_wrapped(28,180,544,115,
         word("Deine Bücher erscheinen hier.","Your books will appear here.","Vos livres apparaîtront ici."),
         PAINT_TITLE,3);
@@ -74,6 +99,7 @@ static void draw(void) {
             word("Zuletzt gelesen","Last read","Dernière lecture"),word("Zuletzt hinzugefügt","Recently added","Ajout récent"),
             word("Dateigröße","Size","Taille"),word("Fortschritt","Progress","Progression")};
         lumen_form(word("Bibliothek","Library","Bibliothèque"));
+        if(query_api)lumen_form_choice("layout",word("Ansicht","View","Affichage"),layout_modes()[grid]);
         lumen_form_choice("sort",word("Sortierung","Sort by","Trier par"),modes[sort<0 ? 0 : sort]);
     } else if(view==DETAIL) {
         ui_paint_heading(word("Buchdetails","Book details","Détails du livre"),0);
@@ -112,7 +138,11 @@ static void read_row(int row,int field) {
 static int input(const Input *in) {
     if(in->kind==INPUT_OPEN) {
         if(lumen_number("api"))query_api=!!lumen_number("catalog_query");
-        if(query_api)lumen_state_register("shelf-sort",0,&sort,sizeof(sort));
+        if(query_api) {
+            lumen_state_register("shelf-sort",0,&sort,sizeof(sort));
+            lumen_state_register("shelf-layout",0,&grid,sizeof(grid));
+        }
+        grid=query_api && grid==1;
         if(sort<-1 || sort>=6)sort=-1;
     }
     if(in->kind==INPUT_OPEN || in->kind==INPUT_RESUME || in->kind==INPUT_REFRESH){load();return 1;}
@@ -135,6 +165,13 @@ static int input(const Input *in) {
     }
     if(in->kind==INPUT_PAGE && !confirm){page=in->x>=0 && in->x<342 ? in->x : 0;load();return 1;}
     if(in->kind==INPUT_SELECT) {
+        if(query_api && in->x==7 && (in->y==0 || in->y==1)) {
+            grid=in->y;
+            has_recent=page=0;
+            memset(books,0,sizeof(books));
+            lumen_state_queue("shelf-layout",&grid,sizeof(grid));
+            load();
+        }
         if(in->x==2 && in->y>=0 && in->y<6) {
             if(query_api) {
                 sort=in->y;
@@ -165,7 +202,7 @@ static int input(const Input *in) {
             if(!query_api || sort<0)sort=lumen_number("sort");
             if(sort<0 || sort>=6)sort=0;
             if(query_api) {
-                int recent=!!lumen_number("has_recent"),old=has_recent;
+                int recent=!grid && !*query && !!lumen_number("has_recent"),old=has_recent;
                 int count=lumen_number("count");
                 has_recent=recent;
                 pages=recent ? 1+(count>3 ? (count-3+5)/6 : 0) : count ? (count+5)/6 : 1;
@@ -207,6 +244,9 @@ static int input(const Input *in) {
         else if(!strcmp(id,"author"))lumen_request("input",word("Autor","Author","Auteur"),raw_author,6);
         else if(!strcmp(id,"delete")){confirm=1;set_back();}
         return 1;
+    }
+    if(view==PREFERENCES && clicked && query_api && !strcmp(id,"layout")) {
+        lumen_select_anchored(layout_modes(),2,grid,7,"layout");return 1;
     }
     if(view==PREFERENCES && clicked && !strcmp(id,"sort")) {
         const char *modes[]={word("Titel","Title","Titre"),word("Autor","Author","Auteur"),

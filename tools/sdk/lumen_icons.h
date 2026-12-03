@@ -68,6 +68,8 @@ enum {
     IC_MOON,
     IC_BLUETOOTH,
     IC_BRIGHTNESS,
-    IC_LAST = IC_BRIGHTNESS
+    IC_DICTIONARY,
+    IC_CONTEXT,
+    IC_LAST = IC_CONTEXT
 };
 #endif
