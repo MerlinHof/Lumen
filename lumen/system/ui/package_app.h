@@ -1297,7 +1297,11 @@ static void package_dispatch_request(const char *message) {
         for(int i=0;i<PROVIDER_COUNT;i++) {
             if(strcmp(role,package_provider_names[i]))continue;
             int provider=app_package_find(app_package_provider((PackageProvider)i));
-            if(app_package_foreground(provider))app_send(&(AppIntent){.app=provider,.kind=INTENT_OPEN});
+            if(app_package_foreground(provider)) {
+                AppIntent intent={.app=provider,.kind=INTENT_OPEN};
+                if(i==PROVIDER_FILE_TRANSFER)snprintf(intent.text,sizeof(intent.text),"web-interface");
+                app_send(&intent);
+            }
             break;
         }
     }

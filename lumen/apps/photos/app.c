@@ -269,7 +269,7 @@ static int input(const Input *in) {
         return 1;
     }
     if(!strcmp(id,"settings")){view=view==SETTINGS ? GALLERY : SETTINGS;lumen_back=view!=GALLERY;}
-    else if(!strcmp(id,"transfer"))lumen_open("lumen.transfer");
+    else if(!strcmp(id,"transfer"))lumen_open_provider("file-transfer");
     else if(!strcmp(id,"new-album"))lumen_request("input",word("Neuer Ordner","New album","Nouvel album"),"",1);
     else if(view==SETTINGS) {
         if(!strcmp(id,"duration")){

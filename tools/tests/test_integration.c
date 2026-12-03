@@ -25,6 +25,16 @@ static void tap17(int x, int y) {
     settle_app();
     ui_draw();
 }
+static void tap_component17(const char *id) {
+    for(int i=0;i<package_component_count;i++)
+        if(!strcmp(package_components[i].id,id)) {
+            PackageComponent c=package_components[i];
+            tap17(c.left+c.width/2,c.top+c.height/2);
+            return;
+        }
+    fprintf(stderr,"Missing component: %s\n",id);
+    assert(0);
+}
 static void shot17(const char *n) {
     notification_dismiss();
     ui_draw();
@@ -113,7 +123,15 @@ int main(int argc, char **argv) {
     test_package_surfaces();
     test_editor_feedback();
     assert(atomic_write("build/tests/test-data/photo-default-seeded","1",1));
+    /* Mimic an existing installation with the retired executable and personal
+       data. The migration removes only the old package, not its appdata. */
+    assert(package_mkdirs("build/tests/apps/lumen.transfer"));
+    assert(package_mkdirs("build/tests/appdata/lumen.transfer"));
+    assert(atomic_write("build/tests/apps/lumen.transfer/app","obsolete",8));
+    assert(atomic_write("build/tests/appdata/lumen.transfer/state","user",4));
     ui_init();
+    assert(access("build/tests/apps/lumen.transfer",F_OK)!=0);
+    assert(access("build/tests/appdata/lumen.transfer/state",F_OK)==0);
     for(int i=0;i<200 && !keyboard_layout_serial;i++){usleep(3000);keyboard_package_poll();}
     assert(keyboard_layout_serial);
     assert(!app_package_foreground(app_package_find("retired.rpg")));
@@ -514,8 +532,14 @@ int main(int argc, char **argv) {
     memset(ui_pixels,191,sizeof(ui_pixels));
     status_sheet_hatch(hatch_top);
     assert(ui_pixels[(hatch_top-1)*WIDTH+2]==191);
-    for(int y=0;y<4;y++)for(int x=0;x<8;x++)
-        assert(ui_pixels[(hatch_top+y)*WIDTH+x]==(((x^(hatch_top+y))&1)==0 ? 0 : 191));
+    for(int y=hatch_top;y<hatch_top+6;y++) {
+        int black=0;
+        for(int x=0;x<WIDTH;x++) {
+            assert(ui_pixels[y*WIDTH+x]==((x+y)%3==0 ? 0 : 191));
+            black+=ui_pixels[y*WIDTH+x]==0;
+        }
+        assert(black==WIDTH/3);
+    }
     shot17("control-center");
     for(int i=0;i<100 && ui_pixels[24*WIDTH+300]>180;i++){usleep(3000);ui_draw();}
     assert(ui_pixels[24*WIDTH+300]<180 && ui_pixels[31*WIDTH+300]>180);
@@ -535,7 +559,7 @@ int main(int argc, char **argv) {
     int visible=v1_visible(home_ids);
     assert(visible>8);
     static const char *const first[]={"lumen.library","lumen.calculator","lumen.notes","lumen.calendar",
-        "lumen.clock","lumen.todo","lumen.settings","lumen.transfer"};
+        "lumen.clock","lumen.todo","lumen.settings"};
     for(size_t i=0;i<sizeof(first)/sizeof(*first);i++)
         assert(!strcmp(app_package_key(home_ids[i]),first[i]));
     const char *system_keys[]={"lumen.home","lumen.keyboard","lumen.lock-screen","lumen.notifications",
@@ -546,7 +570,7 @@ int main(int argc, char **argv) {
         assert(!app_package_can_remove(system_app));
         for(int j=0;j<visible;j++)assert(home_ids[j]!=system_app);
     }
-    assert(app_package_installed(app_package_find("lumen.home")) && app_package_installed(app_package_find("lumen.transfer")));
+    assert(app_package_installed(app_package_find("lumen.home")) && app_package_find("lumen.transfer")<0);
     assert(options[OPT_APP_ICON_STYLE] == 1);
     shot17("home-engraved");
     // Kindle reports a TAP on finger-up even after a HOLD. The new
@@ -574,17 +598,46 @@ int main(int argc, char **argv) {
     tap17(drop_x+95,drop_y+70);
     assert(dropdown && package_select_action==3);
     tap17(drop_x+95,drop_y+22);
-    assert(!dropdown && app_package_installed(app_package_find("lumen.transfer")));
-    tap17(500, 606);
-    assert(active_app() == app_package_find("lumen.transfer"));
-    tap17(300,765);
-    assert(active_app()==app_package_find("lumen.transfer"));
-    tap17(550, 96);
-    assert(active_app()==app_package_find("lumen.transfer") && strstr(app_process_frame(),"\"back\":true"));
-    tap17(20, 20);
-    assert(active_app()==app_package_find("lumen.transfer") && strstr(app_process_frame(),"\"back\":false"));
-    tap17(20, 20);
-    assert(active_app()==app_package_find("lumen.home"));
+    assert(!dropdown && active_app()==startup_app());
+    tap17(357, 606);
+    const int settings_app=app_package_find("lumen.settings");
+    assert(active_app()==settings_app);
+    assert(app_package_provider_id(PROVIDER_FILE_TRANSFER)==settings_app);
+    assert(!connect_running());
+    tap_component17("web-interface");
+    assert(strstr(app_process_frame(),"Weboberfläche") && !connect_running());
+    tap_component17("settings");
+    assert(strstr(app_process_frame(),"Server-Port"));
+    tap_component17("timeout");
+    assert(editor_ui.keyboard);
+    strcpy(editor_ui.edit,"7");commit_keyboard();settle_app();ui_draw();
+    assert(options[OPT_TIMEOUT]==7);
+    tap17(20,20);
+    assert(active_app()==settings_app && strstr(app_process_frame(),"Transfer-Server"));
+    tap_component17("server");
+    if(connect_running()) {
+        assert(strlen(connect_code())==4);
+        assert(strstr(app_process_frame(),connect_address()) && strstr(app_process_frame(),connect_code()));
+        tap_component17("server");
+        assert(!connect_running());
+    } else {
+        /* Sandboxed host runners can deny network-interface enumeration.
+           In that case the same Settings toggle must surface the error and stay off. */
+        assert(strstr(connect_error(),"Connect gestartet"));
+        assert(!strstr(app_process_frame(),"Verbindungscode"));
+    }
+    tap17(20,20);
+    assert(active_app()==settings_app && strstr(app_process_frame(),"WLAN & Bluetooth"));
+    tap17(20,20);
+    assert(active_app()==startup_app());
+    activate_app(app_package_find("lumen.photos"));settle_app();ui_draw();
+    tap_component17("transfer");
+    assert(active_app()==settings_app && strstr(app_process_frame(),"Transfer-Server"));
+    tap17(20,20);
+    tap17(20,20);
+    assert(active_app()==app_package_find("lumen.photos"));
+    activate_app(startup_app());settle_app();ui_draw();
+    puts("PASS Web Interface on Settings, same QR and controls, Photos shortcut, retired package migration.");
     tap17(80,482);
     assert(active_app() == home_ids[0]);
     tap17(20,52);

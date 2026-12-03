@@ -248,11 +248,11 @@ static int package_overlay_front(uint64_t before) {
 static int package_overlays_allowed(void) {
     return !sleeping && !updating && !editor_ui.keyboard && !dropdown && !power_menu && !extra_ringing();
 }
-/* Keep the original one-pixel checkerboard, using black ink on alternate
- * pixels and leaving the other pixels unchanged. */
+/* Stagger one black pixel per three, keeping the single-pixel scale and
+ * letting the underlying page show through the remaining pixels. */
 static void status_sheet_hatch(int top) {
     for(int y=top;y<HEIGHT;y++)
-        for(int x=y&1;x<WIDTH;x+=2)
+        for(int x=(3-y%3)%3;x<WIDTH;x+=3)
             ui_pixels[y*WIDTH+x]=0;
 }
 static void package_overlays_draw(void) {

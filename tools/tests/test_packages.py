@@ -135,7 +135,7 @@ def app_session(key,events,legacy=None):
 
 # Launch every package from its own executable with fresh private storage.
 manifests=sorted((ROOT/'lumen/apps').glob('*/package.json'))
-assert len(manifests)==54
+assert len(manifests)==53
 default_launcher=sorted((definition['launcher']['order'],definition['id'])
                         for path in manifests for definition in [json.loads(path.read_text())]
                         if definition.get('launcher',{}).get('visible'))
@@ -866,7 +866,7 @@ for ui in radio_frames:
 assert [f.get('text') for f in radio if f.get('operation')=='airplane']==['1','0']
 apps,_=app_session('lumen.settings',[
     component('manage'),dict(event='service',action=3,ok=1,count=2,movable=1,
-      id0='lumen.transfer',name0='File Transfer',version0='1',visible0=1,remove0=0,
+      id0='lumen.photos',name0='Photos',version0='1',visible0=1,remove0=0,
       id1='lumen.quick-actions',name1='Control Center',version1='1',visible1=0,remove1=0,system1=1),
     component('visible-1','changed','1'),component('remove-1')])
 manage=apps[-1]['ui']
@@ -876,3 +876,17 @@ assert any(c.get('id')=='visible-0' for c in manage)
 assert not any(c.get('id') in ('down-0','visible-1','up-1','remove-1') for c in manage)
 assert not any(f.get('operation')=='app_change' for f in apps)
 print('PASS packaged Settings appearance, Wi-Fi & Bluetooth tabs, app visibility, and GitHub updates.')
+assert not (ROOT/'lumen/apps/transfer').exists()
+web,_=app_session('lumen.settings',[
+    dict(event='service',action=1,ok=1,language=1),
+    component('web-interface'),component('server','changed','1'),
+    dict(event='service',action=9,ok=1,running=1,paired=1,address='http://127.0.0.1:8080',code='TEST',port=8080,timeout=10),
+    component('settings'),component('port','submitted','8181'),
+    component('timeout','submitted','11'),dict(event='back'),
+    component('server','changed','0'),dict(event='back')])
+assert any(c.get('type')=='qr' and c.get('text')=='http://127.0.0.1:8080/#TEST'
+           for f in web for c in f.get('ui',[]))
+assert [(f.get('operation'),f.get('text')) for f in web if f.get('service')=='transfer' and f.get('operation')!='status'] == [
+    ('start',''),('port','8181'),('timeout','11'),('stop','')]
+assert any(c.get('id')=='web-interface' for c in web[-1]['ui'])
+print('PASS Settings Web Interface keeps QR, toggle, port, timeout, and navigation.')

@@ -2,7 +2,7 @@
 
 ## Install apps
 
-File Transfer → Apps provides an AI development prompt, the user's live LAN
+In **Settings → Web Interface**, start the server and pair. The browser’s **Apps** tab provides an AI development prompt, the user's live LAN
 address/code and a package upload. The agent builds only the app using the SDK,
 then uploads `.lumen-app`. LUMEN does not restart or rebuild. Shipped and separately
 installed implementations share IDs, the catalog and installation contract.

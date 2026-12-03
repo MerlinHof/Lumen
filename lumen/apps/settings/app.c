@@ -1,7 +1,7 @@
 #include "lumen_app.h"
 #include "lumen_device_preferences.h"
 
-enum {HOME,WIFI,APPEARANCE,TIME,APPS,SYSTEM};
+enum {HOME,WIFI,APPEARANCE,TIME,APPS,SYSTEM,WEB,WEB_OPTIONS};
 #define PREFERENCE_NAME(name, option) name,
 static const char *const preference_names[]={LUMEN_DEVICE_PREFERENCES(PREFERENCE_NAME)};
 #undef PREFERENCE_NAME
@@ -24,9 +24,12 @@ static const char *word(const char *de,const char *en,const char *fr) {
 static const char *name(int target) {
     const char *names[][3]={{"Einstellungen","Settings","Réglages"},{"WLAN & Bluetooth","Wi-Fi & Bluetooth","Wi-Fi et Bluetooth"},
         {"Darstellung","Appearance","Apparence"},{"Datum & Uhrzeit","Date & time","Date et heure"},
-        {"Apps verwalten","Manage apps","Gérer les apps"},{"System","System","Système"}};
+        {"Apps verwalten","Manage apps","Gérer les apps"},{"System","System","Système"},
+        {"Weboberfläche","Web Interface","Interface web"}};
+    if(target==WEB_OPTIONS)target=WEB;
     return word(names[target][0],names[target][1],names[target][2]);
 }
+#include "web_interface.h"
 static void request(const char *operation,const char *data,int action) {
     lumen_service("device",operation,data,action);
 }
@@ -43,6 +46,7 @@ static void load(void) {
     char number[16];snprintf(number,sizeof(number),"%d",page);
     if(screen==WIFI && !tab)request("wifi_list",number,2);
     else if(screen==APPS)request("apps",number,3);
+    else if(screen==WEB || screen==WEB_OPTIONS)web_request("status","");
     else if(screen==SYSTEM && tab==1)request("storage","",4);
     else if(screen==SYSTEM && tab==3)request("battery","",7);
     else request("state","",1);
@@ -328,11 +332,13 @@ static void draw_content(void) {
             word("Beleuchtung, Sprache und Sperrbild","Brightness, language and lock screen","Luminosité, langue et veille"),
             word("Zeit, Zeitzone und WLAN-Abgleich","Time, time zone and synchronization","Heure, fuseau et synchronisation"),
             word("Sichtbarkeit & Reihenfolge","Visibility and order","Visibilité et ordre"),
-            word("Speicher, Version und Konfiguration","Storage, updates and configuration","Stockage, mises à jour et configuration")};
-        const char *sections[]={"wifi","appearance","date-time","manage","system"};
-        for(int i=1;i<=SYSTEM;i++)lumen_form_link(sections[i-1],name(i),hints[i-1]);
+            word("Speicher, Version und Konfiguration","Storage, updates and configuration","Stockage, mises à jour et configuration"),
+            word("Dateien übertragen und Browser verbinden","Transfer files and pair a browser","Transférer des fichiers et connecter un navigateur")};
+        const char *sections[]={"wifi","appearance","date-time","manage","system","web-interface"};
+        for(int i=1;i<=WEB;i++)lumen_form_link(sections[i-1],name(i),hints[i-1]);
         return;
     }
+    if(screen==WEB || screen==WEB_OPTIONS){draw_web_interface();return;}
     ui_paint_heading(name(screen),0);
     if(screen==WIFI) {
         const char *tabs[]={word("WLAN","Wi-Fi","Wi-Fi"),"Bluetooth"};
@@ -396,8 +402,20 @@ static int component_input(void) {
         return 1;
     }
     if(screen==HOME && clicked) {
-        const char *sections[]={"wifi","appearance","date-time","manage","system"};
-        for(int i=0;i<SYSTEM;i++)if(!strcmp(id,sections[i])){show(i+1);return 1;}
+        const char *sections[]={"wifi","appearance","date-time","manage","system","web-interface"};
+        for(int i=0;i<WEB;i++)if(!strcmp(id,sections[i])){show(i+1);return 1;}
+    }
+    if(screen==WEB) {
+        if(clicked && !strcmp(id,"settings"))show(WEB_OPTIONS);
+        else if(changed && !strcmp(id,"server"))web_request(value[0]=='1' ? "start" : "stop","");
+        return 1;
+    }
+    if(screen==WEB_OPTIONS) {
+        if((!strcmp(id,"port") || !strcmp(id,"timeout")) && !strcmp(gesture,"submitted")) {
+            char number[32];
+            if(wire_bounded_string("text",number,sizeof(number)))web_request(id,number);
+        }
+        return 1;
     }
     if((screen==APPEARANCE || screen==SYSTEM || screen==WIFI) && !strcmp(id,"tab") &&
        !strcmp(gesture,"selected") && value[0]>='0' && value[0]<='3' && !value[1]) {
@@ -492,14 +510,16 @@ static int input(const Input *in) {
         char op[32];lumen_string("operation",op,sizeof(op));
         if(!strcmp(op,"settings-home"))show(HOME);
         else if(!strcmp(op,"wifi"))show(WIFI);
+        else if(!strcmp(op,"web-interface"))show(WEB);
         else if(!strcmp(op,"settings-section")) {
             int dest=lumen_number("section");
-            if(dest>=HOME && dest<=SYSTEM)show(dest);
+            if(dest>=HOME && dest<=WEB)show(dest);
         }
         return 1;
     }
     if(in->kind==INPUT_BACK) {
         if(reset || remove_row>=0){reset=0;remove_row=-1;}
+        else if(screen==WEB_OPTIONS)show(WEB);
         else if(screen!=HOME)show(HOME);
         return 1;
     }
@@ -521,6 +541,7 @@ static int input(const Input *in) {
         return 1;
     }
     if(in->kind==INPUT_SERVICE) {
+        if(in->x==WEB_REPLY){web_response(in->y);return 1;}
         if(in->x==1 && in->y) {
             for(size_t i=0;i<sizeof(preference_names)/sizeof(*preference_names);i++)
                 prefs[i]=lumen_number(preference_names[i]);

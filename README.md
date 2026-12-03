@@ -125,8 +125,9 @@ The USB installer prunes recognized runtime backups and preserves books, app dat
 
 ## Transfer from your phone. Build something of your own.
 
-Open **File Transfer** on the Kindle, start the server, and open the displayed
-address on a phone or computer on the same Wi-Fi. Pair with the four-character code.
+Open **Settings → Web Interface** on the Kindle (or **File Transfer** on older
+versions), then start the server. Scan the QR code or open the displayed address
+on the same Wi-Fi and pair with the four-character code.
 
 Upload books and photos, export notes, or open **Install custom apps**.
 That panel creates a prompt for an AI coding agent, including the live connection

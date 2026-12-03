@@ -2146,9 +2146,6 @@ static int app_handle_input(const Input *in) {
         if(in->y>=280 && in->y<328) {
             AppIntent intent={.app=app_package_provider_id(PROVIDER_DEVICE_CONTROL),.kind=INTENT_OPEN};
             app_send(&intent);
-        } else if(in->y>=345 && in->y<393) {
-            AppIntent intent={.app=app_package_provider_id(PROVIDER_FILE_TRANSFER),.kind=INTENT_OPEN};
-            app_send(&intent);
         }
     }
     return 1;
