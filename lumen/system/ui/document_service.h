@@ -10,11 +10,18 @@ static int reader_value(int id) {
     case 6:return options[OPT_LETTERSPACE];
     case 7:return options[OPT_SWIPE];
     case 8:return options[OPT_TAP];
+    case 10:return options[OPT_PARAGRAPH_INDENT];
     case 9:return options[OPT_PROGRESS] ? 0 : 5;
     default:return 0;
     }
 }
 static int reader_set_value(int id,int value) {
+    if(id==10) {
+        if(value<0 || value>2 || (engine_count() && !engine_reflowable()))return 0;
+        options[OPT_PARAGRAPH_INDENT]=value;
+        apply_reading_settings();
+        return 1;
+    }
     static const int low[]={0,16,110,0,0,0,0};
     static const int high[]={4,34,190,30,1,24,20};
     if(id<0 || id>=7 || value<low[id] || value>high[id])return 0;
@@ -169,7 +176,8 @@ static int package_document(const char *operation,const char *data,int action) {
         fprintf(out,",\"book_minutes\":%d,\"chapter_minutes\":%d",
                 reading_minutes(total),reading_minutes(end));
     }
-    for(int i=0;i<10;i++)fprintf(out,",\"setting%d\":%d",i,reader_value(i));
+    fprintf(out,",\"reflowable\":%d",!engine_count() || engine_reflowable());
+    for(int i=0;i<11;i++)fprintf(out,",\"setting%d\":%d",i,reader_value(i));
     if(!strcmp(operation,"contents") && total>0) {
         int category,list_page;char tail;
         if(sscanf(data,"%d %d %c",&category,&list_page,&tail)==2 && category>=0 &&

@@ -104,11 +104,24 @@ int release_set_beta(int enabled) {
     return 1;
 }
 static int release_number(const char *value) {
-    int major,minor;char tail;
-    if(sscanf(value,"%d.%d%c",&major,&minor,&tail)!=2 ||
-       major<1 || major>9999 || minor<0 || minor>9)return -1;
-    return major*10+minor;
+    const char *part=value;
+    char *end;
+    if(*part<'1' || *part>'9')return -1;
+    long major=strtol(part,&end,10);
+    if(major>9999 || *end!='.')return -1;
+    part=end+1;
+    if(*part<'0' || *part>'9')return -1;
+    int minor=*part++-'0';
+    long patch=0;
+    if(*part=='.') {
+        part++;
+        if(*part<'1' || *part>'9')return -1;
+        patch=strtol(part,&end,10);
+        if(patch>999 || *end)return -1;
+    } else if(*part)return -1;
+    return (int)(major*10000+minor*1000+patch);
 }
+
 static int release_candidate(const char *file,const char *endpoint,const char *prefix,
                              char tag[32],char url[2048]) {
     if(download(endpoint,file,262144)!=LUMEN_HTTP_OK)return -1;
@@ -119,20 +132,24 @@ static int release_candidate(const char *file,const char *endpoint,const char *p
     json_string(&json,json_get(&json,0,"tag_name"),candidate,sizeof(candidate));
     int beta=!strcmp(prefix,"beta");
     size_t skip=beta ? 0 : strlen(prefix);
-    int value=beta || strncmp(candidate,prefix,skip) ? -1 : release_number(candidate+skip);
+    int value=beta || strncmp(candidate,prefix,skip) || strchr(candidate+skip,'.')!=strrchr(candidate+skip,'.')
+        ? -1 : release_number(candidate+skip);
     char beta_version[32]="";
     if(beta && !strcmp(candidate,"lumen-beta")) {
         int list=json_get(&json,0,"assets");
         if(list>=0 && json.tokens[list].type=='[')for(int i=0;i<json.tokens[list].count;i++) {
-            char name[128],tail;
-            int asset=json_at(&json,list,i),major,minor;
+            char name[128],number[32];
+            int asset=json_at(&json,list,i);
             json_string(&json,json_get(&json,asset,"name"),name,sizeof(name));
-            if(sscanf(name,"LUMEN-%d.%d.wireless.json%c",&major,&minor,&tail)!=2)continue;
-            char number[32],expected[128];
-            snprintf(number,sizeof(number),"%d.%d",major,minor);
-            snprintf(expected,sizeof(expected),"LUMEN-%s.wireless.json",number);
+            const char *suffix=strstr(name,".wireless.json");
+            if(strncmp(name,"LUMEN-",6) || !suffix || suffix<=name+6 ||
+               suffix-name-6>=(int)sizeof(number) || strcmp(suffix,".wireless.json"))continue;
+            snprintf(number,sizeof(number),"%.*s",(int)(suffix-name-6),name+6);
+            char address[2048],exact[256];
+            json_string(&json,json_get(&json,asset,"browser_download_url"),address,sizeof(address));
+            snprintf(exact,sizeof(exact),RELEASE_ROOT "lumen-beta/%s",name);
             int parsed=release_number(number);
-            if(!strcmp(name,expected) && parsed>value) {
+            if(!strcmp(address,exact) && parsed>value) {
                 value=parsed;
                 snprintf(beta_version,sizeof(beta_version),"%s",number);
             }
@@ -245,8 +262,8 @@ int release_poll(void) {
     long long t=0;int code=0;char v[32];
     if(fscanf(f,"%d %lld %31s\n",&code,&t,v)==3){state=code;checked=t;snprintf(version,sizeof(version),"%s",v);fgets(error,sizeof(error),f);}
     fclose(f);
-    int ma,mi,ca,ci;sscanf(LUMEN_VERSION,"%d.%d",&ca,&ci);
-    if((state==3 || state==4) && sscanf(version,"v%d.%d",&ma,&mi)==2 && (ma<ca || (ma==ca && mi<=ci)))state=2;
+    if((state==3 || state==4) && version[0]=='v' &&
+       release_number(version+1)<=release_number(LUMEN_VERSION))state=2;
     if(state==4) {
         snprintf(p,sizeof(p),"%s/../.update/system-ready",data_root);
         if(access(p,F_OK))state=3;

@@ -291,26 +291,44 @@ int main(int argc, char **argv) {
     settle_app();ui_draw();
     snprintf(reader_ui.selection.text,sizeof(reader_ui.selection.text),"Darcy");
     reader_ui.selecting=2;
-    assert(app_process_send("{\"event\":\"intent\",\"operation\":\"document-selection\",\"text\":\"Darcy\",\"top\":300,\"bottom\":330}"));
-    settle_app();ui_draw();
-    assert(strstr(app_process_frame(),"selection-copy"));
-    tap17(100,409);
+    reader_ui.selection.rects[0]=(TextRect){255,288,300,318};
+    reader_ui.selection.count=1;
+    SelectionMenu menu=reader_selection_menu();
+    assert(menu.count==5 && menu.actions[0]==SELECTION_COPY && menu.actions[1]==SELECTION_AI);
+    tap17(menu.x+36,menu.y+30);
     assert(!strcmp(clipboard_text,"Darcy") && reader_ui.selecting==0);
     notification_dismiss();
-    assert(app_process_send("{\"event\":\"intent\",\"operation\":\"selection-context\",\"text\":\"Darcy\"}"));
+    selection_send_intent("selection-context","Darcy",0);
     settle_app();
     for(int i=0;i<25 && document_excerpt_wait()>=0;i++){usleep(10000);document_excerpt_poll();}
     settle_app();
-    assert(strstr(app_process_frame(),"context-close") && strstr(app_process_frame(),"\"count\":2") && !strstr(app_process_frame(),"context-passage") && !strstr(app_process_frame(),"Seite 1"));
-    assert(app_process_send("{\"event\":\"service\",\"action\":103,\"ok\":1,\"data\":\"Mr. Darcy\\nA character in Pride and Prejudice.\"}"));
+    assert(strstr(app_process_frame(),"context-close") && strstr(app_process_frame(),"\"count\":2"));
+    shot17("reader-context");
+    tap17(367,680);
+    assert(strstr(app_process_frame(), "Darcy returned"));
+    selection_send_intent("selection-context","Darcy",2);
+    settle_app();
+    assert(app_process_send("{\"event\":\"service\",\"action\":105,\"ok\":1,"
+                            "\"data\":\"Mr. Darcy\\nA character in Pride and Prejudice.\"}"));
     settle_app();
     assert(strstr(app_process_frame(),"A character in Pride and Prejudice."));
-    shot17("reader-context");
-    tap17(367,520);
-    assert(strstr(app_process_frame(), "Darcy returned"));
     tap17(541,181);
     tap17(300,70);
     assert(reader_ui.reader_chrome);shot17("reader");
+    int original_margin=settings.margin,original_indent=options[OPT_PARAGRAPH_INDENT];
+    assert(engine_reflowable());
+    assert(ui_pixels[(163-1)*WIDTH+WIDTH/2]==0);
+    static unsigned char original_preview[PREVIEW_W*PREVIEW_H];
+    memcpy(original_preview,preview_tiles[page%3].pixels,sizeof(original_preview));
+    assert(reader_set_value(3,24));
+    document_previews();
+    assert(memcmp(original_preview,preview_tiles[page%3].pixels,sizeof(original_preview)));
+    memcpy(original_preview,preview_tiles[page%3].pixels,sizeof(original_preview));
+    assert(reader_set_value(10,1));
+    document_previews();
+    assert(memcmp(original_preview,preview_tiles[page%3].pixels,sizeof(original_preview)));
+    assert(reader_set_value(10,original_indent) && reader_set_value(3,original_margin));
+    puts("PASS Reader preview black frame, margin repagination and first-line indent.");
     int page_before=page;
     tap17(300,300);
     assert(!reader_ui.reader_chrome && page==page_before);
@@ -487,9 +505,22 @@ int main(int argc, char **argv) {
     assert(quick_slot>=0 && package_overlays[quick_slot].owner==-1);
     int quick_process=package_overlays[quick_slot].process;
     for(int i=0;i<200 && !*app_overlay_frame(quick_process);i++){usleep(3000);package_overlay_poll(quick_process);}
-    assert(strstr(app_overlay_frame(quick_process),"Kontrollzentrum"));
-    ui_draw();tap17(535,100);
-    assert(package_overlay_front(0)<0);
+    assert(status_sheet_open());
+    assert(strstr(app_overlay_frame(quick_process),"Dunkelmodus"));
+    assert(!strstr(app_overlay_frame(quick_process),"Kontrollzentrum"));
+    int hatch_top=package_overlays[quick_slot].bounds.y+package_overlays[quick_slot].bounds.h;
+    memset(ui_pixels,191,sizeof(ui_pixels));
+    status_sheet_hatch(hatch_top);
+    assert(ui_pixels[(hatch_top-1)*WIDTH+2]==191);
+    for(int y=0;y<4;y++)for(int x=0;x<8;x++)
+        assert(ui_pixels[(hatch_top+y)*WIDTH+x]==(((x^(hatch_top+y))&1)==0 ? 0 : 191));
+    shot17("control-center");
+    for(int i=0;i<100 && ui_pixels[24*WIDTH+300]>180;i++){usleep(3000);ui_draw();}
+    assert(ui_pixels[24*WIDTH+300]<180 && ui_pixels[31*WIDTH+300]>180);
+    tap17(quick_x,25);
+    assert(!status_sheet_open() && package_overlay_front(0)<0);
+    for(int i=0;i<100 && ui_pixels[31*WIDTH+300]>180;i++){usleep(3000);ui_draw();}
+    assert(ui_pixels[31*WIDTH+300]<180 && ui_pixels[24*WIDTH+300]>180);
     assert(package_pager.count>1 && package_pager.page==0);
     int home_dots = pager_dot_start(PAGER_X,PAGER_W,package_pager.count);
     tap17(home_dots+45, 764);
@@ -505,11 +536,43 @@ int main(int argc, char **argv) {
         "lumen.clock","lumen.todo","lumen.settings","lumen.transfer"};
     for(size_t i=0;i<sizeof(first)/sizeof(*first);i++)
         assert(!strcmp(app_package_key(home_ids[i]),first[i]));
-    int notifications=app_package_find("lumen.notifications");
-    assert(notifications>=0 && !launcher_visible[notifications]);
+    const char *system_keys[]={"lumen.home","lumen.keyboard","lumen.lock-screen","lumen.notifications",
+                              "lumen.quick-actions","lumen.reader","lumen.status-bar"};
+    for(size_t i=0;i<sizeof(system_keys)/sizeof(*system_keys);i++) {
+        int system_app=app_package_find(system_keys[i]);
+        assert(system_app>=0 && app_package_system_only(system_app) && !launcher_visible[system_app]);
+        assert(!app_package_can_remove(system_app));
+        for(int j=0;j<visible;j++)assert(home_ids[j]!=system_app);
+    }
     assert(app_package_installed(app_package_find("lumen.home")) && app_package_installed(app_package_find("lumen.transfer")));
     assert(options[OPT_APP_ICON_STYLE] == 1);
     shot17("home-engraved");
+    // Kindle reports a TAP on finger-up even after a HOLD. The new
+    // app menu must neither dismiss nor choose an item on that release.
+    Input tile_touch={.kind=INPUT_DOWN,.x=85,.y=489};
+    ui_input(&tile_touch);
+    tile_touch.kind=INPUT_HOLD;
+    ui_input(&tile_touch);
+    settle_app();ui_draw();
+    assert(dropdown && drop_x==12 && drop_y>540 && drop_y<625);
+    tile_touch.kind=INPUT_TAP;
+    ui_input(&tile_touch);
+    assert(dropdown && active_app()==startup_app());
+    tap17(585,350);
+    assert(!dropdown);
+    tile_touch=(Input){.kind=INPUT_DOWN,.x=505,.y=619};
+    ui_input(&tile_touch);
+    tile_touch.kind=INPUT_HOLD;
+    ui_input(&tile_touch);
+    // Also cover a release before the child process responds.
+    tile_touch.kind=INPUT_TAP;
+    ui_input(&tile_touch);
+    settle_app();ui_draw();
+    assert(dropdown && drop_x+drop_w==588 && active_app()==startup_app());
+    tap17(drop_x+95,drop_y+70);
+    assert(dropdown && package_select_action==3);
+    tap17(drop_x+95,drop_y+22);
+    assert(!dropdown && app_package_installed(app_package_find("lumen.transfer")));
     tap17(500, 606);
     assert(active_app() == app_package_find("lumen.transfer"));
     tap17(300,765);
@@ -527,7 +590,15 @@ int main(int argc, char **argv) {
     activate_app(app_package_find("lumen.settings"));settle_app();ui_draw();
     tap17(530,134+3*72+30);
     assert(active_app()==app_package_find("lumen.settings") && strstr(app_process_frame(),"Apps verwalten"));
-    tap17(20,20);assert(strstr(app_process_frame(),"Einstellungen"));
+    tap17(quick_x,25);
+    quick_slot=package_overlay_front(0);
+    assert(quick_slot>=0 && package_overlays[quick_slot].owner==-1);
+    quick_process=package_overlays[quick_slot].process;
+    for(int i=0;i<200 && !*app_overlay_frame(quick_process);i++){usleep(3000);package_overlay_poll(quick_process);}
+    assert(strstr(app_overlay_frame(quick_process),"Einstellungen"));
+    tap17(444,332);
+    assert(package_overlay_front(0)<0 && active_app()==app_package_find("lumen.settings") &&
+           strstr(app_process_frame(),"\"back\":false") && strstr(app_process_frame(),"Einstellungen"));
     tap17(530,235);tap17(490,150);
     assert(strstr(app_process_frame(),"Automatisch sperren"));
     tap17(480,225);

@@ -1,5 +1,29 @@
 # Changelog
 
+## 8.9
+
+- [Kindle startup recovery and interface fixes](releases/8.9.md).
+
+## 8.8
+
+- [Stability and polish](releases/8.8.md): wireless update hardening and a sharper monochrome Control Center.
+
+## 8.7
+
+- Supply the numeric manifest field expected by the legacy wireless updater.
+
+## 8.6
+
+- Add a paired wireless repair for older Kindles stuck while preparing an update, and run maintenance from executable temporary storage.
+
+## 8.5
+
+- Fix opening books in the Reader after the shared selection toolbar migration.
+
+## 8.4
+
+- Add a verified wireless recovery path, redesign Control Center, and unify the icon toolbar for selected text.
+
 - [8.3 beta](releases/8.3.md) · Installer preparation, Control Center, airplane mode, battery history, and Reader previews.
 
 - [8.2 beta](releases/8.2.md) · Reader page previews and reading time, Quick Actions, and refined shared controls.

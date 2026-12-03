@@ -2,18 +2,21 @@
   "format": "lumen-app-2",
   "api": 2,
   "id": "lumen.quick-actions",
-  "name": "Schnellzugriff",
-  "version": "1.0.1",
+  "name": "Kontrollzentrum",
+  "version": "1.0.5",
   "sources": [
     "app.c"
   ],
-  "assets": [],
+  "assets": [
+    "assets/icon.pgm"
+  ],
   "entry": "app",
   "surfaces": [
     "overlay"
   ],
   "launcher": {
     "order": 99,
-    "visible": false
+    "visible": false,
+    "system": true
   }
 }

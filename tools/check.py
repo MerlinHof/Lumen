@@ -8,12 +8,16 @@ ROOT=build.ROOT
 OUT=ROOT/'build/tests'
 def compile_test(name,source,ui=False):
     mupdf,_,libs=build.dependencies('host');obj=OUT/(name+'.o');binary=OUT/name
-    subprocess.run(['clang','-DLUMEN_HOST','-g','-fsanitize=address,undefined','-I'+str(mupdf/'include'),'-c',str(ROOT/source),'-o',str(obj)],check=True)
+    subprocess.run(['clang','-DLUMEN_HOST','-g','-fsanitize=address,undefined','-I'+str(mupdf/'include'),'-I'+str(ROOT/'build/generated'),'-c',str(ROOT/source),'-o',str(obj)],check=True)
     objects=[build.object_path('host',s) for s in build.sources() if s not in ('system/main.c','system/ui/ui.c')]
     subprocess.run(['clang++','-fsanitize=address,undefined',str(obj)]+[str(p) for p in objects+libs]+['-lm','-lpthread','-o',str(binary)],check=True)
     return binary
 def run(http=False,native_only=False):
     os.chdir(ROOT);OUT.mkdir(parents=True,exist_ok=True)
+    version=(ROOT/'VERSION').read_text().strip()
+    identity=subprocess.check_output([str(ROOT/'build/host/lumen-host'),'--version'],text=True)
+    if not identity.startswith(f'LUMEN {version} / MuPDF '):
+        raise SystemExit(f'Stale host binary: expected LUMEN {version}, got {identity.strip()}')
     subprocess.run([sys.executable,'tools/check-architecture.py','--reading','--complete','--sdk'],check=True)
     shutil.rmtree(OUT/'test-data',ignore_errors=True)
     shutil.rmtree(OUT/'apps',ignore_errors=True)
@@ -28,6 +32,9 @@ def run(http=False,native_only=False):
     subprocess.run(['clang','-O1','-fsanitize=address,undefined','tools/tests/test_refresh.c','-o',str(refresh)],check=True)
     subprocess.run([str(refresh)],check=True)
     signal=OUT/'signal';subprocess.run(['clang','-O1','-g','-fsanitize=address,undefined','tools/tests/test_signal.c','lumen/apps/sliding_puzzle/engine.c','-lm','-o',str(signal)],check=True);subprocess.run([str(signal)],check=True)
+    power=OUT/'power-button'
+    subprocess.run(['clang','-O1','-g','-fsanitize=address,undefined','tools/tests/test_power_button.c','-o',str(power)],check=True)
+    subprocess.run([str(power)],check=True)
     binary=compile_test('release-client','tools/tests/test_release_update.c');subprocess.run([str(binary)],check=True)
     subprocess.run([sys.executable,'tools/tests/test_packages.py'],check=True)
     if not native_only: subprocess.run([sys.executable,'tools/tests/test_installation.py'],check=True)

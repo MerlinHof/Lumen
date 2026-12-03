@@ -60,6 +60,14 @@ enum {
     IC_MORE_VERTICAL,
     IC_BOOKMARK,
     IC_WIFI,
-    IC_LAST = IC_WIFI
+    IC_COPY,
+    IC_PASTE,
+    IC_SPARKLE,
+    IC_HIGHLIGHT,
+    IC_AIRPLANE,
+    IC_MOON,
+    IC_BLUETOOTH,
+    IC_BRIGHTNESS,
+    IC_LAST = IC_BRIGHTNESS
 };
 #endif

@@ -9,6 +9,7 @@ void app_packages_seed(void);
 int app_package_installed(AppId id);
 int app_package_foreground(AppId id);
 int app_package_launcher_order(AppId id);
+int app_package_system_only(AppId id);
 int app_package_launcher_visible(AppId id);
 const char *app_legacy_key(int slot);
 int app_package_find(const char *key);

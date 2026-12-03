@@ -10,43 +10,42 @@ static void action(const char *command,int x,int y,int width,int height,const ch
     fputs(",\"intent\":",stdout);lumen_json(intent);
     putchar('}');
 }
-static void tile(int x,int y,const char *label,const char *detail,int selected,
-                 const char *command,const char *app,const char *intent) {
-    ui_paint_surface(x,y,256,64,11,selected ? 0 : 255,selected ? 0 : 168);
-    lumen_text(x+14,y+3,228,29,label,PAINT_BODY,selected ? 255 : 0,1);
-    lumen_text(x+14,y+33,228,23,detail,PAINT_SECONDARY,selected ? 223 : 110,1);
-    action(command,x,y,256,64,app,intent);
+static void mode(int x,int icon,const char *label,int enabled,int available,const char *command) {
+    ui_paint_surface(x+35,77,66,60,14,enabled ? 0 : 255,enabled ? -1 : 2);
+    lumen_cmd("icon",x+46,85,44,44);
+    printf(",\"icon\":%d,\"ink\":%d}",icon,enabled ? 255 : 0);
+    lumen_text(x,144,136,29,label,PAINT_BODY,0,0);
+    const char *state=!available ? word("Nicht verfügbar","Unavailable","Indisponible") :
+        enabled ? word("Ein","On","Activé") : word("Aus","Off","Désactivé");
+    lumen_text(x,171,136,25,state,PAINT_SECONDARY,0,0);
+    if(available)action(command,x,69,136,130,"","");
+}
+static void shortcut(int x,int icon,const char *title,const char *command,const char *app,const char *intent) {
+    ui_paint_surface(x,306,260,52,10,255,2);
+    ui_paint_icon_button(x+10,310,icon);
+    lumen_text(x+56,310,185,44,title,PAINT_BODY,0,1);
+    action(command,x,306,260,52,app,intent);
 }
 static void draw(void) {
     int brightness=lumen_number("brightness"),bluetooth=lumen_number("bluetooth");
-    int airplane=lumen_number("airplane"),dark=lumen_number("dark");
-    const char *on=word("Ein","On","Activé"),*off=word("Aus","Off","Désactivé");
-    const char *unavailable=word("Nicht verfügbar","Unavailable","Indisponible");
+    int airplane=lumen_number("airplane"),dark=lumen_number("dark"),wifi=lumen_number("wifi");
     lumen_begin();
-    ui_paint_surface(0,56,600,392,0,255,-1);
-    lumen_text(32,68,470,55,word("Kontrollzentrum","Control Center","Centre de contrôle"),PAINT_HEADING,0,1);
-    ui_paint_icon_button(520,74,IC_CLOSE);
-    action("close",514,70,54,51,"","");
-    tile(32,132,word("Flugmodus","Airplane mode","Mode avion"),airplane ? on : off,
-         airplane,"airplane","","");
-    tile(312,132,word("Dunkelmodus","Dark mode","Mode sombre"),dark ? on : off,
-         dark,"dark","","");
-    tile(32,210,word("Startseite","Home","Accueil"),word("Zur Übersicht","Open launcher","Ouvrir l’accueil"),
-         0,"home","","");
-    tile(312,210,word("Verbindungen","Connections","Connexions"),word("WLAN & Bluetooth","Wi-Fi & Bluetooth","Wi-Fi et Bluetooth"),
-         0,"open","lumen.settings","wifi");
-    lumen_text(34,286,400,43,"Bluetooth",PAINT_BODY,airplane || bluetooth<0 ? 135 : 0,1);
-    if(bluetooth>=0 && !airplane) {
-        lumen_toggle(492,292,bluetooth);
-        action("bluetooth",32,284,536,48,"","");
-    } else lumen_text_right(360,286,206,43,bluetooth<0 ? unavailable : off,PAINT_SECONDARY);
-    lumen_list_divider(32,337,568);
+    ui_paint_surface(0,56,600,336,0,255,-1);
+    mode(28,IC_WIFI,word("WLAN","Wi-Fi","Wi-Fi"),wifi && !airplane,!airplane,"wifi");
+    mode(164,IC_BLUETOOTH,"Bluetooth",bluetooth>0 && !airplane,bluetooth>=0 && !airplane,"bluetooth");
+    mode(300,IC_AIRPLANE,word("Flugmodus","Airplane","Mode avion"),airplane,1,"airplane");
+    mode(436,IC_MOON,word("Dunkelmodus","Dark mode","Mode sombre"),dark,1,"dark");
+    ui_paint_icon_button(27,218,IC_BRIGHTNESS);
+    lumen_text(76,221,320,36,word("Helligkeit","Brightness","Luminosité"),PAINT_BODY,0,1);
     char value[22];
     if(brightness>=0)snprintf(value,sizeof(value),"%d%%",brightness);
-    lumen_text(34,342,350,37,word("Helligkeit","Brightness","Luminosité"),PAINT_BODY,brightness>=0 ? 0 : 135,1);
-    lumen_text_right(385,342,181,37,brightness>=0 ? value : unavailable,PAINT_SECONDARY);
-    lumen_slider_full("brightness",32,378,536,45,0,100,5,brightness,brightness>=0);
-    if(brightness>=0)action("brightness-wide",32,378,536,45,"","");
+    lumen_text_right(385,221,184,36,brightness>=0 ? value :
+                     word("Nicht verfügbar","Unavailable","Indisponible"),PAINT_BODY);
+    lumen_slider_full("brightness",28,250,544,46,0,100,5,brightness,brightness>=0);
+    if(brightness>=0)action("brightness-wide",28,250,544,46,"","");
+    shortcut(28,IC_HOME,word("Startseite","Home","Accueil"),"home","","");
+    shortcut(312,IC_SETTINGS,word("Einstellungen","Settings","Paramètres"),"open","lumen.settings","settings-home");
+    ui_paint_line(0,387,599,387,2,0);
     lumen_end();
 }
 int main(void) {

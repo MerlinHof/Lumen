@@ -13,6 +13,58 @@ static void icon_chevron(int cx, int cy, int direction) {
 static void icon_native(int x, int y, int kind) {
     int c = x + 22, d = y + 22;
     switch (kind) {
+    case IC_COPY:
+        /* Two pages and visible ink on the foreground page. */
+        outline_surface(x+15,y+5,21,28,3,0);
+        control_surface(x+7,y+12,23,28,3,255);
+        outline_surface(x+7,y+12,23,28,3,0);
+        stroke(x+12,y+23,x+24,y+23,3);
+        stroke(x+12,y+29,x+21,y+29,3);
+        break;
+    case IC_PASTE:
+        /* Clipboard clip and the downward insertion arrow. */
+        outline_surface(x+9,y+8,26,31,4,0);
+        control_surface(x+15,y+5,14,9,3,0);
+        stroke(c,y+18,c,y+31,3);
+        stroke(x+16,y+25,c,y+31,3);
+        stroke(c,y+31,x+28,y+25,3);
+        break;
+    case IC_SPARKLE:
+        /* A speech bubble makes Ask distinct from document actions. */
+        outline_surface(x+6,y+7,32,24,5,0);
+        stroke(x+14,y+30,x+14,y+37,3);
+        stroke(x+14,y+37,x+22,y+30,3);
+        disc(x+14,y+19,2,0);disc(c,y+19,2,0);disc(x+30,y+19,2,0);
+        break;
+    case IC_HIGHLIGHT:
+        stroke(x+12,y+28,x+29,y+10,7);
+        stroke(x+28,y+10,x+34,y+15,4);
+        stroke(x+34,y+15,x+18,y+33,5);
+        stroke(x+17,y+32,x+11,y+37,3);
+        rect(x+7,y+39,30,3,0);
+        break;
+    case IC_AIRPLANE:
+        stroke(c,y+7,c,y+37,3);
+        stroke(c,y+14,x+7,y+26,3);stroke(c,y+14,x+37,y+26,3);
+        stroke(c,y+30,x+15,y+36,2);stroke(c,y+30,x+29,y+36,2);
+        break;
+    case IC_MOON:
+        /* A filled crescent: the intersecting discs meet at two tips. */
+        disc(c,d,16,0);
+        disc(c+9,d-7,14,255);
+        break;
+    case IC_BLUETOOTH:
+        stroke(c,y+6,c,y+38,3);
+        stroke(c,y+6,x+31,y+14,3);stroke(x+31,y+14,x+12,y+32,3);
+        stroke(c,y+38,x+31,y+30,3);stroke(x+31,y+30,x+12,y+12,3);
+        break;
+    case IC_BRIGHTNESS:
+        ring(c,d,8,2);
+        for(int i=0;i<8;i++) {
+            double a=i*3.14159265/4;
+            aa_stroke(c+12*cos(a),d+12*sin(a),c+17*cos(a),d+17*sin(a),2);
+        }
+        break;
     case IC_DISH:
         /* Leaf silhouette with an open central vein. */
         for (int i=0;i<32;i++) {
@@ -32,10 +84,15 @@ static void icon_native(int x, int y, int kind) {
         else outline_surface(x+12,y+8,22,15,3,0);
         break;
     case IC_HOME:
-        stroke(x + 7, y + 20, c, y + 7, 3);
-        stroke(c, y + 7, x + 37, y + 20, 3);
-        icon_box(x + 11, y + 18, 22, 22);
-        rect(x + 19, y + 28, 6, 12, 255);
+        /* Compact filled cottage silhouette, open door at the baseline. */
+        for(int row=0;row<15;row++) {
+            int half=(16*row)/14;
+            rect(c-half,y+6+row,2*half+1,1,0);
+        }
+        stroke(x+5,y+20,c,y+6,3);
+        stroke(c,y+6,x+39,y+20,3);
+        control_surface(x+9,y+19,27,19,3,0);
+        control_surface(x+18,y+25,9,16,2,255);
         break;
     case IC_PLUS:
         stroke(c, d - 12, c, d + 12, 3);
@@ -64,12 +121,12 @@ static void icon_native(int x, int y, int kind) {
         disc(x + 32, y + 36, 3, 0);
         break;
     case IC_SETTINGS:
-        for (int i = 0; i < 3; i++) {
-            int yy = y + 10 + i * 12, xx = x + (i == 1 ? 27 : 16);
-            stroke(x + 6, yy, x + 38, yy, 3);
-            disc(xx, yy, 5, 255);
-            ring(xx, yy, 4, 3);
+        for(int i=0;i<8;i++) {
+            double a=i*3.14159265/4,dx=cos(a),dy=sin(a);
+            aa_stroke(c+11*dx,d+11*dy,c+17*dx,d+17*dy,6);
         }
+        disc(c,d,14,0);
+        disc(c,d,6,255);
         break;
     case IC_CONNECT:
         icon_box(x + 10, y + 4, 24, 36);
@@ -339,7 +396,7 @@ static void icon_native(int x, int y, int kind) {
     }
 }
 /* Canonical masks are cached once; compact actions retain 44px touch targets. */
-static void icon_sized(int x, int y, int kind, int size) {
+static void icon_sized_tone(int x, int y, int kind, int size, int tone) {
     static unsigned char tiles[IC_LAST + 1][48 * 48], ready[IC_LAST + 1];
     if (kind < 0 || kind > IC_LAST) return;
     int profile = rounding_profile() + 1;
@@ -363,8 +420,11 @@ static void icon_sized(int x, int y, int kind, int size) {
         int u=i*48/size,v=j*48/size,u1=(i+1)*48/size,v1=(j+1)*48/size;
         int sum=0,n=0;
         for(int yy=v;yy<v1;yy++) for(int xx=u;xx<u1;xx++){sum+=tiles[kind][yy*48+xx];n++;}
-        blend_pixel(x+i,y+j,(255-sum/(float)n)/255.f,0);
+        blend_pixel(x+i,y+j,(255-sum/(float)n)/255.f,tone);
     }
+}
+static void icon_sized(int x,int y,int kind,int size) {
+    icon_sized_tone(x,y,kind,size,0);
 }
 static void icon(int x,int y,int kind) { icon_sized(x+4,y+4,kind,36); }
 static void icon_button(int x, int y, int kind) {

@@ -36,7 +36,7 @@ static int launcher_load(void) {
     while(count<APP_LIMIT && fscanf(input,"%d %63s",&visible,key)==2) {
         int id=app_package_find(key);
         if(id<0)continue;
-        launcher_visible[id]=!!visible;
+        launcher_visible[id]=!app_package_system_only(id) && !!visible;
         ordered[count++]=id;
     }
     fclose(input);
@@ -62,7 +62,7 @@ static int launcher_import(const char *name,int count) {
     }
     for(int i=0;i<count;i++) {
         order[i]=mapped[config[i]];
-        if(mapped[i]>=0)launcher_visible[mapped[i]]=!!config[i+count];
+        if(mapped[i]>=0)launcher_visible[mapped[i]]=!app_package_system_only(mapped[i]) && !!config[i+count];
     }
     launcher_apply(order,count);
     return 1;

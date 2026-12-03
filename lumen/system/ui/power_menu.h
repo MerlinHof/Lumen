@@ -12,10 +12,9 @@ static int polish_power(const Input *in) {
     if (!power_menu)
         return 0;
     if (in->kind == INPUT_SLEEP) {
-        if (power_hold) {
-            device_wake();
-            return 0;
-        }
+        /* The device layer already reconciles any sleep caused by a held
+           gesture. An actual sleep event must still be honored. */
+        power_hold = 0;
         power_menu = 0;
         return 0;
     }

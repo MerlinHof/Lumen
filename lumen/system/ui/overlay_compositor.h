@@ -12,7 +12,7 @@ typedef struct {
     int owner,handle,process;
 } PackageOverlay;
 
-enum { MAX_PACKAGE_OVERLAYS=3 };
+enum { MAX_PACKAGE_OVERLAYS=3, STATUS_SHEET_HEIGHT=336 };
 static PackageOverlay package_overlays[MAX_PACKAGE_OVERLAYS];
 static unsigned overlay_sequence;
 static int overlay_capture=-1;
@@ -161,10 +161,15 @@ static uint64_t overlay_priority(const PackageOverlay *overlay) {
 static void status_sheet_state(int process) {
     int airplane=settings_airplane_enabled();
     DeviceCapabilities caps=device_capabilities();
-    char event[176];
-    snprintf(event,sizeof(event),"{\"event\":\"controls\",\"dark\":%d,\"brightness\":%d,\"bluetooth\":%d,\"airplane\":%d}",
-             options[OPT_INVERT],caps.brightness,caps.bluetooth,airplane);
+    char event[192];
+    snprintf(event,sizeof(event),"{\"event\":\"controls\",\"dark\":%d,\"brightness\":%d,\"bluetooth\":%d,\"airplane\":%d,\"wifi\":%d}",
+             options[OPT_INVERT],caps.brightness,caps.bluetooth,airplane,device_wifi_enabled());
     app_overlay_event(process,event);
+}
+static int status_sheet_open(void) {
+    for(int i=0;i<MAX_PACKAGE_OVERLAYS;i++)
+        if(package_overlays[i].sequence && package_overlays[i].owner==-1)return 1;
+    return 0;
 }
 static int status_sheet_toggle(const char *key) {
     int free_slot=-1;
@@ -178,7 +183,7 @@ static int status_sheet_toggle(const char *key) {
     int process=app_overlay_open(key,"{\"event\":\"overlay_open\"}");
     if(process<0)return 0;
     if(++overlay_sequence==0)++overlay_sequence;
-    package_overlays[free_slot]=(PackageOverlay){{0,STATUS_HEIGHT,WIDTH,392},OVERLAY_MODAL,
+    package_overlays[free_slot]=(PackageOverlay){{0,STATUS_HEIGHT,WIDTH,STATUS_SHEET_HEIGHT},OVERLAY_MODAL,
                                                 overlay_sequence,-1,0,process};
     status_sheet_state(process);
     return 1;
@@ -213,6 +218,12 @@ static int status_sheet_input(int index,const Input *in) {
         } else if(!strcmp(command,"airplane")) {
             if(!settings_airplane_set(!settings_airplane_enabled()))
                 ui_message("Flugmodus konnte nicht geändert werden.");
+        } else if(!strcmp(command,"wifi") && !settings_airplane_enabled()) {
+            int enable=!device_wifi_enabled();
+            if(device_wifi(enable)) {
+                if(!enable){connect_stop();if(!device_emulated())network_disconnect();}
+                status_ui.status_time=0;
+            }
         } else if(!strcmp(command,"bluetooth") && caps.bluetooth>=0 && !settings_airplane_enabled())
             device_bluetooth(!caps.bluetooth);
         else if(!strcmp(command,"brightness-wide") && caps.brightness>=0) {
@@ -237,6 +248,13 @@ static int package_overlay_front(uint64_t before) {
 static int package_overlays_allowed(void) {
     return !sleeping && !updating && !editor_ui.keyboard && !dropdown && !power_menu && !extra_ringing();
 }
+/* Keep the original one-pixel checkerboard, using black ink on alternate
+ * pixels and leaving the other pixels unchanged. */
+static void status_sheet_hatch(int top) {
+    for(int y=top;y<HEIGHT;y++)
+        for(int x=y&1;x<WIDTH;x+=2)
+            ui_pixels[y*WIDTH+x]=0;
+}
 static void package_overlays_draw(void) {
     int stack[MAX_PACKAGE_OVERLAYS],count=0;
     uint64_t before=0;
@@ -247,7 +265,11 @@ static void package_overlays_draw(void) {
     while(count) {
         int i=stack[--count];
         const char *frame=app_overlay_frame(package_overlays[i].process);
-        if(*frame)overlay_paint(frame,package_overlays[i].bounds,NULL);
+        if(*frame) {
+            PackageOverlay *layer=&package_overlays[i];
+            if(layer->owner==-1)status_sheet_hatch(layer->bounds.y+layer->bounds.h);
+            overlay_paint(frame,layer->bounds,NULL);
+        }
     }
 }
 static int package_overlays_input(const Input *input) {

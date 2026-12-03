@@ -1,14 +1,13 @@
 #include "lumen_app.h"
 #include "lumen_geometry.h"
 
-enum {BOOK,CONTENTS,SETTINGS,CONTEXT,SELECTION};
-static int context_action=100,mention_state,wiki_state,mention_index,mention_count,selection_top,selection_bottom;
-static char selected_text[2048];
+enum {BOOK,CONTENTS,SETTINGS,CONTEXT};
+static int context_action=100,mention_state,wiki_state,mention_index,mention_count;
 static char context_term[129],wiki_title[180],wiki_extract[2600];
 static struct {char quote[1440];int offset,length;} mentions[24];
 static int private_preferences=1,preferences_loaded;
 static int book_minutes,chapter_minutes;
-static int view,chrome,page,total,preferences[10],settings_page,category,list_page,count,confirm=-1;
+static int view,chrome,page,total,preferences[11],reflowable=1,settings_page,category,list_page,count,confirm=-1;
 static char title[384],labels[8][768];
 static int positions[8];
 static const char *word(const char *de,const char *en,const char *fr) {
@@ -68,8 +67,18 @@ static const char *setting_label(int i) {
       {"Zeilenabstand","Line spacing","Interligne"},{"Seitenrand","Margins","Marges"},
       {"Ausrichtung","Alignment","Alignement"},{"Absatzabstand","Paragraph spacing","Espacement des paragraphes"},
       {"Zeichenabstand","Letter spacing","Espacement des lettres"},{"Wischen zum Blättern","Swipe to turn pages","Balayer pour tourner"},
-      {"Tippzonen","Tap zones","Zones tactiles"},{"Lesefortschritt","Progress indicator","Progression"}};
+      {"Tippzonen","Tap zones","Zones tactiles"},{"Lesefortschritt","Progress indicator","Progression"},
+      {"Erstzeileneinzug","First-line indent","Retrait de première ligne"}};
     return word(names[i][0],names[i][1],names[i][2]);
+}
+static const int margin_sizes[]={0,6,12,24};
+static int choice_index(int id) {
+    if(id==1)return preferences[id]-16;
+    if(id==3) {
+        for(int i=0;i<4;i++)if(preferences[id]==margin_sizes[i])return i;
+        return -1;
+    }
+    return preferences[id];
 }
 static const char **choices(int id,int *count) {
     static const char *fonts[]={"Charis","Sans Serif","Monospace","Times","Noto Serif"};
@@ -80,7 +89,14 @@ static const char **choices(int id,int *count) {
         *count=19;
         for(int i=0;i<19;i++){snprintf(sizes[i],sizeof(sizes[i]),"%d",i+16);values[i]=sizes[i];}
     }
-    else if(id==4) {
+    else if(id==3) {
+        *count=4;values[0]=word("Sehr schmal","Tiny","Très étroites");
+        values[1]=word("Schmal","Small","Étroites");
+        values[2]=word("Mittel","Medium","Moyennes");values[3]=word("Breit","Large","Larges");
+    } else if(id==10) {
+        *count=3;values[0]=word("Buchstandard","Book default","Selon le livre");
+        values[1]="1 em";values[2]="2 em";
+    } else if(id==4) {
         *count=2;values[0]=word("Linksbündig","Left aligned","Aligné à gauche");
         values[1]=word("Blocksatz","Justified","Justifié");
     } else if(id==8) {
@@ -100,13 +116,17 @@ static void draw_settings(void) {
     ui_paint_heading(word("Lesen","Reading","Lecture"),0);
     lumen_text(30,113,540,35,settings_page ? word("Abstände & Gesten","Spacing and gestures","Espacement et gestes") :
         word("Schrift & Satz","Typography","Typographie"),PAINT_SECONDARY,-1,1);
-    for(int row=0;row<8 && settings_page*8+row<10;row++) {
+    for(int row=0;row<8 && settings_page*8+row<11;row++) {
         int id=settings_page*8+row,y=155+row*68,n=0;
         const char **options=choices(id,&n);
         char key[16];snprintf(key,sizeof(key),"setting-%d",id);
-        if(options) {
-            int selected=preferences[id]-(id==1 ? 16 : 0);
-            lumen_select_action(key,y,setting_label(id),options[selected>=0 && selected<n ? selected : 0]);
+        if(id==10 && !reflowable) {
+            lumen_text(30,y,544,48,word("Erstzeileneinzug · nur für Fließtext",
+                "First-line indent · reflowable books only","Retrait · livres à texte redistribuable"),PAINT_SECONDARY,0,1);
+        } else if(options) {
+            int selected=choice_index(id);
+            lumen_select_action(key,y,setting_label(id),selected>=0 && selected<n ? options[selected] :
+                word("Individuell","Custom","Personnalisées"));
         } else {
             lumen_text(30,y,351,48,setting_label(id),PAINT_BODY,0,1);
             if(id==7) {
@@ -125,6 +145,7 @@ static void draw_settings(void) {
     }
     lumen_pager(745,settings_page,2);
 }
+static int wiki_only;
 static void context_open(const char *text,int lookup) {
     size_t used=strcspn(text,"\n\r");
     if(used>sizeof(context_term)-1)used=sizeof(context_term)-1;
@@ -137,7 +158,8 @@ static void context_open(const char *text,int lookup) {
     mention_state=1;wiki_state=mention_index=mention_count=0;
     wiki_title[0]=wiki_extract[0]=0;
     view=CONTEXT;lumen_back=1;
-    request("mentions",context_term,context_action);
+    wiki_only=lookup==2;
+    if(!wiki_only)request("mentions",context_term,context_action);
     if(lookup) {
         wiki_state=1;
         lumen_app_service("lumen.wikipedia","summary",context_term,context_action+1);
@@ -149,67 +171,31 @@ static void context_draw(void) {
     lumen_text(40,165,470,50,context_term,PAINT_HEADING,0,1);
     lumen_icon_action("context-close",515,159,IC_CLOSE);
     lumen_list_divider(40,222,560);
-    char label[96];
-    snprintf(label,sizeof(label),"%s",word("Erwähnungen","Mentions","Mentions"));
-    lumen_text(40,235,520,31,label,PAINT_SECONDARY,-1,1);
-    if(mention_state==2) {
-        lumen_excerpt(40,273,515,222,mentions[mention_index].quote,10,
-                      mentions[mention_index].offset,mentions[mention_index].length);
-        lumen_pager(498,mention_index,mention_count);
-    } else lumen_wrapped(40,273,515,95,mention_state==1 ?
-        word("Buch wird durchsucht …","Searching the book…","Recherche dans le livre…") :
-        word("Keine passende Textstelle gefunden.","No matching passage found.","Aucun passage correspondant."),
-        PAINT_BODY,3);
-    lumen_list_divider(40,547,560);
-    lumen_text(40,558,520,29,"Wikipedia",PAINT_SECONDARY,-1,1);
-    if(wiki_state==2) {
-        lumen_text(40,583,520,35,wiki_title,PAINT_HEADING,0,1);
-        lumen_wrapped(40,620,515,82,wiki_extract,PAINT_BODY,3);
-        lumen_text(40,708,520,22,"Wikipedia · CC BY-SA",PAINT_SECONDARY,-1,1);
-    } else if(wiki_state==1)lumen_wrapped(40,603,515,92,
-        word("Artikel wird geladen …","Looking up the article…","Recherche de l’article…"),PAINT_BODY,3);
-    else {
-        if(wiki_state==3)lumen_text(40,596,520,32,word("Kein Artikel verfügbar.",
-            "No article available.","Aucun article disponible."),PAINT_SECONDARY,-1,1);
-        lumen_button_action("context-wiki",40,636,250,48,word("Artikel suchen","Look up article",
-            "Rechercher l’article"),0);
+    if(!wiki_only) {
+        lumen_text(40,235,520,31,word("Erwähnungen","Mentions","Mentions"),PAINT_SECONDARY,-1,1);
+        if(mention_state==2) {
+            lumen_excerpt(40,273,515,310,mentions[mention_index].quote,12,
+                          mentions[mention_index].offset,mentions[mention_index].length);
+            lumen_pager(656,mention_index,mention_count);
+        } else lumen_wrapped(40,273,515,95,mention_state==1 ?
+            word("Buch wird durchsucht …","Searching the book…","Recherche dans le livre…") :
+            word("Keine passende Textstelle gefunden.","No matching passage found.","Aucun passage correspondant."),
+            PAINT_BODY,3);
+        return;
     }
-}
-static void selection_draw(void) {
-    lumen_document_page(0);
-    int y=lumen_popup_y(selection_top,selection_bottom,60,790,161);
-    ui_paint_surface(20,y,560,161,14,255,100);
-    lumen_text(36,y+5,490,39,selected_text,PAINT_SECONDARY,-1,1);
-    lumen_icon_action("selection-close",525,y+1,IC_CLOSE);
-    lumen_button_action("selection-copy",35,y+49,255,45,word("Kopieren","Copy","Copier"),0);
-    lumen_button_action("selection-context",310,y+49,255,45,word("Kontext + Wiki","Context + Wiki","Contexte + Wiki"),0);
-    lumen_button_action("selection-dictionary",35,y+103,255,45,word("Wörterbuch","Dictionary","Dictionnaire"),0);
-    lumen_button_action("selection-mark",310,y+103,255,45,word("Markieren","Highlight","Surligner"),0);
-}
-static void selection_close(void) {
-    view=BOOK;chrome=lumen_back=0;
-    request("selection_clear","",0);
-}
-static int selection_action(const char *id) {
-    if(!strcmp(id,"selection-context")) {
-        selection_close();
-        context_open(selected_text,1);
-    } else if(!strcmp(id,"selection-dictionary")) {
-        selection_close();
-        lumen_service("dictionary","lookup",selected_text,6);
-    } else if(!strcmp(id,"selection-copy")) {
-        view=BOOK;chrome=lumen_back=0;
-        request("selection_copy","",4);
-    } else if(!strcmp(id,"selection-mark")) {
-        view=BOOK;chrome=lumen_back=0;
-        request("selection_mark","",5);
-    } else if(!strcmp(id,"selection-close"))selection_close();
-    else return 0;
-    return 1;
+    lumen_text(40,242,520,29,"Wikipedia",PAINT_SECONDARY,-1,1);
+    if(wiki_state==2) {
+        lumen_text(40,277,520,41,wiki_title,PAINT_HEADING,0,1);
+        lumen_wrapped(40,333,515,330,wiki_extract,PAINT_BODY,12);
+        lumen_text(40,692,520,24,"Wikipedia · CC BY-SA",PAINT_SECONDARY,-1,1);
+    } else lumen_wrapped(40,300,515,125,wiki_state==1 ?
+        word("Artikel wird geladen …","Looking up the article…","Recherche de l’article…") :
+        word("Kein Artikel verfügbar.","No article available.","Aucun article disponible."),
+        PAINT_BODY,3);
+
 }
 static void draw(void) {
     if(view==CONTEXT){context_draw();return;}
-    if(view==SELECTION){lumen_fullscreen=1;selection_draw();return;}
     lumen_fullscreen=view==BOOK && !chrome && total>0;
     if(view==SETTINGS){draw_settings();return;}
     if(view==CONTENTS) {
@@ -282,7 +268,9 @@ static void draw(void) {
 }
 static int index_for(const char *id,const char *prefix) {
     size_t n=strlen(prefix);
-    return !strncmp(id,prefix,n) && strlen(id)==n+1 && id[n]>='0' && id[n]<='9' ? id[n]-'0' : -1;
+    if(strncmp(id,prefix,n) || id[n]<'0' || id[n]>'9')return -1;
+    char *end;long value=strtol(id+n,&end,10);
+    return !*end && value>=0 && value<=10 ? (int)value : -1;
 }
 static int activate(const char *id) {
     if(view==CONTEXT) {
@@ -298,7 +286,8 @@ static int activate(const char *id) {
         if(index>=0) {
             int count=0;const char **options=choices(index,&count);
             if(index==0)lumen_select_reader_fonts(options,count,preferences[0],10,id);
-            else if(options)lumen_select_anchored(options,count,preferences[index]-(index==1 ? 16 : 0),10+index,id);
+            else if(options && (index!=10 || reflowable))
+                lumen_select_anchored(options,count,choice_index(index)<0 ? 2 : choice_index(index),10+index,id);
             else if(index==7)setting(index,!preferences[index]);
         } else {
             static const int step[]={0,2,5,3,0,4,2},low[]={0,16,110,0,0,0,0},
@@ -358,30 +347,30 @@ static int input(const Input *in) {
     if(in->kind==INPUT_RESUME || in->kind==INPUT_REFRESH){if(view==CONTENTS)contents();else state();return 1;}
     if(in->kind==INPUT_INTENT) {
         char operation[32];
-        if(lumen_string("operation",operation,sizeof(operation)) &&
-           (!strcmp(operation,"document-selection") || !strcmp(operation,"selection-context"))) {
-            if(!lumen_string("text",selected_text,sizeof(selected_text)) || !*selected_text)return 1;
-            if(!strcmp(operation,"selection-context"))context_open(selected_text,lumen_number("lookup"));
-            else {selection_top=lumen_number("top");selection_bottom=lumen_number("bottom");view=SELECTION;lumen_back=1;}
+        char text[2048];
+        if(lumen_string("operation",operation,sizeof(operation)) && !strcmp(operation,"selection-context") &&
+           lumen_string("text",text,sizeof(text))) {
+            context_open(text,lumen_number("lookup"));
             return 1;
         }
         view=BOOK;chrome=0;lumen_back=0;lumen_ready=0;state();return 1;
     }
-    if(in->kind==INPUT_BACK && view==SELECTION){selection_close();return 1;}
     if(in->kind==INPUT_BACK && view!=BOOK){if(confirm>=0)confirm=-1;else show(BOOK);return 1;}
     if(in->kind==INPUT_PAGE) {
         if(view==CONTEXT) {
             if(in->x>=0 && in->x<mention_count)mention_index=in->x;
             return 1;
         }
-        if(view==SELECTION)return 1;
         if(view==SETTINGS)settings_page=in->x;
         else if(view==CONTENTS){list_page=in->x;contents();}
         else if(total)number("goto",in->x,1);
         return 1;
     }
-    if(in->kind==INPUT_SELECT && view==SETTINGS && in->x>=10 && in->x<20 && in->y>=0)
-        setting(in->x-10,in->y+(in->x==11 ? 16 : 0));
+    if(in->kind==INPUT_SELECT && view==SETTINGS && in->x>=10 && in->x<=20 && in->y>=0) {
+        int id=in->x-10,count=0;
+        if(choices(id,&count) && in->y<count && (id!=10 || reflowable))
+            setting(id,id==1 ? in->y+16 : id==3 ? margin_sizes[in->y] : in->y);
+    }
     if(in->kind==INPUT_TEXT && in->x==90 && view==BOOK && chrome) {
         char value[24],*end;
         if(lumen_string("text",value,sizeof(value))) {
@@ -442,6 +431,9 @@ static int input(const Input *in) {
             lumen_string("title",title,sizeof(title));
             int fields=private_preferences && preferences_loaded ? 7 : 10;
             for(int i=0;i<fields;i++){char key[24];snprintf(key,sizeof(key),"setting%d",i);preferences[i]=lumen_number(key);}
+            preferences[10]=lumen_number("setting10");
+            /* An older host doesn't send this flag: keep its original UI. */
+            reflowable=lumen_number("reflowable")==1;
             if(private_preferences && !preferences_loaded)import_controls();
             if(in->x==2) {
                 count=lumen_number("count");list_page=lumen_number("list_page");
@@ -462,14 +454,13 @@ static int input(const Input *in) {
             if(!*end && target>=1 && target<=total)number("goto",(int)target-1,1);
             return 1;
         }
-        if(!strcmp(gesture,"clicked"))return view==SELECTION ? selection_action(id) : activate(id);
+        if(!strcmp(gesture,"clicked"))return activate(id);
         if(view==CONTENTS && confirm<0 && !strcmp(id,"contents") && !strcmp(gesture,"selected") &&
            lumen_string("text",value,sizeof(value)) && strlen(value)==1 && value[0]>='0' && value[0]<='2') {
             category=value[0]-'0';list_page=0;contents();
         }
         return 1;
     }
-    if((in->kind==INPUT_TAP || in->kind==INPUT_SWIPE) && view==SELECTION){selection_close();return 1;}
     if(in->kind==INPUT_SWIPE && view==BOOK && !chrome && total && preferences[7]){
         number("turn",in->dx<0 ? 1 : -1,1);return 1;
     }

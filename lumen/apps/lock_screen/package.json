@@ -3,7 +3,7 @@
   "api": 2,
   "id": "lumen.lock-screen",
   "name": "Sperrbildschirm",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "sources": [
     "app.c"
   ],
@@ -23,6 +23,7 @@
   },
   "launcher": {
     "order": 25,
-    "visible": false
+    "visible": false,
+    "system": true
   }
 }

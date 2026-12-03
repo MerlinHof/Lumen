@@ -131,7 +131,7 @@ static int package_form_row(int height) {
     return (!package_form.active || package_form.index==package_form.page) && top+height<=HEIGHT-8 ? top : -1;
 }
 static char package_focused_component[64];
-enum { COMPONENT_BUTTON, COMPONENT_FIELD, COMPONENT_TOGGLE, COMPONENT_CHECKBOX, COMPONENT_SEGMENTS, COMPONENT_FLOW, COMPONENT_EDITOR_LINE, COMPONENT_NESTED_TOGGLE, COMPONENT_SLIDER };
+enum { COMPONENT_BUTTON, COMPONENT_FIELD, COMPONENT_TOGGLE, COMPONENT_CHECKBOX, COMPONENT_SEGMENTS, COMPONENT_FLOW, COMPONENT_EDITOR_LINE, COMPONENT_NESTED_TOGGLE, COMPONENT_SLIDER, COMPONENT_APP_TILE };
 static struct {
     int active,owner,value;
     char id[64];
@@ -376,7 +376,14 @@ static void package_paint_frame_mode(const char *text,int mode) {
                 component->top=y-8;
                 component->width=90;
                 component->height=48;
-                widget_shape(x-10,y-8,90,48,RADIUS_MEDIUM,3,0);
+                widget_shape(x-10,y-8,90,48,15,3,0);
+                /* Keep the forgiving target; invert only the rendered track. */
+                if(widget_count && widgets[widget_count-1].x==x-10 &&
+                   widgets[widget_count-1].y==y-8+ui_y_offset) {
+                    Widget *feedback=&widgets[widget_count-1];
+                    feedback->paint_x=x+18;feedback->paint_y=y+1+ui_y_offset;
+                    feedback->paint_w=48;feedback->paint_h=30;
+                }
             } else button_h(x,y,w,h,label,package_value(&j,item,"primary"));
             package_component_count++;
             continue;
@@ -645,7 +652,7 @@ static void package_paint_frame_mode(const char *text,int mode) {
                     json_string(&j,json_get(&j,item,"id"),component->id,sizeof(component->id));
                     if(*component->id && h>=44) {
                         component->left=x;component->top=y;component->width=w;component->height=h;
-                        component->kind=COMPONENT_BUTTON;package_component_count++;
+                        component->kind=COMPONENT_APP_TILE;package_component_count++;
                     }
                 }
             }
@@ -757,7 +764,12 @@ static void package_paint_frame_mode(const char *text,int mode) {
         else if(!strcmp(type,"toggle"))toggle(x,y,package_value(&j,item,"value"));
         else if(!strcmp(type,"dropdown"))dropdown_button(x,y,w,h,label);
         else if(!strcmp(type,"select")){char value[256];json_string(&j,json_get(&j,item,"value"),value,sizeof(value));select_row17(y,label,value);}
-        else if(!strcmp(type,"icon"))icon_button(x,y,package_value(&j,item,"icon"));
+        else if(!strcmp(type,"icon")) {
+            int id=package_value(&j,item,"icon");
+            if(mode==PACKAGE_PAINT_OVERLAY && package_value(&j,item,"ink")==255)
+                icon_sized_tone(x+4,y+4,id,36,255);
+            else icon_button(x,y,id);
+        }
         else if(!strcmp(type,"hit"))region(x,y,w,h);
         else if(!strcmp(type,"surface")) {
             int radius=package_position(&j,item,"radius",WIDTH,relative);
@@ -924,6 +936,12 @@ static int package_ui_input(const Input*in) {
                 return 2;
             }
             if(in->kind==INPUT_HOLD && component->kind!=COMPONENT_EDITOR_LINE) {
+                if(component->kind==COMPONENT_APP_TILE) {
+                    // Child processes open their menus asynchronously. Consume
+                    // this gesture's UP even if the request hasn't arrived yet.
+                    app_tile_hold_release=1;
+                    pressed=-1;
+                }
                 package_component_event(component->id,"long_pressed",NULL);
                 return 2;
             }
@@ -1046,6 +1064,18 @@ static void package_call_app(int id,const char *operation,const char *data,int r
     package_field(out,"operation",operation);package_field(out,"text",data);
     package_reply_end(out,&message);
     if(request_id>0)package_calls[package_call_count++]=(PackageCall){route,id,request_id,history_count};
+}
+static void selection_open_app(const char *key,const char *operation,const char *text) {
+    package_call_app(app_package_find(key),operation,text,0);
+}
+static void selection_send_intent(const char *operation,const char *text,int lookup) {
+    char *message=NULL;size_t length=0;
+    FILE *out=open_memstream(&message,&length);
+    if(!out)return;
+    fprintf(out,"{\"event\":\"intent\",\"lookup\":%d",lookup);
+    package_field(out,"operation",operation);
+    package_field(out,"text",text);
+    package_reply_end(out,&message);
 }
 #include "../../../tools/sdk/lumen_storage.h"
 #include "../../../tools/sdk/lumen_wire.h"
@@ -1179,7 +1209,9 @@ static void package_dispatch_request(const char *message) {
                 const PackageComponent *component=&package_components[i];
                 if(strcmp(component->id,anchor))continue;
                 width=280;
-                x=component->left+component->width-width;
+                x=component->kind==COMPONENT_APP_TILE ?
+                    component->left+(component->width-width)/2 :
+                    component->left+component->width-width;
                 if(x<12)x=12;
                 int rows=count>14 ? 14 : count;
                 int height=rows*48+10+(count>rows ? 44 : 0);

@@ -5,6 +5,7 @@
 #include <ctype.h>
 
 static const char *data_root,*legacy_root;
+static char selection_attachment[19000];
 static char llm_prompt16[8192],model[160]="gpt-4.1-mini";
 static void chat_json(FILE *f,const char *text) {
     fputc('"',f);
@@ -59,7 +60,13 @@ static void view_set(int next){view=next;lumen_back=view!=CHAT;}
 static void remember_chat(void) {
     app_state_save("active-chat.bin",&chat_id,sizeof(chat_id));
 }
-static void new_chat(void){chat_clear();remember_chat();llm_prompt16[0]=0;view_set(CHAT);}
+static void clear_attachment(void) {
+    selection_attachment[0]=0;
+    lumen_storage_delete("draft-selection.txt");
+}
+static void new_chat(void){
+    chat_clear();remember_chat();llm_prompt16[0]=0;clear_attachment();view_set(CHAT);
+}
 static void restore_reply(void) {
     if(!pending)return;
     char file[64],*text=malloc(131073);
@@ -79,8 +86,14 @@ static void restore_reply(void) {
 static void send(void) {
     if(busy || !*llm_prompt16)return;
     if(!key_set){view_set(SETUP);state();return;}
-    if((!chat_count || chat_messages[chat_count-1].role ||
-        strcmp(chat_messages[chat_count-1].text,llm_prompt16)) && !chat_append(0,llm_prompt16))return;
+    char *combined=NULL;
+    if(*selection_attachment &&
+       asprintf(&combined,"%s\n\n--- Quoted context ---\n%s",llm_prompt16,selection_attachment)<0)return;
+    const char *message=combined ? combined : llm_prompt16;
+    int appended=(chat_count && !chat_messages[chat_count-1].role &&
+        !strcmp(chat_messages[chat_count-1].text,message)) || chat_append(0,message);
+    free(combined);
+    if(!appended)return;
     remember_chat();
     char *bytes=NULL;size_t size=0;FILE *file=open_memstream(&bytes,&size);
     if(!file)return;
@@ -89,6 +102,7 @@ static void send(void) {
         pending=chat_id;
         if(app_state_save("pending.bin",&pending,sizeof(pending))) {
             char id[24];snprintf(id,sizeof(id),"%016llx",pending);
+            clear_attachment();
             busy=1;chat_page=1000;lumen_app_service_background("lumen.openai","send",id,3);
         }
     } else lumen_request("notify","OpenAI",word("Chat ist zu lang.","This chat is too long.","Cette conversation est trop longue."),0);
@@ -112,7 +126,7 @@ static void layout(void) {
         clipped[i]=0;
         int lines=estimate_lines(chat_messages[i].text,chat_messages[i].role ? 5 : 3,&clipped[i]);
         int height=44+lines*26;
-        if(y+height>676){all_pages++;y=153;}
+        if(y+height>(*selection_attachment ? 637 : 676)){all_pages++;y=153;}
         index[i]=i;ys[i]=y;group[i]=all_pages-1;y+=height+10;
     }
     pages=all_pages;
@@ -183,8 +197,14 @@ static void draw(void) {
             lumen_rounded_action(action,x,y,480,44+lines*26,16);
         }
     }
-    lumen_pager(686,chat_page,pages);
-    lumen_list_divider(28,732,572);
+    lumen_pager(*selection_attachment ? 647 : 686,chat_page,pages);
+    if(*selection_attachment) {
+        ui_paint_surface(28,698,544,35,9,245,165);
+        lumen_text(44,698,450,35,word("Textauswahl angehängt","Selection attached",
+                   "Sélection jointe"),PAINT_SECONDARY,0,1);
+        lumen_rounded_action("attachment-preview",28,698,460,35,9);
+        lumen_icon_action("attachment-clear",519,694,IC_CLOSE);
+    } else lumen_list_divider(28,732,572);
     if(busy) {
         ui_paint_surface(28,743,544,44,12,245,175);
         lumen_text(44,743,512,44,
@@ -210,11 +230,23 @@ static int input(const Input *in) {
         data_root=getenv("LUMEN_APP_DATA");if(!data_root)data_root=".";
         legacy_root=getenv("LUMEN_LEGACY_DATA");
         size_t n;char stored[160];
+        if(lumen_storage_read("draft-selection.txt",selection_attachment,sizeof(selection_attachment)-1,&n))
+            selection_attachment[n]=0;
         if(lumen_storage_read("model.txt",stored,sizeof(stored)-1,&n)){stored[n]=0;snprintf(model,sizeof(model),"%s",stored);}
         unsigned long long active=0;
         app_state_load("active-chat.bin",&active,sizeof(active));
         app_state_load("pending.bin",&pending,sizeof(pending));
         if(pending || active)chat_load(pending ? pending : active);
+    }
+    if(in->kind==INPUT_INTENT) {
+        char operation[32],attachment[sizeof(selection_attachment)];
+        if(lumen_string("operation",operation,sizeof(operation)) && !strcmp(operation,"selection") &&
+           wire_bounded_string("text",attachment,sizeof(attachment)) && *attachment) {
+            snprintf(selection_attachment,sizeof(selection_attachment),"%s",attachment);
+            lumen_storage_write("draft-selection.txt",attachment,strlen(attachment));
+            view_set(CHAT);
+            return 1;
+        }
     }
     if(in->kind==INPUT_OPEN || in->kind==INPUT_RESUME) {
         int action=lumen_number("background_action");
@@ -284,6 +316,11 @@ static int input(const Input *in) {
         else if(!strcmp(id,"archive") && !busy){chat_scan();chat_archive_page=0;view_set(ARCHIVE);}
         else if(!strcmp(id,"new") && !busy)new_chat();
         else if(!strcmp(id,"send"))send();
+        else if(!strcmp(id,"attachment-clear"))clear_attachment();
+        else if(!strcmp(id,"attachment-preview")) {
+            if(lumen_storage_write("reader.md",selection_attachment,strlen(selection_attachment)))
+                lumen_reader_file(word("Textauswahl","Selection","Sélection"),"reader.md");
+        }
         else if(!strcmp(id,"prompt"))lumen_multiline(word("Nachricht","Message","Message"),llm_prompt16,1);
         else {
             int r=action_index(id,"read-",row_count);

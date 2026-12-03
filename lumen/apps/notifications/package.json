@@ -3,7 +3,7 @@
   "api": 2,
   "id": "lumen.notifications",
   "name": "Mitteilungen",
-  "version": "1.1.5",
+  "version": "1.1.6",
   "sources": [
     "app.c"
   ],
@@ -20,6 +20,7 @@
   ],
   "launcher": {
     "order": 60,
-    "visible": false
+    "visible": false,
+    "system": true
   }
 }

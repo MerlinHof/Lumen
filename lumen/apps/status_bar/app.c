@@ -70,9 +70,13 @@ static void meter(int x,int battery,int charging) {
     ui_paint_surface(x,19,30,18,9,0,0);
     ui_paint_surface(x+2,21,26,14,7,255,0);
     ui_paint_surface(x+30,26,2,4,1,0,0);
-    int fill=22*battery/100;
-    if(fill>22)fill=22;
-    if(fill>0)ui_paint_surface(x+4,23,fill,10,5,0,0);
+    int fill=battery<=0 ? 0 : battery>=100 ? 22 : (22*battery+99)/100;
+    if(fill>0) {
+        /* Fill the fixed inner silhouette, then clip to the charge level.
+         * Shrinking a rounded rectangle instead squares off very low fills. */
+        ui_paint_surface(x+4,23,22,10,5,0,-1);
+        if(fill<22)ui_paint_surface(x+4+fill,23,22-fill,10,0,255,-1);
+    }
     if(charging) {
         ui_paint_line(x+18,20,x+11,29,5,255);
         ui_paint_line(x+11,29,x+18,28,5,255);
@@ -138,8 +142,10 @@ static void status(void) {
         label(left+29,timer_width-29,timer,0,0,1);
         action(left,timer_width,"open","lumen.clock","clock-timer");
     }
-    ui_paint_line(292,24,300,31,2,0);
-    ui_paint_line(300,31,308,24,2,0);
+    int open=lumen_number("control_center_open");
+    int edge=open ? 31 : 24,middle=open ? 24 : 31;
+    ui_paint_line(292,edge,300,middle,2,0);
+    ui_paint_line(300,middle,308,edge,2,0);
     action(271,58,"sheet","lumen.quick-actions","");
     lumen_end();
 }

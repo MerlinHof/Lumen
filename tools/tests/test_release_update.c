@@ -19,13 +19,13 @@ int main(void){
  assert(access("build/tests/.update/approved",F_OK));
  f=fopen("build/tests/fakebin/curl","w");assert(f);
  fputs("#!/bin/sh\ncase \"$*\" in *tags/lumen-beta*) printf '%s' "
-       "'{\"tag_name\":\"lumen-beta\",\"assets\":[{\"name\":\"LUMEN-99.2.wireless.json\",\"browser_download_url\":\"https://github.com/MerlinHof/Lumen/releases/download/lumen-beta/LUMEN-99.2.wireless.json\"}]}';; "
-       "*) printf '%s' '{\"tag_name\":\"v99.1\",\"assets\":[]}';; esac\n",f);
+       "'{\"tag_name\":\"lumen-beta\",\"assets\":[{\"name\":\"LUMEN-99.0.2.wireless.json\",\"browser_download_url\":\"https://github.com/MerlinHof/Lumen/releases/download/lumen-beta/LUMEN-99.0.2.wireless.json\"}]}';; "
+       "*) printf '%s' '{\"tag_name\":\"v99.0\",\"assets\":[]}';; esac\n",f);
  fclose(f);
  assert(release_set_beta(1) && release_beta_enabled());
- assert(release_start(0));wait_done();assert(release_state()==3 && !strcmp(release_version(),"v99.2"));
+ assert(release_start(0));wait_done();assert(release_state()==3 && !strcmp(release_version(),"v99.0.2"));
  assert(release_set_beta(0) && !release_beta_enabled());
- assert(release_start(0));wait_done();assert(release_state()==3 && !strcmp(release_version(),"v99.1"));
+ assert(release_start(0));wait_done();assert(release_state()==3 && !strcmp(release_version(),"v99.0"));
  release_cancel();setenv("PATH",old,1);free(old);
  puts("PASS GitHub release discovery and incompatible-resource update refusal.");
 }

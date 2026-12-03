@@ -16,5 +16,9 @@ jobs:
         run: python3 tools/build.py host
       - name: Input, defaults and UI regression checks
         run: python3 tools/check.py --native-only
+      - name: Wireless release and launcher regression checks
+        run: |
+          python3 tools/tests/test_wireless_release.py
+          LAUNCH_TEST_WORK="$(mktemp -d)" python3 tools/tests/test_launcher.py
       - name: Installer boundaries with synthetic payload
         run: python3 tools/tests/test_installation.py --fixture

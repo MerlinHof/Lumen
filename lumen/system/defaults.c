@@ -36,4 +36,5 @@ const int option_maximum[OPT_COUNT]={
     [OPT_APP_ICON_STYLE]=1,
     [OPT_LOCK_TIME]=1,
     [OPT_LOCK_DATE]=1,
+    [OPT_PARAGRAPH_INDENT]=2,
 };

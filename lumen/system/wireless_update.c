@@ -145,7 +145,7 @@ int update_apply(void) {
     valid = valid && !ferror(file) && total >= UPDATE_MIN;
     fclose(file);
     digest_hex(&hash,actual);
-    if (!valid || strcmp(actual,expected) || chmod(incoming,0700)) return 0;
+    if (!valid || strcmp(actual,expected)) return 0;
     if (unlink(approved) || rename(current,previous)) return 0;
     sync();
     if (rename(incoming,current)) {

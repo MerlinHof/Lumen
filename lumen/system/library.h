@@ -57,6 +57,7 @@ enum {
     OPT_APP_ICON_STYLE,
     OPT_LOCK_TIME,
     OPT_LOCK_DATE,
+    OPT_PARAGRAPH_INDENT,
     OPT_COUNT
 };
 extern int options[OPT_COUNT];

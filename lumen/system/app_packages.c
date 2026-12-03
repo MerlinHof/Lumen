@@ -32,7 +32,7 @@ typedef struct {
     char process_hash[65],pending[65536],incoming[APP_FRAME_MAX],frame[APP_FRAME_MAX];
     char *requests[APP_REQUEST_LIMIT];
     unsigned request_first,request_count;
-    char failure[160],data_dir[2048],render_dir[64];
+    char failure[160],data_dir[2048],render_dir[64],execution_copy[64];
 } AppProcess;
 
 enum { KEPT_APP_COUNT=3 };
@@ -216,7 +216,15 @@ const AppDefinition *app_definition(AppId id){return app_package_installed(id) ?
 int app_package_installed(AppId id){return id>=0&&id<APP_LIMIT&&entries[id].installed;}
 int app_package_foreground(AppId id){return app_package_installed(id) && (entries[id].surfaces & PACKAGE_FOREGROUND);}
 int app_package_launcher_order(AppId id){return app_package_installed(id) ? entries[id].launcher_order : 100000;}
-int app_package_launcher_visible(AppId id){return !app_package_installed(id) || entries[id].launcher_visible;}
+static int system_package_key(const char *key) {
+    for(size_t i=0;i<sizeof(builtin_system)/sizeof(*builtin_system);i++)
+        if(!strcmp(key,builtin_system[i]))return 1;
+    return 0;
+}
+int app_package_system_only(AppId id){return system_package_key(app_package_key(id));}
+int app_package_launcher_visible(AppId id){
+    return !app_package_system_only(id) && (!app_package_installed(id) || entries[id].launcher_visible);
+}
 const char *app_package_key(AppId id){return id>=0&&id<APP_LIMIT?entries[id].key:"";}
 const char *app_package_version(AppId id){return app_package_installed(id)?entries[id].version:LUMEN_VERSION;}
 static int executable_valid(const char*file){FILE*f=fopen(file,"rb");if(!f)return 0;unsigned char b[20];int ok=fread(b,1,20,f)==20&&!memcmp(b,"\177ELF\1\1\1",7)&&b[16]==2&&!b[17]&&b[18]==40&&!b[19];fclose(f);
@@ -263,7 +271,7 @@ int app_package_install(const char*archive) {
  if(!ok)package_remove(stage);free(p);return ok;
 }
 int app_package_can_remove(AppId id) {
-    if(id<0 || id>=APP_LIMIT || !*entries[id].key || app_package_deleted(id))return 0;
+    if(id<0 || id>=APP_LIMIT || !*entries[id].key || app_package_deleted(id) || app_package_system_only(id))return 0;
     for(size_t i=0;i<sizeof(builtin_required)/sizeof(*builtin_required);i++)
         if(!strcmp(entries[id].key,builtin_required[i]))return 0;
     for(int role=0;role<PROVIDER_COUNT;role++)
@@ -344,6 +352,7 @@ static int queue_request(AppProcess *p) {
 }
 static void process_close(AppProcess *p) {
  clear_requests(p);
+ if(*p->execution_copy){unlink(p->execution_copy);p->execution_copy[0]=0;}
  if(*p->render_dir) {package_remove(p->render_dir);p->render_dir[0]=0;}
  if(p->child>0){kill(-p->child,SIGTERM);kill(p->child,SIGTERM);waitpid(p->child,NULL,WNOHANG);}
  if(p->child>0 && waitpid(p->child,NULL,WNOHANG)==0)for(int i=0;i<64;i++)if(!retired[i]){retired[i]=p->child;break;}
@@ -427,6 +436,16 @@ static int process_open(AppProcess *p,AppId id,const char *role) {
      snprintf(p->render_dir,sizeof(p->render_dir),"/tmp/lumen-surface-XXXXXX");
      if(!mkdtemp(p->render_dir))p->render_dir[0]=0;
  }
+ const char *executable=file;
+ if(access(file,X_OK)) {
+     snprintf(p->execution_copy,sizeof(p->execution_copy),"/var/tmp/lumen-app-XXXXXX");
+     int fd=mkstemp(p->execution_copy);
+     if(fd>=0)close(fd);
+     if(fd<0 || !package_copy(file,p->execution_copy) || chmod(p->execution_copy,0700)) {
+         process_close(p);close(in[0]);close(in[1]);close(out[0]);close(out[1]);return 0;
+     }
+     executable=p->execution_copy;
+ }
  p->child=fork();if(p->child<0){p->child=0;process_close(p);close(in[0]);close(in[1]);close(out[0]);close(out[1]);return 0;}
  if(!p->child){setpgid(0,0);signal(SIGTERM,SIG_DFL);signal(SIGPIPE,SIG_DFL);dup2(in[0],0);dup2(out[1],1);close(in[0]);close(in[1]);close(out[0]);close(out[1]);
    int null=open("/dev/null",O_WRONLY);dup2(null,2);close(null);close_inherited_fds();chdir(dir);setenv("LUMEN_APP_DATA",state,1);setenv("LUMEN_APP_ASSETS",dir,1);setenv("LUMEN_LEGACY_DATA",old_state,1);
@@ -436,7 +455,7 @@ static int process_open(AppProcess *p,AppId id,const char *role) {
    int ca_length=snprintf(ca,sizeof(ca),"%s/../certs/ca-bundle.pem",old_state);
    if(*old_state && ca_length>0 && (size_t)ca_length<sizeof(ca) && !access(ca,R_OK))
        setenv("CURL_CA_BUNDLE",ca,0);
-   execl(file,file,NULL);_exit(127);}
+   execl(executable,executable,NULL);_exit(127);}
  close(in[0]);close(out[1]);p->write_fd=in[1];p->read_fd=out[0];fcntl(p->write_fd,F_SETFL,O_NONBLOCK);fcntl(p->read_fd,F_SETFL,O_NONBLOCK);fcntl(p->write_fd,F_SETFD,FD_CLOEXEC);fcntl(p->read_fd,F_SETFD,FD_CLOEXEC);
  snprintf(p->data_dir,sizeof(p->data_dir),"%s",state);
  p->active=id;p->paused=0;p->generation=++process_generation;
@@ -959,7 +978,7 @@ void app_packages_seed(void) {
 #ifdef LUMEN_HOST
    struct stat st;if(!stat(archive,&st)&&S_ISDIR(st.st_mode))snprintf(archive,sizeof(archive),"%s/%s/%s.lumen-app",directory,e->d_name,e->d_name);
 #endif
-   if(!package_peek(archive,p)||!app_manifest_valid(p)||deleted(p->id))continue;
+   if(!package_peek(archive,p)||!app_manifest_valid(p)||(deleted(p->id) && !system_package_key(p->id)))continue;
    int id=identify(p->id);
    if(id<0 || !app_package_installed(id) || version_newer(p->version,entries[id].version))app_package_install(archive);
  }

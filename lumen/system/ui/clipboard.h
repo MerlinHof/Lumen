@@ -23,8 +23,11 @@ static void selection_span(int left, int top, const Font *font, const char *text
             if (y >= 0 && xx >= 0)
                 if (ui_pixels[y * WIDTH + xx] > 180) ui_pixels[y * WIDTH + xx] = 180;
 }
-static int clipboard_menu_y(void) {
-    if(!keyboard_multiline())return lumen_popup_y(452,501,60,501,EDIT_SELECTION_HEIGHT);
+static int clip_anchor,clip_dragged,clip_x,clip_y,clip_word;
+static SelectionMenu clipboard_menu(void) {
+    if(!keyboard_multiline())return selection_menu(0,clip_e>clip_s,*clipboard_text!=0,clip_x,452,501,501);
+    if(clip_e==clip_s)
+        return selection_menu(0,0,*clipboard_text!=0,clip_x,clip_y-13,clip_y+13,458);
     int top=458,bottom=54;
     for(int r=0;r<14 && editor_first18+r<editor_count18;r++) {
         FlowLine line=editor_lines18[editor_first18+r];
@@ -34,7 +37,7 @@ static int clipboard_menu_y(void) {
         if(y+29>bottom)bottom=y+29;
     }
     if(top<60)top=60;
-    return lumen_popup_y(top,bottom,60,458,EDIT_SELECTION_HEIGHT);
+    return selection_menu(0,clip_e>clip_s,*clipboard_text!=0,clip_x,top,bottom,458);
 }
 static void clipboard_draw(void) {
     if (!editor_ui.clip_active)
@@ -50,16 +53,7 @@ static void clipboard_draw(void) {
         selection_span(28, 459, &body, editor_ui.edit, editor_ui.keyboard_view18, strlen(editor_ui.edit), clip_s, clip_e, 535);
     if (editor_ui.clip_active == 1)
         return;
-    char b[1024];
-    int n = clip_e - clip_s;
-    if (n > 1023)
-        n = 1023;
-    if (n < 0)
-        n = 0;
-    memcpy(b, clip_source + clip_s, n);
-    b[n] = 0;
-    const char *actions[] = {"Kopieren", "Alles", "Ausschneiden", "Einfügen"};
-    selection_menu_draw(clipboard_menu_y(), b, actions);
+    selection_menu_draw(clipboard_menu());
 }
 static char *clipboard_edit_buffer18(void) {
     return editor_ui.keyboard ? editor_ui.edit : NULL;
@@ -76,7 +70,6 @@ static void clipboard_paste(void) {
                      clipboard_edit_cursor18(), clipboard_text))
         ui_message("Text passt nicht in dieses Feld.");
 }
-static int clip_anchor, clip_dragged;
 static int clipboard_position(int x, int y) {
     if (editor_ui.keyboard) {
         if (keyboard_multiline())
@@ -87,6 +80,36 @@ static int clipboard_position(int x, int y) {
     }
     return 0;
 }
+/* A caret hit is allowed to snap to line ends. Word selection is not:
+ * check the actual glyph cell, excluding spaces and empty rows. */
+static int clipboard_space(unsigned c) {
+    return c<=32 || c==0xA0 || (c>=0x2000 && c<=0x200B) ||
+           c==0x202F || c==0x205F || c==0x3000;
+}
+static int clipboard_word_at(int x,int y) {
+    const char *p=editor_ui.edit+editor_ui.keyboard_view18;
+    const char *end=editor_ui.edit+strlen(editor_ui.edit);
+    int left=28,top=459;
+    const Font *font=&body;
+    if(keyboard_multiline()) {
+        editor_layout18();
+        int slot=(y-54)/29,row=editor_first18+slot;
+        if(row>=editor_count18)return -1;
+        FlowLine line=editor_lines18[row];
+        p=editor_ui.edit+line.start;end=editor_ui.edit+line.end;
+        left+=editor_ui.line_numbers ? 20 : 0;
+        top=54+slot*29;font=&small;
+    }
+    if(x<left || x>=563 || y<top || y>=top+font->h)return -1;
+    while(p<end) {
+        const char *next=p;
+        unsigned c=glyph(&next);
+        left+=glyph_advance(font,c);
+        if(x<left)return clipboard_space(c) ? -1 : (int)(p-editor_ui.edit);
+        p=next;
+    }
+    return -1;
+}
 static int clipboard_input(const Input *in) {
     if (editor_ui.clip_active == 1) {
         if (in->kind == INPUT_MOVE || in->kind == INPUT_TAP || in->kind == INPUT_SWIPE) {
@@ -95,14 +118,21 @@ static int clipboard_input(const Input *in) {
             clip_e = end > clip_anchor ? end : clip_anchor;
             clip_dragged |= end != clip_anchor;
             if (in->kind != INPUT_MOVE) {
-                if (!clip_dragged) {
-                    while (clip_s > 0 && clip_source[clip_s - 1] != ' ' &&
-                           clip_source[clip_s - 1] != '\n')
-                        clip_s--;
-                    while (clip_source[clip_e] && clip_source[clip_e] != ' ' &&
-                           clip_source[clip_e] != '\n')
-                        clip_e++;
-                    clip_s = text_boundary(clip_source, clip_s);
+                if (!clip_dragged && clip_word>=0) {
+                    clip_s=clip_e=clip_word;
+                    while(clip_s>0) {
+                        int prev=text_boundary(clip_source,(size_t)clip_s-1);
+                        const char *p=clip_source+prev;
+                        if(clipboard_space(glyph(&p)))break;
+                        clip_s=prev;
+                    }
+                    const char *p=clip_source+clip_e;
+                    while(*p) {
+                        const char *q=p;
+                        if(clipboard_space(glyph(&q)))break;
+                        p=q;
+                    }
+                    clip_e=p-clip_source;
                 }
                 editor_ui.clip_active = 2;
                 pressed = -1;
@@ -111,40 +141,29 @@ static int clipboard_input(const Input *in) {
         }
         return 1;
     }
-    if (editor_ui.clip_active == 2) {
-        if (in->kind == INPUT_TAP) {
-            int action = selection_menu_action(clipboard_menu_y(), in->x, in->y);
-            char *buffer = clipboard_edit_buffer18();
-            int *cursor = clipboard_edit_cursor18();
-            if (action >= 0 && action < 2) {
-                if (action == 0) {
-                    int n = clip_e - clip_s;
-                    memcpy(clipboard_text, clip_source + clip_s, n);
-                    clipboard_text[n] = 0;
-                    editor_ui.clip_active = 0;
+    if(editor_ui.clip_active==2) {
+        if(in->kind==INPUT_TAP || in->kind==INPUT_SWIPE) {
+            enum SelectionAction action=selection_menu_action(clipboard_menu(),in->x,in->y);
+            editor_ui.clip_active=0;
+            if(action==SELECTION_PASTE) {
+                char *buffer=clipboard_edit_buffer18();
+                if(buffer && strlen(buffer)-(size_t)(clip_e-clip_s)+strlen(clipboard_text)<keyboard_capacity()) {
+                    text_erase(buffer,clipboard_edit_cursor18(),clip_s,clip_e);
+                    clipboard_paste();
+                } else ui_message("Text passt nicht in dieses Feld.");
+            } else if(action!=SELECTION_NONE) {
+                char selected[sizeof(clip_source)];
+                memcpy(selected,clip_source+clip_s,(size_t)(clip_e-clip_s));
+                selected[clip_e-clip_s]=0;
+                if(action==SELECTION_COPY) {
+                    snprintf(clipboard_text,sizeof(clipboard_text),"%s",selected);
                     ui_message("Kopiert.");
-                } else if (action == 1) {
-                    clip_s = 0;
-                    clip_e = strlen(clip_source);
-                }
-            } else if (action==2 || action==3) {
-                if (buffer && action == 2) {
-                    int n = clip_e - clip_s;
-                    memcpy(clipboard_text, clip_source + clip_s, n);
-                    clipboard_text[n] = 0;
-                    text_erase(buffer, cursor, clip_s, clip_e);
-                } else if (buffer) {
-                    size_t capacity = keyboard_capacity();
-                    if (strlen(buffer) - (clip_e - clip_s) + strlen(clipboard_text) < capacity) {
-                        text_erase(buffer, cursor, clip_s, clip_e);
-                        clipboard_paste();
-                    }
-                }
-                editor_ui.clip_active = 0;
-            } else
-                editor_ui.clip_active = 0;
+                } else if(action==SELECTION_AI)selection_open_app(app_package_provider(PROVIDER_ASSISTANT),"selection",selected);
+                else if(action==SELECTION_WIKI)selection_open_app(app_package_provider(PROVIDER_ENCYCLOPEDIA),"search",selected);
+            }
         }
-        return 1;
+        return in->kind==INPUT_DOWN || in->kind==INPUT_MOVE || in->kind==INPUT_TAP ||
+               in->kind==INPUT_SWIPE || in->kind==INPUT_HOLD;
     }
     if (in->kind != INPUT_HOLD || active_app()==document_provider() || !text_editable_hit(in))
         return 0;
@@ -153,6 +172,8 @@ static int clipboard_input(const Input *in) {
     char *buffer = clipboard_edit_buffer18();
     if (!buffer)
         return 0;
+    clip_x=in->x;clip_y=in->y;
+    clip_word=clipboard_word_at(in->x,in->y);
     clip_anchor = clipboard_position(in->x, in->y);
     clip_s = clip_e = clip_anchor;
     clip_dragged = 0;

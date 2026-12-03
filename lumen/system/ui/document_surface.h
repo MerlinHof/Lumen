@@ -1,10 +1,17 @@
 /* Keep the current miniature and its neighbors across status/slider redraws. */
-enum { PREVIEW_W=344, PREVIEW_H=459 };
+enum { PREVIEW_W=344, PREVIEW_H=459,
+       PREVIEW_PAGE_X=(28*PREVIEW_W+WIDTH/2)/WIDTH,
+       PREVIEW_PAGE_Y=(12*PREVIEW_H+HEIGHT/2)/HEIGHT,
+       PREVIEW_PAGE_W=(544*PREVIEW_W+WIDTH/2)/WIDTH,
+       PREVIEW_PAGE_H=(728*PREVIEW_H+HEIGHT/2)/HEIGHT };
 static struct { int page,valid,image; unsigned char pixels[PREVIEW_W*PREVIEW_H]; } preview_tiles[3];
 static int preview_epoch=-1;
+static float preview_zoom,preview_panx,preview_pany;
 static void document_previews(void) {
-    if(preview_epoch!=reader_ui.layout_epoch){
+    if(preview_epoch!=reader_ui.layout_epoch || zoom!=preview_zoom ||
+       panx!=preview_panx || pany!=preview_pany) {
         memset(preview_tiles,0,sizeof(preview_tiles));preview_epoch=reader_ui.layout_epoch;
+        preview_zoom=zoom;preview_panx=panx;preview_pany=pany;
     }
     for(int delta=-1;delta<=1;delta++) {
         int number=page+delta;
@@ -13,9 +20,12 @@ static void document_previews(void) {
         unsigned char *pixels=preview_tiles[id].pixels;
         if(!preview_tiles[id].valid || preview_tiles[id].page!=number) {
             preview_tiles[id].page=number;
+            memset(pixels,255,sizeof(preview_tiles[id].pixels));
             preview_tiles[id].image=engine_full_image(number,pixels,PREVIEW_W,PREVIEW_H);
             preview_tiles[id].valid=preview_tiles[id].image ||
-                engine_render(number,pixels,PREVIEW_W,PREVIEW_W,PREVIEW_H,1,0,0);
+                engine_render(number,pixels+PREVIEW_PAGE_Y*PREVIEW_W+PREVIEW_PAGE_X,
+                              PREVIEW_W,PREVIEW_PAGE_W,PREVIEW_PAGE_H,zoom,
+                              panx*PREVIEW_W/WIDTH,pany*PREVIEW_H/HEIGHT);
         }
         if(!preview_tiles[id].valid)continue;
         int w=delta ? 270 : PREVIEW_W,h=delta ? 360 : PREVIEW_H;
@@ -28,7 +38,11 @@ static void document_previews(void) {
                 int shade=pixels[(row*PREVIEW_H/h)*PREVIEW_W+col*PREVIEW_W/w];
                 ui_pixels[(y+row)*WIDTH+x+col]=delta ? 95+shade*160/255 : shade;
             }
-        if(!delta)outline_surface(x-1,y-1,w+2,h+2,4,145);
+        /* Crisp monochrome frame outside the page, without clipping its corners. */
+        rect(x-2,y-2,w+4,2,0);
+        rect(x-2,y+h,w+4,2,0);
+        rect(x-2,y,2,h,0);
+        rect(x+w,y,2,h,0);
 
     }
 }

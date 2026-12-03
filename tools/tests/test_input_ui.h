@@ -1,4 +1,11 @@
 static void input_tests18(void) {
+    widget_count=0;ui_y_offset=0;
+    package_paint_frame("{\"ui\":[{\"type\":\"toggle_action\",\"id\":\"switch\","
+                        "\"x\":450,\"y\":220,\"w\":64,\"h\":44,\"checked\":1}]}");
+    int switch_widget=hit(441,213);
+    assert(switch_widget>=0 && !widgets[switch_widget].quiet);
+    assert(widgets[switch_widget].paint_x==468 && widgets[switch_widget].paint_y==221 &&
+           widgets[switch_widget].paint_w==48 && widgets[switch_widget].paint_h==30);
     options[OPT_LANGUAGE]=2;options[OPT_KEYBOARD_LANGUAGE]=0;
     activate_app(app_package_find("lumen.library"));open_keyboard(0,"Search","abc def");ui_draw();
     assert(preferences_keyboard_language()==0);
@@ -30,10 +37,32 @@ static void input_tests18(void) {
     options[OPT_KEYBOARD_LANGUAGE]=0;
     open_keyboard(0,"Search","copy me");ui_draw();
     Input hold={.kind=INPUT_HOLD,.x=40,.y=476};ui_input(&hold);assert(editor_ui.clip_active==1);Input release={.kind=INPUT_TAP,.x=hold.x,.y=hold.y};ui_input(&release);assert(editor_ui.clip_active==2);
-    Input all={.kind=INPUT_TAP,.x=350,.y=clipboard_menu_y()+64};ui_input(&all);assert(clip_e==(int)strlen(editor_ui.edit));
-    Input copy={.kind=INPUT_TAP,.x=100,.y=clipboard_menu_y()+64};ui_input(&copy);assert(!strcmp(clipboard_text,"copy me")&&!editor_ui.clip_active);
+    SelectionMenu menu=clipboard_menu();
+    assert(menu.actions[0]==SELECTION_COPY);
+    Input copy={.kind=INPUT_TAP,.x=menu.x+36,.y=menu.y+30};
+    ui_input(&copy);assert(!strcmp(clipboard_text,"copy")&&!editor_ui.clip_active);
     open_keyboard(0,"Search","");ui_draw();hold.x=28;ui_input(&hold);assert(editor_ui.clip_active==1&&editor_ui.note_cursor==0);release.x=hold.x;ui_input(&release);
-    Input paste={.kind=INPUT_TAP,.x=400,.y=clipboard_menu_y()+118};ui_input(&paste);assert(!strcmp(editor_ui.edit,"copy me"));
+    menu=clipboard_menu();
+    assert(menu.count==1 && menu.actions[0]==SELECTION_PASTE);
+    Input paste={.kind=INPUT_TAP,.x=menu.x+36,.y=menu.y+30};
+    ui_input(&paste);assert(!strcmp(editor_ui.edit,"copy"));
+    open_keyboard(0,"Search","leave me");ui_draw();
+    hold.x=320;release.x=hold.x;
+    ui_input(&hold);ui_input(&release);menu=clipboard_menu();
+    assert(editor_ui.clip_active==2 && clip_s==8 && clip_s==clip_e);
+    assert(menu.count==1 && menu.actions[0]==SELECTION_PASTE);
+    paste.x=menu.x+36;paste.y=menu.y+30;ui_input(&paste);
+    assert(!strcmp(editor_ui.edit,"leave mecopy"));
+    open_keyboard(0,"Search","leave me");ui_draw();
+    hold.x=28+textwidth_raw("leave",&body);release.x=hold.x;
+    ui_input(&hold);ui_input(&release);menu=clipboard_menu();
+    assert(clip_s==clip_e && menu.count==1 && menu.actions[0]==SELECTION_PASTE);
+    editor_ui.clip_active=0;
+    clipboard_text[0]=0;
+    ui_input(&hold);ui_input(&release);menu=clipboard_menu();
+    assert(menu.count==1 && !menu.paste_enabled &&
+           selection_menu_action(menu,menu.x+36,menu.y+30)==SELECTION_NONE);
+    editor_ui.clip_active=0;
     open_keyboard(5,"Password","secret");ui_draw();ui_input(&hold);assert(!editor_ui.clip_active);
     editor_ui.keyboard=0;
     open_keyboard(0,"Search","");ui_draw();

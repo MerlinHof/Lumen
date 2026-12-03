@@ -6128,5 +6128,10 @@
     "Flugmodus konnte nicht geändert werden.",
     "Could not change airplane mode.",
     "Impossible de modifier le mode avion."
+  ],
+  "Kontrollzentrum": [
+    "Kontrollzentrum",
+    "Control Center",
+    "Centre de contrôle"
   ]
 }

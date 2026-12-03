@@ -33,8 +33,8 @@ def validate_runtime_mapping(mapping):
         if any(p in {'.git','.local','dist','backups','data'} for p in parts):raise RuntimeError('Unsafe package source')
 
 def validate_version(version):
-    if not re.fullmatch(r'[1-9][0-9]*\.[0-9]',version):
-        raise RuntimeError('Use one minor digit: 2.9 is followed by 3.0, never 2.10.')
+    if not re.fullmatch(r'[1-9][0-9]{0,3}\.[0-9](?:\.[1-9][0-9]{0,2})?',version):
+        raise RuntimeError('Use MAJOR.MINOR for stable or MAJOR.MINOR.PATCH for beta.')
     return version
 
 def validate_app_coverage(mapping):
@@ -61,11 +61,18 @@ def add_zip_entry(archive, name, content, mode=0o644):
     info.external_attr=(stat.S_IFREG | stat.S_IMODE(mode))<<16
     archive.writestr(info,content,compress_type=zipfile.ZIP_DEFLATED,compresslevel=6)
 
+def runtime_version_present(binary, version):
+    """The native --version banner is retained in the stripped ARM executable."""
+    return f'LUMEN {version} / MuPDF '.encode('ascii') in binary
+
 def package():
     version=validate_version((ROOT/'VERSION').read_text().strip());dist=ROOT/'dist';dist.mkdir(exist_ok=True)
     tag=os.environ.get('LUMEN_RELEASE_TAG','v'+version)
     if tag not in {'v'+version,'lumen-beta'}:raise ValueError('Invalid publication tag')
     mapping=runtime_mapping();validate_runtime_mapping(mapping);validate_app_coverage(mapping)
+    native=ROOT/mapping['lumen/bin/lumen']
+    if not native.is_file() or not runtime_version_present(native.read_bytes(),version):
+        raise RuntimeError(f'Stale Kindle executable: build LUMEN {version} before packaging.')
     bundle=dist/('LUMEN-'+version);payload=bundle/'Kindle'
     if bundle.exists():shutil.rmtree(bundle)
     manifest={}
@@ -96,7 +103,8 @@ exit "$result"
             if p.is_file():add_zip_entry(z,Path(bundle.name)/p.relative_to(bundle),p.read_bytes(),p.stat().st_mode)
     (archive.with_suffix('.zip.sha256')).write_text(hashlib.sha256(archive.read_bytes()).hexdigest()+'  '+archive.name+'\n')
     system_archive=dist/f'LUMEN-{version}.lumen-system'
-    system_manifest={'format':'lumen-system-1','version':version,'files':[
+    # Older updaters parse api as an integer before examining the package format.
+    system_manifest={'format':'lumen-system-1','api':1,'version':version,'files':[
         {'path':rel,'size':(payload/rel).stat().st_size,'sha256':sha} for rel,sha in sorted(manifest.items())]}
     with zipfile.ZipFile(system_archive,'w',zipfile.ZIP_DEFLATED,compresslevel=6) as z:
         add_zip_entry(z,'manifest.json',json.dumps(system_manifest))

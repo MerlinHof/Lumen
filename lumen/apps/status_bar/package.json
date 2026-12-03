@@ -3,7 +3,7 @@
   "api": 2,
   "id": "lumen.status-bar",
   "name": "Statusleiste",
-  "version": "1.0.7",
+  "version": "1.0.9",
   "sources": [
     "app.c"
   ],
@@ -23,6 +23,7 @@
   },
   "launcher": {
     "order": 23,
-    "visible": false
+    "visible": false,
+    "system": true
   }
 }

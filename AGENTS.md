@@ -209,7 +209,8 @@ The installer verifies the payload before changes and keeps a usable rollback.
 No fresh install may silently claim to jailbreak stock firmware. Current support
 is KT2, 5.12.2.2, with the documented `.sh` launcher/FBInk prerequisite.
 
-Versions use one decimal digit: 2.0, 2.1, ... 2.9, then 3.0 (never 2.10).
+Stable versions use one minor digit: 2.0, 2.1, … 2.9, then 3.0. Beta updates
+add a patch number to the current stable version, such as 2.9.1 or 2.9.2.
 Every finished update gets the next version number and a stable public release.
 Keep `VERSION`, the displayed version, package metadata and release notes
 consistent. Commit each finished update with its documentation and validation,

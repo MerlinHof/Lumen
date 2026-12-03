@@ -2,6 +2,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "virtual_device.h"
 #include "refresh.h"
+#include "power_button.h"
 #include <string.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -20,11 +21,11 @@
 
 enum { TOUCH_DOWN = 1, TOUCH_MOVE, TOUCH_UP, TOUCH_CANCEL, POWER_DOWN, POWER_UP, STOP, BLUETOOTH_RESULT };
 typedef struct { int32_t kind, x, y; } Packet;
-static int input_fd=STDIN_FILENO,display_fd=-1, timeout_ms = -1, asleep, pending_sleep, pending_power_release;
+static int input_fd=STDIN_FILENO,display_fd=-1, timeout_ms = -1, asleep, pending_sleep, pending_wake, pending_power_release;
 static int brightness=70,bluetooth=1,wifi_on=1,bluetooth_remote,bluetooth_connection;
 static int touching, held, touch_x, touch_y, start_x, start_y;
-static int power_pressed, power_held;
-static int64_t touch_started, power_started;
+static PowerButton simulated_power;
+static int64_t touch_started;
 
 static int64_t milliseconds(void) {
     struct timespec now;
@@ -153,6 +154,11 @@ int virtual_device_wait(Input *input) {
             input->kind = INPUT_SLEEP;
             return 1;
         }
+        if(pending_wake) {
+            pending_wake=0;
+            input->kind=INPUT_WAKE;
+            return 1;
+        }
         if (pending_power_release) {
             pending_power_release = 0;
             input->kind = INPUT_POWER;
@@ -160,8 +166,8 @@ int virtual_device_wait(Input *input) {
         }
         int64_t now = milliseconds(), deadline = status_due;
         if (touching && !held && touch_started + 550 < deadline) deadline = touch_started + 550;
-        if (power_pressed && !power_held && power_started + 900 < deadline)
-            deadline = power_started + 900;
+        if(simulated_power.active && !simulated_power.held && simulated_power.began+POWER_HOLD_MS<deadline)
+            deadline=simulated_power.began+POWER_HOLD_MS;
         struct pollfd fds[3+APP_OVERLAY_COUNT]={{input_fd,POLLIN,0},{app_process_fd(),POLLIN,0}};
         for(int i=0;i<APP_OVERLAY_COUNT;i++)fds[2+i]=(struct pollfd){app_overlay_fd(i),POLLIN,0};
         fds[2+APP_OVERLAY_COUNT]=(struct pollfd){app_service_fd(),POLLIN,0};
@@ -173,8 +179,7 @@ int virtual_device_wait(Input *input) {
         if (ready < 0) break;
         if (!ready) {
             now = milliseconds();
-            if (power_pressed && !power_held && now >= power_started + 900) {
-                power_held = 1;
+            if(power_button_tick(&simulated_power,now)==POWER_KEY_LONG) {
                 *input = (Input){.kind = INPUT_POWER, .x = 2};
                 return 1;
             }
@@ -206,22 +211,17 @@ int virtual_device_wait(Input *input) {
             if(packet.x>=0 && packet.x<=3)bluetooth_connection=packet.x;
             input->kind=INPUT_STATUS;return 1;
         }
-        if (packet.kind == POWER_DOWN) {
-            if (power_pressed) continue;
-            power_pressed = 1;
-            power_held = 0;
-            power_started = milliseconds();
-            *input = (Input){.kind = INPUT_POWER, .x = 1};
-            return 1;
-        }
-        if (packet.kind == POWER_UP) {
-            if (!power_pressed) continue;
-            power_pressed = 0;
-            if (power_held) input->kind = INPUT_POWER;
-            else {
-                asleep = !asleep;
-                pending_power_release = 1;
-                input->kind = asleep ? INPUT_SLEEP : INPUT_WAKE;
+        if(packet.kind==POWER_DOWN || packet.kind==POWER_UP) {
+            int64_t at=milliseconds();
+            PowerKeyAction action=power_button_key(&simulated_power,packet.kind==POWER_DOWN,at,at);
+            if(action==POWER_KEY_NONE)continue;
+            if(action==POWER_KEY_SHORT_UP) {
+                asleep=!asleep;pending_power_release=1;
+                input->kind=asleep ? INPUT_SLEEP : INPUT_WAKE;
+            } else {
+                input->kind=INPUT_POWER;
+                input->x=action==POWER_KEY_DOWN ? 1 : action==POWER_KEY_LONG ? 2 : 0;
+                if(action==POWER_KEY_LONG)pending_power_release=1;
             }
             return 1;
         }
@@ -264,7 +264,7 @@ void virtual_device_status(char *battery, int size, char *wifi, int wifi_size) {
 int virtual_device_charging(void) { return 0; }
 void virtual_device_activity(void) {}
 void virtual_device_request_sleep(void) { if (!asleep) pending_sleep = 1; }
-int virtual_device_wake(void) { asleep = pending_sleep = 0; return 1; }
+int virtual_device_wake(void) { if(asleep)pending_wake=1;asleep=pending_sleep=0;return 1; }
 int virtual_device_system_power(int restart) { (void)restart; return 1; }
 DeviceCapabilities virtual_device_capabilities(void) { return (DeviceCapabilities){brightness,bluetooth}; }
 int virtual_device_brightness(int percent) { brightness=percent;return 1; }

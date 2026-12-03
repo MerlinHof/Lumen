@@ -100,7 +100,8 @@ static int input(const Input *in) {
         snprintf(selected,sizeof(selected),"%s",id);
         const char *choices[]={localized("App ausblenden","Hide app","Masquer l’application"),
                                localized("App löschen","Delete app","Supprimer l’application")};
-        lumen_select(choices,2,-1,2);
+        const int icons[]={IC_CLOSE,IC_TRASH};
+        lumen_select_menu(choices,icons,2,-1,2,id);
     } else if(!strcmp(gesture,"clicked")) {
         if(!strcmp(id,"lumen.home"))set_page(0);
         else lumen_open(id);

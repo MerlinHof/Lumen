@@ -31,7 +31,7 @@ const char *engine_error(void);
 int engine_image_fit(const char *path, const char *output, int width, int height);
 int engine_photo_thumbnail(const char *, const char *);
 int engine_image_thumbnail(const char *path, const char *output);
-void engine_options(int font, int align, int letterspace, int paragraph);
+void engine_options(int font, int align, int letterspace, int paragraph, int indent);
 #include "contracts.h"
 typedef struct {
     float x0, y0, x1, y1;
@@ -44,6 +44,8 @@ typedef struct {
 } TextSelection;
 int engine_select(int page, float x0, float y0, float x1, float y1, int width, int height,
                   float zoom, float panx, float pany, TextSelection *out);
+void engine_selection_context(int page,float x0,float y0,float x1,float y1,float zoom,
+                              float panx,float pany,char *before,char *after,size_t size);
 int engine_find_text(int page, const char *text, int width, int height, float zoom, float panx,
                      float pany, TextSelection *out);
 int engine_position(int page, ReaderPosition *position);

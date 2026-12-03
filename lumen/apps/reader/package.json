@@ -3,7 +3,7 @@
   "api": 2,
   "id": "lumen.reader",
   "name": "Lesen",
-  "version": "1.4.4",
+  "version": "1.4.8",
   "sources": [
     "app.c"
   ],
@@ -19,7 +19,8 @@
   },
   "launcher": {
     "order": 8,
-    "visible": false
+    "visible": false,
+    "system": true
   },
   "required": true,
   "provides": [
