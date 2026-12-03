@@ -86,7 +86,7 @@ file `lumen/DISABLE_AUTOSTART` over USB. Removing user files is not required.
 
 - **Not prepared:** install the compatible jailbreak and `.sh` launcher/FBInk first.
 - **Web transfer unreachable:** phone and Kindle must be on the same Wi-Fi network;
-  keep LUMEN awake, open File Transfer from Home and start the server, use the displayed address and four-character code.
+  keep LUMEN awake, open **Settings → Web Interface** (or **File Transfer** on older versions), then start the server and use the displayed address and four-character code.
 - **Autostart check fails:** consult the log; the first native EPUB rendering check must pass.
 - **Damaged package / insufficient space:** installer stops before replacing runtime files.
 - **Protected Amazon books:** not every protected format is readable; the original Kindle
@@ -114,4 +114,4 @@ those directories. That is fixed and regression-tested.
 This bounds automatic runtime backup growth; your own photos, books, chats and
 notes remain user content and are never silently deleted to enforce a size limit.
 
-Starting with 3.9, the File Transfer web page can guide an AI agent through building and installing a compatible custom app. See [Wireless updates](wireless-updates.md).
+Starting with 3.9, the paired web interface can guide an AI agent through building and installing a compatible custom app. See [Wireless updates](wireless-updates.md).

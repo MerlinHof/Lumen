@@ -3,7 +3,7 @@
   "api": 2,
   "id": "lumen.quick-actions",
   "name": "Kontrollzentrum",
-  "version": "1.0.4",
+  "version": "1.0.8",
   "sources": [
     "app.c"
   ],

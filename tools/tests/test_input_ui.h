@@ -6,6 +6,17 @@ static void input_tests18(void) {
     assert(switch_widget>=0 && !widgets[switch_widget].quiet);
     assert(widgets[switch_widget].paint_x==468 && widgets[switch_widget].paint_y==221 &&
            widgets[switch_widget].paint_w==48 && widgets[switch_widget].paint_h==30);
+    widget_count=package_component_count=0;
+    memset(ui_pixels,255,sizeof(ui_pixels));
+    package_paint_frame("{\"ui\":[{\"type\":\"switch_row\",\"id\":\"warning\",\"text\":\"Low battery warnings\","
+                        "\"x\":28,\"y\":220,\"w\":544,\"h\":48,\"checked\":1}]}");
+    int label_hit=hit(302,244);
+    assert(label_hit>=0 && !widgets[label_hit].quiet);
+    assert(widgets[label_hit].paint_x==28 && widgets[label_hit].paint_y==229 &&
+           widgets[label_hit].paint_w==48 && widgets[label_hit].paint_h==30);
+    assert(ui_pixels[243*WIDTH+27]==255 && ui_pixels[243*WIDTH+28]<255);
+    for(int y=220;y<268;y++)for(int x=76;x<100;x++)assert(ui_pixels[y*WIDTH+x]==255);
+    assert(package_component_count==1 && package_components[0].kind==COMPONENT_TOGGLE);
     options[OPT_LANGUAGE]=2;options[OPT_KEYBOARD_LANGUAGE]=0;
     activate_app(app_package_find("lumen.library"));open_keyboard(0,"Search","abc def");ui_draw();
     assert(preferences_keyboard_language()==0);
@@ -41,6 +52,17 @@ static void input_tests18(void) {
     assert(menu.actions[0]==SELECTION_COPY);
     Input copy={.kind=INPUT_TAP,.x=menu.x+36,.y=menu.y+30};
     ui_input(&copy);assert(!strcmp(clipboard_text,"copy")&&!editor_ui.clip_active);
+    open_keyboard(0,"Search","Buch");ui_draw();
+    ui_input(&hold);ui_input(&release);menu=clipboard_menu();
+    assert(menu.actions[2]==SELECTION_DICTIONARY);
+    Input lookup={.kind=INPUT_TAP,.x=menu.x+6+2*SELECTION_CELL+36,.y=menu.y+30};
+    ui_input(&lookup);
+    assert(dictionary_card.active && dictionary_card.editor && editor_ui.clip_active==2);
+    assert(!strcmp(dictionary_card.word,"Buch") && strstr(dictionary_card.definition,"Sammlung von Seiten"));
+    assert(dictionary_card.y+dictionary_card.height<menu.anchor_top);
+    Input dismiss_lookup={.kind=INPUT_TAP,.x=565,.y=520};
+    ui_input(&dismiss_lookup);
+    assert(!dictionary_card.active && !editor_ui.clip_active && !strcmp(editor_ui.edit,"Buch"));
     open_keyboard(0,"Search","");ui_draw();hold.x=28;ui_input(&hold);assert(editor_ui.clip_active==1&&editor_ui.note_cursor==0);release.x=hold.x;ui_input(&release);
     menu=clipboard_menu();
     assert(menu.count==1 && menu.actions[0]==SELECTION_PASTE);

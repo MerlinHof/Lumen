@@ -195,8 +195,7 @@ static void sky_settings_draw(void) {
         snprintf(b, sizeof(b), "%.4f, %.4f", sky_config.lat, sky_config.lon);
         lumen_button_action("location",28, 228, 544, 56,b,0);
         drawtext(30, 194, "Breitengrad, Längengrad", ui_font(UI_SECONDARY), 540);
-        drawtext(30, 330, "Sternbild-Linien", ui_font(UI_PRIMARY), 450);
-        lumen_toggle_action("lines",492,330,sky_show_lines);
+        lumen_switch_row("lines",28,322,544,48,tr("Sternbild-Linien"),sky_show_lines);
         wrapped(30, 430,
                 "Tippe einen Stern an, um Namen, Sternbild und Koordinaten zu sehen. Datum und "
                 "Uhrzeit sind UTC. Die Karte wird vollständig lokal berechnet.",

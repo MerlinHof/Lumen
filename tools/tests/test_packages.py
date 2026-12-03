@@ -123,8 +123,8 @@ recalls=[p.read_bytes() for p in (data/'notes').glob('*.txt')]
 assert recalls==['# Abrufübung: Physics\n\n'.encode()+b'A\n\t'*1600]
 
 # The ports exercise the same system input and paint protocol as user packages.
-def app_session(key,events,legacy=None):
- folder=base/'lumen/data/app-state'/key;folder.mkdir(parents=True,exist_ok=True)
+def app_session(key,events,legacy=None,profile=None):
+ folder=base/'lumen/data/app-state'/(profile or key);folder.mkdir(parents=True,exist_ok=True)
  app=ROOT/'build/apps/host'/key/'app'
  wire=''.join(json.dumps(e,separators=(',',':'))+'\n' for e in [dict(event='open',language=1),*events])
  env=dict(os.environ,LUMEN_APP_DATA=str(folder))
@@ -135,7 +135,7 @@ def app_session(key,events,legacy=None):
 
 # Launch every package from its own executable with fresh private storage.
 manifests=sorted((ROOT/'lumen/apps').glob('*/package.json'))
-assert len(manifests)==54
+assert len(manifests)==53
 default_launcher=sorted((definition['launcher']['order'],definition['id'])
                         for path in manifests for definition in [json.loads(path.read_text())]
                         if definition.get('launcher',{}).get('visible'))
@@ -663,6 +663,7 @@ assert all(f.get('service')!='store' for f in frames)
 print('PASS Store owns OPDS parsing, covers, source settings and download, and requests a scoped Library import.')
 
 frames,_=app_session('lumen.library',[
+    component('preferences'),component('layout'),dict(event='select',action=7,value=0),dict(event='back'),
     dict(event='service',action=1,ok=1,count=6,has_recent=1,sort=2,id16='1234567890abcdee',
          title16='Continue book',author16='An Author',progress16=45,id0='1234567890abcdef',
          title0='Shelf book',author0='Another Author',progress0=23),
@@ -682,6 +683,23 @@ def shelf_label(title):
 assert shelf_label('Shelf book')['y']==shelf_label('Corresponding row')['y']
 assert any(f.get('request')=='select' and f.get('anchor')=='more-0' for f in frames)
 print('PASS packaged Library rows, progress, book details, Reader intent and pagination.')
+
+grid_events=[dict(event='service',action=1,ok=1,count=0,has_recent=0,sort=0),
+             dict(event='service',action=1,ok=1,count=6,has_recent=1,sort=0,
+             **{k:v for i in range(6) for k,v in [(f'id{i}',f'{i+1:016x}'),(f'title{i}',f'Cover {i+1}')]}),
+             component('book-5')]
+saved_list,_=app_session('lumen.library',[])
+assert any(f.get('operation')=='query' and f.get('text','').startswith('0 6 -1 3\n') for f in saved_list)
+grid_frames,_=app_session('lumen.library',grid_events,profile='library-fresh-grid')
+assert any(f.get('operation')=='query' and f.get('text','').startswith('0 6 -1 1\n') for f in grid_frames)
+assert any(sum(c.get('type')=='book_cover' for c in f.get('ui',[]))==6 for f in grid_frames)
+assert any(f.get('operation')=='read' and f.get('text')=='0000000000000006' for f in grid_frames)
+grid=next(f['ui'] for f in grid_frames if sum(c.get('type')=='book_cover' for c in f.get('ui',[]))==6)
+covers=[(c['x'],c['w']) for c in grid if c.get('type')=='book_cover']
+labels=[(c['x'],c['w']) for c in grid if c.get('type')=='wrap' and c.get('text','').startswith('Cover ')]
+assert covers==labels
+print('PASS default six-cover shelf grid, aligned title bounds, and book navigation.')
+
 
 home_assistant=base/'home-assistant-legacy'
 home_assistant.mkdir()
@@ -746,7 +764,10 @@ frames,reader_state=app_session('lumen.reader',[
     tap(400,380),tap(300,70),component("contents"),
     dict(event='service',action=2,ok=1,title='Sample document',page=1,total=7,count=1,
          position0=2,label0='Chapter 1'),
-    component("entry-0"),tap(300,70),component("settings"),dict(event='page',page=1),
+    component("entry-0"),tap(300,70),component("settings"),component("setting-3"),
+    dict(event='select',action=13,value=3),
+    dict(event='service',action=1,ok=1,title='Sample document',page=0,total=7,reflowable=1,setting3=24),
+    dict(event='page',page=1),component("setting-10"),dict(event='select',action=20,value=1),
     dict(event='select',action=19,value=2)])
 first_frame=next(f for f in frames if 'ui' in f)
 assert not first_frame['ready'] and not first_frame['ui']
@@ -755,6 +776,11 @@ assert any(c.get('type')=='document_page' for f in frames for c in f.get('ui',[]
 assert any(f.get('operation')=='tap' and f.get('text')=='400 380 1' for f in frames)
 assert any(f.get('operation')=='chapter' and f.get('text')=='0' for f in frames)
 assert any(c.get('id')=='book-position' for f in frames for c in f.get('ui',[]))
+assert any(f.get('operation')=='setting' and f.get('text')=='3 24' for f in frames)
+assert any(f.get('operation')=='setting' and f.get('text')=='10 1' for f in frames)
+for label in ('Tiny','Small','Medium','Large'):
+    assert any(label in json.dumps(f,ensure_ascii=False) for f in frames), label
+
 assert struct.unpack('=iii',(reader_state/'reader-controls').read_bytes())==(1,0,2)
 opening,_=app_session('lumen.reader',[
     dict(event='intent',operation='open',text=''),
@@ -766,6 +792,37 @@ selection,_=app_session('lumen.reader',[
     dict(event='intent',operation='selection-context',text='Darcy',lookup=0)])
 assert any(f.get('operation')=='mentions' for f in selection)
 print('PASS packaged Reader document surface, page navigation, contents and preferences.')
+
+styles,_=app_session('lumen.reader',[
+    dict(event='service',action=1,ok=1,title='Style sample',page=1,total=7,reflowable=1,setting2=145),
+    tap(300,70),component('settings'),component('setting-2'),dict(event='select',action=12,value=2),
+    component('reader-preset'),dict(event='select',action=21,value=3)])
+assert any(f.get('operation')=='setting' and f.get('text')=='2 170' for f in styles)
+assert any(f.get('operation')=='preset' and f.get('text')=='3' for f in styles)
+assert any(f.get('anchor')=='reader-preset' and len(f.get('options',[]))==4 for f in styles)
+print('PASS Reader spacing choices and named presets.')
+
+flip_events,_=app_session('lumen.reader',[
+    dict(event='service',action=1,ok=1,title='Book fixture',total=7,page=3),tap(300,70),
+    component('book-position','selected','6'),component('return-page'),tap(300,70),
+    component('next'),component('continue-page')])
+def reader_operations(frames):
+    return [(f.get('operation'),f.get('text')) for f in frames if f.get('service')=='document']
+assert reader_operations(flip_events)==[('state',''),('preview_page','5'),('preview_cancel',''),
+    ('preview_page','4'),('goto','4')]
+assert any(c.get('id')=='continue-page' for f in flip_events for c in f.get('ui',[]))
+search_events,_=app_session('lumen.reader',[
+    dict(event='service',action=1,ok=1,title='Book fixture',total=7,page=3),tap(300,70),
+    component('book-search'),dict(event='text',action=91,text=' Darcy returns '),
+    dict(event='service',action=102,ok=1,complete=1,mention_count=2,quote0='Darcy returns!',
+         offset0=0,length0=13,hit_page0=0,hit_chapter0='First',
+         quote1='Mr. Darcy returns.',offset1=4,length1=13,hit_page1=5,hit_chapter1='Final'),
+    dict(event='page',page=1),component('search-open'),component('continue-page')])
+assert reader_operations(search_events)==[('state',''),('preview_cancel',''),
+    ('search_book','Darcy returns'),('preview_match','5'),('search_continue','5')]
+assert any(c.get('text')=='Final' for f in search_events for c in f.get('ui',[]))
+print('PASS Reader keyboard search, result navigation and non-destructive Page Flip.')
+
 
 notes_data=base/'legacy-notes'
 (notes_data/'notes').mkdir(parents=True)
@@ -856,9 +913,28 @@ for ui in radio_frames:
     if any(c.get('text')=='Wi-Fi and Bluetooth are off.' for c in ui):
         assert not any(c.get('id') in ('wifi-power','bluetooth') for c in ui)
 assert [f.get('text') for f in radio if f.get('operation')=='airplane']==['1','0']
+settings_home=next(f['ui'] for f in radio if any(c.get('type')=='form_link' for c in f.get('ui',[])))
+assert [c['id'] for c in settings_home if c.get('type')=='form_link'][-2:]==['web-interface','system']
+icons=[c['leading_icon'] for c in settings_home if c.get('type')=='form_link']
+assert len(icons)==len(set(icons))==7 and min(icons)>=0
+assert any(c.get('id')=='battery' and c.get('type')=='form_link' for c in settings_home)
+network_list=dict(event='service',action=2,ok=1,enabled=1,count=14,page=0,page_size=7,
+                  **{f'name{i}':f'Network {i+1}' for i in range(7)},locked6=1)
+networks,_=app_session('lumen.settings',[
+    component('wifi'),dict(event='page',page=0),network_list,component('network-6'),
+    dict(event='page',page=1)])
+ui=next(f['ui'] for f in networks if any(c.get('id')=='network-6' for c in f.get('ui',[])))
+network_rows=[c for c in ui if c.get('id','').startswith('network-')]
+assert len(network_rows)==7 and [c['id'] for c in network_rows]==[f'network-{i}' for i in range(7)]
+assert all(c['y']+c['h']<=669 for c in network_rows)
+assert any(c.get('text')=='Enable' for c in ui)
+assert not any(c.get('type')=='line' and c['y'] in (177,299) for c in ui)
+assert any(f.get('request')=='secret' and 'Network 7' in str(f) for f in networks)
+assert [f.get('text') for f in networks if f.get('operation')=='wifi_list']==['0 7','1 7']
+
 apps,_=app_session('lumen.settings',[
     component('manage'),dict(event='service',action=3,ok=1,count=2,movable=1,
-      id0='lumen.transfer',name0='File Transfer',version0='1',visible0=1,remove0=0,
+      id0='lumen.photos',name0='Photos',version0='1',visible0=1,remove0=0,
       id1='lumen.quick-actions',name1='Control Center',version1='1',visible1=0,remove1=0,system1=1),
     component('visible-1','changed','1'),component('remove-1')])
 manage=apps[-1]['ui']
@@ -868,3 +944,34 @@ assert any(c.get('id')=='visible-0' for c in manage)
 assert not any(c.get('id') in ('down-0','visible-1','up-1','remove-1') for c in manage)
 assert not any(f.get('operation')=='app_change' for f in apps)
 print('PASS packaged Settings appearance, Wi-Fi & Bluetooth tabs, app visibility, and GitHub updates.')
+assert not (ROOT/'lumen/apps/transfer').exists()
+web,_=app_session('lumen.settings',[
+    dict(event='service',action=1,ok=1,language=1),
+    component('web-interface'),component('server','changed','1'),
+    dict(event='service',action=9,ok=1,running=1,paired=1,address='http://127.0.0.1:8080',code='TEST',port=8080,timeout=30),
+    component('settings'),component('port','submitted','8181'),
+    component('timeout','submitted','11'),
+    component('server','changed','0'),dict(event='back')])
+assert any(c.get('id')=='server' and c.get('type')=='switch_row' and c.get('text')=='Enable'
+           for f in web for c in f.get('ui',[]))
+assert any(c.get('type')=='qr' and c.get('text')=='http://127.0.0.1:8080/#TEST'
+           for f in web for c in f.get('ui',[]))
+assert [(f.get('operation'),f.get('text')) for f in web if f.get('service')=='transfer' and f.get('operation')!='status'] == [
+    ('start',''),('stop','')]
+assert not any(c.get('id') in ('settings','port','timeout') for f in web for c in f.get('ui',[]))
+assert any(c.get('id')=='web-interface' for c in web[-1]['ui'])
+print('PASS Settings Web Interface keeps QR, toggle, and navigation without editable connection policy.')
+
+battery,_=app_session('lumen.settings',[
+    component('battery'),dict(event='service',action=7,ok=1,level=22,remaining=100,low_battery_warnings=1),
+    component('low_battery_warnings','changed','0'),
+    dict(event='service',action=7,ok=1,level=22,remaining=100,low_battery_warnings=0),
+    dict(event='back'),component('system')])
+toggles=[c for f in battery for c in f.get('ui',[]) if c.get('id')=='low_battery_warnings']
+assert toggles
+assert {c['checked'] for c in toggles}=={0,1} and all(c['type']=='switch_row' for c in toggles)
+assert any(f.get('operation')=='battery' and f.get('action')==7 for f in battery)
+assert any(f.get('operation')=='preference' and f.get('text')=='low_battery_warnings 0' for f in battery)
+assert any('under the supervision of Merlin Hof' in c.get('text','') for c in battery[-1]['ui'])
+assert not any(c.get('id')=='low_battery_warnings' for c in battery[-1]['ui'])
+print('PASS top-level Battery page, warning preference, and updated System credit.')

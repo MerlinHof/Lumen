@@ -156,11 +156,11 @@ static void app_calc_history(void) {
     for (int r = 0; r < HISTORY_ROWS; r++) {
         int i=calc_history_count-1-(extra_page*HISTORY_ROWS+r);
         if(i<0)break;
-        int y=132+r*60;
-        lumen_wrapped(36,y+3,528,46,calc_history[i],PAINT_BODY,2);
+        int y=132+r*HISTORY_ROW_HEIGHT;
         char id[16];snprintf(id,sizeof(id),"history-%d",r);
-        lumen_custom_action(id,28,y,544,60);
-        lumen_list_divider(28,y+58,572);
+        /* Shared list rows align the visible text and the reuse affordance
+         * around their divider; the whole row still recalls the expression. */
+        lumen_list_action(id,y,HISTORY_ROW_HEIGHT,calc_history[i],"",IC_UNDO);
     }
     lumen_pager(742,extra_page,(calc_history_count+HISTORY_ROWS-1)/HISTORY_ROWS);
 }

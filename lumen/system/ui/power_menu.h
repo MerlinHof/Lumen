@@ -12,10 +12,9 @@ static int polish_power(const Input *in) {
     if (!power_menu)
         return 0;
     if (in->kind == INPUT_SLEEP) {
-        if (power_hold) {
-            device_wake();
-            return 0;
-        }
+        /* The device layer already reconciles any sleep caused by a held
+           gesture. An actual sleep event must still be honored. */
+        power_hold = 0;
         power_menu = 0;
         return 0;
     }
@@ -51,7 +50,7 @@ static int polish_power(const Input *in) {
 static void polish_draw(void) {
     if (!power_menu)
         return;
-    rect(27, 209, 558, 425, 175);
+    ui_modal_hatch(0,HEIGHT);
     rect(21, 203, 558, 425, 255);
     key_outline(21, 203, 558, 425);
     centered(28, 224, 544, 44, "Kindle", ui_font(UI_TITLE));

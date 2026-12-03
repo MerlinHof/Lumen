@@ -80,7 +80,7 @@ The runtime uses the shipped provider if an override is unavailable.
 
 ## Install or replace
 
-Use File Transfer → Apps in the paired web page, or send:
+Use **Apps** in the paired web interface, or send:
 
 ```text
 PUT /api/apps/install
@@ -102,7 +102,7 @@ installs may replace the same version during development. Home removal preserves
 ## App configuration
 
 Declare up to eight filenames in a Protocol 2 package's `configuration` array
-to let the paired File Transfer page write them. Send up to 2048 bytes in
+to let the paired web page write them. Send up to 2048 bytes in
 `PUT /api/apps/config?id=<package-id>&key=<filename>`. LUMEN checks the
 installed manifest and writes to that package's private state. Each app
 validates the data before using it.
@@ -198,7 +198,7 @@ for existing Settings packages.
 
 All 53 active apps ship as independent packages. Their build
 manifests are the `lumen/apps/*/package.json` files. A missing package displays a
-missing-app screen. Home also offers access to Settings and File Transfer.
+missing-app screen. Home offers access to Settings, which includes the Web Interface.
 
 Protocol 2 supports semantic layout through `lumen_page`, `lumen_component_button`,
 `lumen_textfield`, `lumen_component_toggle` and `lumen_component_checkbox`.

@@ -90,8 +90,13 @@ int app_package_asset(AppId id,const char *name,char *path,size_t size) {
  int n=snprintf(path,size,"%s/../apps/%s/%s",data_root,entries[id].key,name);
  return n>0 && (size_t)n<size;
 }
+static int retired_package(const char *id) {
+    for(size_t i=0;i<sizeof(builtin_retired)/sizeof(*builtin_retired);i++)
+        if(!strcmp(id,builtin_retired[i]))return 1;
+    return 0;
+}
 static int app_manifest_valid(const Package *p) {
-    return valid_id(p->id) && *p->name &&
+    return valid_id(p->id) && !retired_package(p->id) && *p->name &&
            ((p->api==1 && !strcmp(p->format,"lumen-app-1")) ||
             (p->api==APP_PACKAGE_API && !strcmp(p->format,"lumen-app-2")));
 }
@@ -967,6 +972,16 @@ uint64_t app_overlay_frame_serial(int slot) {
 }
 static int version_newer(const char*a,const char*b){for(int i=0;i<3;i++){long x=strtol(a,(char**)&a,10),y=strtol(b,(char**)&b,10);if(x!=y)return x>y;if(*a=='.')a++;if(*b=='.')b++;}return 0;}
 void app_packages_seed(void) {
+ /* Keep the old executable intact until any system trial can no longer roll back.
+    Remove only the retired app package, never its appdata or shared settings. */
+ if(!system_update_trial()) {
+    for(size_t i=0;i<sizeof(builtin_retired)/sizeof(*builtin_retired);i++) {
+        char path[2048];root(path,builtin_retired[i]);
+        package_remove(path);
+        snprintf(path,sizeof(path),"%s/../app-packages/%s.lumen-app",data_root,builtin_retired[i]);
+        unlink(path);
+    }
+ }
  char directory[2048];snprintf(directory,sizeof(directory),"%s/../app-packages",data_root);
 #ifdef LUMEN_HOST
  if(access(directory,F_OK))snprintf(directory,sizeof(directory),"build/apps/host");

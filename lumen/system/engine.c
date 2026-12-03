@@ -11,7 +11,7 @@
 #include <string.h>
 #include <unistd.h>
 static fz_context *ctx;
-static int preferred_font, preferred_align, preferred_spacing, preferred_paragraph = 8;
+static int preferred_font, preferred_align, preferred_spacing, preferred_paragraph = 8, preferred_indent;
 static fz_document *doc;
 static fz_stext_page *selection_text;
 static int selection_number = -1;
@@ -75,13 +75,15 @@ static void style(int leading, int margin) {
              "body, p, div, span, li { font-family: %s !important; font-size:1em !important; "
              "line-height:%.2f !important; text-align:%s !important; letter-spacing:%.2fpx "
              "!important; } "
-             "p { orphans:2; widows:2; margin-top:0 !important; margin-bottom:%dpx !important; } "
+             "p { orphans:2; widows:2; margin-top:0 !important; margin-bottom:%dpx !important; %s } "
              "em, i { font-style:italic !important; } strong, b { font-weight:bold !important; } "
              "img { max-width:100%%; height:auto; }",
              margin,
              lumen_reader_font_css(preferred_font),
              leading / 100.0, preferred_align ? "justify" : "left", preferred_spacing / 10.0,
-             preferred_paragraph);
+             preferred_paragraph,
+             preferred_indent==1 ? "text-indent:1em !important;" :
+             preferred_indent==2 ? "text-indent:2em !important;" : "");
     fz_style_document(ctx, doc, 0, css);
 }
 int engine_open(const char *path, int size, int leading, int margin) {
@@ -508,11 +510,12 @@ int engine_image_thumbnail(const char *path, const char *output) {
     return engine_image_fit(path, output, 120, 164);
 }
 
-void engine_options(int font, int align, int letterspace, int paragraph) {
+void engine_options(int font, int align, int letterspace, int paragraph, int indent) {
     preferred_font = font;
     preferred_align = align;
     preferred_spacing = letterspace;
     preferred_paragraph = paragraph;
+    preferred_indent = indent;
 }
 
 int engine_position(int page, ReaderPosition *position) {
@@ -744,14 +747,15 @@ static void mention_context(DocumentMention *result,int page,const char *match,c
     snprintf(result->quote,sizeof(result->quote),"... %s%.*s%s ...",left,result->length,match,right);
 }
 /* Scan once to populate a small pager, keeping adjacent pages for context. */
-int engine_mentions(const char *term,int through,DocumentMention *out,int capacity) {
+int engine_mentions_scan(const char *term,int through,DocumentMention *out,int capacity,int *complete) {
+    if(complete)*complete=0;
     if(!doc || !*term || strlen(term)>128 || through<0 || capacity<1)return 0;
     if(through>=count)through=count-1;
     struct timespec started;
     clock_gettime(CLOCK_MONOTONIC,&started);
     char *previous=NULL,*text=mention_page_text(0);
-    int found=0;
-    for(int page=0;page<=through && found<capacity;page++) {
+    int found=0,page=0;
+    for(;page<=through && found<capacity;page++) {
         struct timespec now;
         clock_gettime(CLOCK_MONOTONIC,&now);
         if(now.tv_sec-started.tv_sec>7)break;
@@ -764,7 +768,11 @@ int engine_mentions(const char *term,int through,DocumentMention *out,int capaci
         free(previous);previous=text;text=next;
     }
     free(text);free(previous);
+    if(complete)*complete=page>through && found<capacity;
     return found;
+}
+int engine_mentions(const char *term,int through,DocumentMention *out,int capacity) {
+    return engine_mentions_scan(term,through,out,capacity,NULL);
 }
 
 static fz_stext_page *selection_get(int number, fz_page *p) {

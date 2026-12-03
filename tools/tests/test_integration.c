@@ -25,6 +25,16 @@ static void tap17(int x, int y) {
     settle_app();
     ui_draw();
 }
+static void tap_component17(const char *id) {
+    for(int i=0;i<package_component_count;i++)
+        if(!strcmp(package_components[i].id,id)) {
+            PackageComponent c=package_components[i];
+            tap17(c.left+c.width/2,c.top+c.height/2);
+            return;
+        }
+    fprintf(stderr,"Missing component: %s\n",id);
+    assert(0);
+}
 static void shot17(const char *n) {
     notification_dismiss();
     ui_draw();
@@ -47,6 +57,19 @@ static void test_power_state(void) {
     assert(power_state_status("Powerd state: Active")==POWER_AWAKE);
     assert(power_state_status("Powerd state: Screen Saver")==POWER_ASLEEP);
     assert(power_state_status("")==POWER_UNKNOWN);
+}
+static void test_selection_contrast(void) {
+    memset(ui_pixels,255,sizeof(ui_pixels));
+    ui_pixels[14*WIDTH+31]=61;
+    ui_pixels[14*WIDTH+32]=189;
+    TextSelection old={.count=1,.rects={{1,1,6,5}}};
+    TextSelection active={.count=1,.rects={{2,2,7,5}}};
+    TextSelection match={.count=1,.rects={{3,2,8,5}}};
+    paint_highlight_union(&old,&active,&match);
+    assert(ui_pixels[14*WIDTH+30]==0 && ui_pixels[14*WIDTH+31]==255);
+    assert(ui_pixels[14*WIDTH+32]==0 && ui_pixels[14*WIDTH+36]==255);
+    selection_contrast(65,65,2,1);
+    assert(ui_pixels[65*WIDTH+65]==0 && ui_pixels[65*WIDTH+67]==255);
 }
 static void test_editor_feedback(void) {
     memset(ui_pixels,255,WIDTH*HEIGHT);
@@ -112,8 +135,17 @@ int main(int argc, char **argv) {
     test_power_state();
     test_package_surfaces();
     test_editor_feedback();
+    test_selection_contrast();
     assert(atomic_write("build/tests/test-data/photo-default-seeded","1",1));
+    /* Mimic an existing installation with the retired executable and personal
+       data. The migration removes only the old package, not its appdata. */
+    assert(package_mkdirs("build/tests/apps/lumen.transfer"));
+    assert(package_mkdirs("build/tests/appdata/lumen.transfer"));
+    assert(atomic_write("build/tests/apps/lumen.transfer/app","obsolete",8));
+    assert(atomic_write("build/tests/appdata/lumen.transfer/state","user",4));
     ui_init();
+    assert(access("build/tests/apps/lumen.transfer",F_OK)!=0);
+    assert(access("build/tests/appdata/lumen.transfer/state",F_OK)==0);
     for(int i=0;i<200 && !keyboard_layout_serial;i++){usleep(3000);keyboard_package_poll();}
     assert(keyboard_layout_serial);
     assert(!app_package_foreground(app_package_find("retired.rpg")));
@@ -171,7 +203,7 @@ int main(int argc, char **argv) {
     tap17(553,77);assert(active_app()==app_package_find("lumen.reader"));
     settle_app();ui_draw();
     if(!reader_ui.reader_chrome)tap17(300,70);
-    tap17(20,20);
+    tap17(20,20); /* With no detour, the title-bar Back returns to Notes. */
     assert(active_app()==app_package_find("lumen.notes") && strstr(app_process_frame(),"Edited during an autosave."));
     tap17(20,20);
     assert(active_app()==app_package_find("lumen.notes") && strstr(app_process_frame(),"Title"));
@@ -189,7 +221,12 @@ int main(int argc, char **argv) {
     assert(editor_ui.keyboard && editor_ui.keyboard_target==2000);
     strcpy(editor_ui.edit,"Task\nA second line");
     commit_keyboard();
-    settle_app();
+    /* The isolated app acknowledges a write with a new frame asynchronously.
+       Wait for the updated content, not merely the already-present empty frame. */
+    for(int i=0;i<400 && !strstr(app_process_frame(),"A second line");i++) {
+        usleep(5000);
+        package_ui_poll();
+    }
     ui_draw();
     assert(strstr(app_process_frame(),"A second line"));
     tap17(160,165);
@@ -294,10 +331,25 @@ int main(int argc, char **argv) {
     reader_ui.selection.rects[0]=(TextRect){255,288,300,318};
     reader_ui.selection.count=1;
     SelectionMenu menu=reader_selection_menu();
-    assert(menu.count==5 && menu.actions[0]==SELECTION_COPY && menu.actions[1]==SELECTION_AI);
+    assert(menu.count==6 && menu.actions[0]==SELECTION_COPY && menu.actions[1]==SELECTION_DICTIONARY);
     tap17(menu.x+36,menu.y+30);
     assert(!strcmp(clipboard_text,"Darcy") && reader_ui.selecting==0);
     notification_dismiss();
+
+    snprintf(reader_ui.selection.text,sizeof(reader_ui.selection.text),"Buch");
+    reader_ui.selecting=2;menu=reader_selection_menu();
+    int page_before_dictionary=page;
+    tap17(menu.x+6+SELECTION_CELL+36,menu.y+30);
+    assert(dictionary_card.active && !dictionary_card.editor && reader_ui.selecting==2);
+    assert(!strcmp(dictionary_card.word,"Buch") && strstr(dictionary_card.definition,"Sammlung von Seiten"));
+    assert(dictionary_card.y>=menu.anchor_bottom && dictionary_card.y+dictionary_card.height<790);
+    ui_draw();shot17("reader-dictionary");
+    Input dictionary_idle={.kind=INPUT_STATUS};
+    ui_input(&dictionary_idle);
+    assert(dictionary_card.active);
+    tap17(WIDTH-1,HEIGHT-1);
+    assert(!dictionary_card.active && !reader_ui.selecting && page==page_before_dictionary);
+    assert(!selection_dictionary_word("two words",9) && selection_dictionary_word("île",4));
     selection_send_intent("selection-context","Darcy",0);
     settle_app();
     for(int i=0;i<25 && document_excerpt_wait()>=0;i++){usleep(10000);document_excerpt_poll();}
@@ -315,9 +367,29 @@ int main(int argc, char **argv) {
     tap17(541,181);
     tap17(300,70);
     assert(reader_ui.reader_chrome);shot17("reader");
-    int page_before=page;
+    int original_margin=settings.margin,original_indent=options[OPT_PARAGRAPH_INDENT];
+    assert(engine_reflowable());
+    assert(ui_pixels[(163-1)*WIDTH+WIDTH/2]==0);
+    static unsigned char original_preview[PREVIEW_W*PREVIEW_H];
+    memcpy(original_preview,preview_tiles[page%3].pixels,sizeof(original_preview));
+    assert(reader_set_value(3,24));
+    document_previews();
+    assert(memcmp(original_preview,preview_tiles[page%3].pixels,sizeof(original_preview)));
+    memcpy(original_preview,preview_tiles[page%3].pixels,sizeof(original_preview));
+    assert(reader_set_value(10,1));
+    document_previews();
+    assert(memcmp(original_preview,preview_tiles[page%3].pixels,sizeof(original_preview)));
+    assert(reader_set_value(10,original_indent) && reader_set_value(3,original_margin));
+    puts("PASS Reader preview black frame, margin repagination and first-line indent.");
+    int page_before=page,progress_before=library[current].page;
+    char preview_target[24];snprintf(preview_target,sizeof(preview_target),"%d",
+        page>0 ? page-1 : engine_count()>1 ? page+1 : page);
+    assert(package_document("preview_page",preview_target,0));
+    assert(document_preview_number()==atoi(preview_target) && page==page_before &&
+           library[current].page==progress_before);
     tap17(300,300);
-    assert(!reader_ui.reader_chrome && page==page_before);
+    assert(!reader_ui.reader_chrome && page==page_before && library[current].page==progress_before);
+    assert(document_preview_number()==page_before);
     tap17(300,70);assert(reader_ui.reader_chrome);
     tap17(550,95);assert(active_app()==app_package_find("lumen.reader") && strstr(app_process_frame(),"Schriftfamilie"));
     tap17(314,766);
@@ -491,29 +563,58 @@ int main(int argc, char **argv) {
     assert(quick_slot>=0 && package_overlays[quick_slot].owner==-1);
     int quick_process=package_overlays[quick_slot].process;
     for(int i=0;i<200 && !*app_overlay_frame(quick_process);i++){usleep(3000);package_overlay_poll(quick_process);}
-    assert(strstr(app_overlay_frame(quick_process),"Kontrollzentrum"));
+    assert(status_sheet_open());
+    assert(strstr(app_overlay_frame(quick_process),"Dunkelmodus"));
+    assert(!strstr(app_overlay_frame(quick_process),"Kontrollzentrum"));
+    assert(!strstr(app_overlay_frame(quick_process),"\"text\":\"Ein\"") &&
+           !strstr(app_overlay_frame(quick_process),"\"text\":\"Aus\""));
+    /* The actual Control Center package uses shared rounded surfaces. The
+       offset samples are inside the old, tighter corners, but outside these. */
+    ui_draw();
+    assert(ui_pixels[77*WIDTH+72]==255 && ui_pixels[77*WIDTH+96]==0);
+    assert(ui_pixels[316*WIDTH+200]==255 && ui_pixels[316*WIDTH+224]==0);
+    assert(ui_pixels[391*WIDTH+20]==0 && ui_pixels[392*WIDTH+1]==0);
+    options[OPT_ROUNDING]=0;
+    ui_draw();
+    assert(ui_pixels[77*WIDTH+72]==0 && ui_pixels[316*WIDTH+200]==0);
+    options[OPT_ROUNDING]=1;
     int hatch_top=package_overlays[quick_slot].bounds.y+package_overlays[quick_slot].bounds.h;
     memset(ui_pixels,191,sizeof(ui_pixels));
-    status_sheet_hatch(hatch_top);
+    ui_modal_hatch(hatch_top,HEIGHT);
     assert(ui_pixels[(hatch_top-1)*WIDTH+2]==191);
-    for(int y=0;y<4;y++)for(int x=0;x<8;x++)
-        assert(ui_pixels[(hatch_top+y)*WIDTH+x]==(((x^(hatch_top+y))&1)==0 ? 0 : 191));
+    for(int y=hatch_top;y<hatch_top+6;y++) {
+        int black=0;
+        for(int x=0;x<WIDTH;x++) {
+            assert(ui_pixels[y*WIDTH+x]==((x+y)%3==0 ? 0 : 191));
+            black+=ui_pixels[y*WIDTH+x]==0;
+        }
+        assert(black==WIDTH/3);
+    }
     shot17("control-center");
-    tap17(535,100);
-    assert(package_overlay_front(0)<0);
+    for(int i=0;i<100 && ui_pixels[24*WIDTH+300]>180;i++){usleep(3000);ui_draw();}
+    assert(ui_pixels[24*WIDTH+300]<180 && ui_pixels[31*WIDTH+300]>180);
+    tap17(quick_x,25);
+    assert(!status_sheet_open() && package_overlay_front(0)<0);
+    for(int i=0;i<100 && ui_pixels[31*WIDTH+300]>180;i++){usleep(3000);ui_draw();}
+    assert(ui_pixels[31*WIDTH+300]<180 && ui_pixels[24*WIDTH+300]>180);
     assert(package_pager.count>1 && package_pager.page==0);
     int home_dots = pager_dot_start(PAGER_X,PAGER_W,package_pager.count);
     tap17(home_dots+45, 764);
     assert(package_pager.page==1);
-    tap17(home_dots+15, 764);
-    assert(package_pager.page==0);
+    tap17(quick_x,25);
+    quick_slot=package_overlay_front(0);
+    assert(quick_slot>=0);
+    quick_process=package_overlays[quick_slot].process;
+    for(int i=0;i<200 && !*app_overlay_frame(quick_process);i++){usleep(3000);package_overlay_poll(quick_process);}
+    tap17(224,342);
+    assert(!status_sheet_open() && active_app()==startup_app() && package_pager.page==0);
     tap17(300,300);
     assert(active_app()==app_package_find("lumen.home") && package_pager.page==0);
     int home_ids[APP_LIMIT];
     int visible=v1_visible(home_ids);
     assert(visible>8);
     static const char *const first[]={"lumen.library","lumen.calculator","lumen.notes","lumen.calendar",
-        "lumen.clock","lumen.todo","lumen.settings","lumen.transfer"};
+        "lumen.clock","lumen.todo","lumen.settings"};
     for(size_t i=0;i<sizeof(first)/sizeof(*first);i++)
         assert(!strcmp(app_package_key(home_ids[i]),first[i]));
     const char *system_keys[]={"lumen.home","lumen.keyboard","lumen.lock-screen","lumen.notifications",
@@ -524,19 +625,71 @@ int main(int argc, char **argv) {
         assert(!app_package_can_remove(system_app));
         for(int j=0;j<visible;j++)assert(home_ids[j]!=system_app);
     }
-    assert(app_package_installed(app_package_find("lumen.home")) && app_package_installed(app_package_find("lumen.transfer")));
+    assert(app_package_installed(app_package_find("lumen.home")) && app_package_find("lumen.transfer")<0);
     assert(options[OPT_APP_ICON_STYLE] == 1);
     shot17("home-engraved");
-    tap17(500, 606);
-    assert(active_app() == app_package_find("lumen.transfer"));
-    tap17(300,765);
-    assert(active_app()==app_package_find("lumen.transfer"));
-    tap17(550, 96);
-    assert(active_app()==app_package_find("lumen.transfer") && strstr(app_process_frame(),"\"back\":true"));
-    tap17(20, 20);
-    assert(active_app()==app_package_find("lumen.transfer") && strstr(app_process_frame(),"\"back\":false"));
-    tap17(20, 20);
-    assert(active_app()==app_package_find("lumen.home"));
+    // Kindle reports a TAP on finger-up even after a HOLD. The new
+    // app menu must neither dismiss nor choose an item on that release.
+    Input tile_touch={.kind=INPUT_DOWN,.x=85,.y=489};
+    ui_input(&tile_touch);
+    tile_touch.kind=INPUT_HOLD;
+    ui_input(&tile_touch);
+    settle_app();ui_draw();
+    assert(dropdown && drop_x==12 && drop_y>540 && drop_y<625);
+    tile_touch.kind=INPUT_TAP;
+    ui_input(&tile_touch);
+    assert(dropdown && active_app()==startup_app());
+    tap17(585,350);
+    assert(!dropdown);
+    tile_touch=(Input){.kind=INPUT_DOWN,.x=505,.y=619};
+    ui_input(&tile_touch);
+    tile_touch.kind=INPUT_HOLD;
+    ui_input(&tile_touch);
+    // Also cover a release before the child process responds.
+    tile_touch.kind=INPUT_TAP;
+    ui_input(&tile_touch);
+    settle_app();ui_draw();
+    assert(dropdown && drop_x+drop_w==588 && active_app()==startup_app());
+    tap17(drop_x+95,drop_y+70);
+    assert(dropdown && package_select_action==3);
+    tap17(drop_x+95,drop_y+22);
+    assert(!dropdown && active_app()==startup_app());
+    tap17(357, 606);
+    const int settings_app=app_package_find("lumen.settings");
+    assert(active_app()==settings_app);
+    assert(app_package_provider_id(PROVIDER_FILE_TRANSFER)==settings_app);
+    assert(!connect_running());
+    tap_component17("web-interface");
+    assert(strstr(app_process_frame(),"Weboberfläche") && !connect_running());
+    assert(!strstr(app_process_frame(),"Server-Port") && !strstr(app_process_frame(),"\"id\":\"settings\""));
+    assert(strstr(app_process_frame(),"Aktivieren"));
+    /* Old installations can have stale choices: the service ignores them. */
+    options[OPT_PORT]=8181;
+    options[OPT_TIMEOUT]=7;
+    tap_component17("server");
+    if(connect_running()) {
+        assert(strlen(connect_code())==4 && strstr(connect_address(),":8080"));
+        assert(strstr(app_process_frame(),connect_address()) && strstr(app_process_frame(),connect_code()));
+        tap_component17("server");
+        assert(!connect_running());
+    } else {
+        /* Sandboxed host runners can deny network-interface enumeration.
+           In that case the same Settings toggle must surface the error and stay off. */
+        assert(strstr(connect_error(),"Connect gestartet"));
+        assert(!strstr(app_process_frame(),"Verbindungscode"));
+    }
+    tap17(20,20);
+    assert(active_app()==settings_app && strstr(app_process_frame(),"WLAN & Bluetooth"));
+    tap17(20,20);
+    assert(active_app()==startup_app());
+    activate_app(app_package_find("lumen.photos"));settle_app();ui_draw();
+    tap_component17("transfer");
+    assert(active_app()==settings_app && strstr(app_process_frame(),"Aktivieren"));
+    tap17(20,20);
+    tap17(20,20);
+    assert(active_app()==app_package_find("lumen.photos"));
+    activate_app(startup_app());settle_app();ui_draw();
+    puts("PASS Web Interface on Settings, same QR and controls, Photos shortcut, retired package migration.");
     tap17(80,482);
     assert(active_app() == home_ids[0]);
     tap17(20,52);
@@ -549,8 +702,8 @@ int main(int argc, char **argv) {
     assert(quick_slot>=0 && package_overlays[quick_slot].owner==-1);
     quick_process=package_overlays[quick_slot].process;
     for(int i=0;i<200 && !*app_overlay_frame(quick_process);i++){usleep(3000);package_overlay_poll(quick_process);}
-    assert(strstr(app_overlay_frame(quick_process),"Einstellungen"));
-    tap17(444,386);
+    assert(strstr(app_overlay_frame(quick_process),"settings-home"));
+    tap17(300,342);
     assert(package_overlay_front(0)<0 && active_app()==app_package_find("lumen.settings") &&
            strstr(app_process_frame(),"\"back\":false") && strstr(app_process_frame(),"Einstellungen"));
     tap17(530,235);tap17(490,150);
@@ -574,6 +727,14 @@ int main(int argc, char **argv) {
     assert(ui_input(&release_fixture)==2 && sleeping);
     assert(ui_input(&wake_fixture)==1 && !sleeping);
     assert(ui_input(&sleep_fixture)==1 && ui_input(&wake_fixture)==1 && !sleeping);
+    Input hold_power_fixture={.kind=INPUT_POWER,.x=2};
+    assert(ui_input(&hold_power_fixture)==1 && power_menu);
+    ui_draw();
+    assert(ui_pixels[700*WIDTH+2]==0);
+    assert(ui_pixels[205*WIDTH+300]==255);
+    assert(ui_input(&release_fixture)==1 && power_menu);
+    tap17(290,566);
+    assert(!power_menu);
 
     activate_app(app_package_find("lumen.library"));
     char photo_file[2048];

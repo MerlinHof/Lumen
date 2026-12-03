@@ -154,9 +154,9 @@ static void draw(void) {
         lumen_form_choice("address",word("Serveradresse","Server address","Adresse du serveur"),*ha_url ? ha_url : "homeassistant.local");
         lumen_form_choice("token",word("Zugriffstoken","Access token","Jeton d’accès"),
                           token_set ? "••••••••" : word("Eingeben","Enter","Saisir"));
-        lumen_form_text(word("Adresse und Token können auch über die Dateiübertragung eingerichtet werden.",
-            "You can also configure the address and token through File Transfer.",
-            "La configuration est aussi possible via le transfert de fichiers."),PAINT_BODY);
+        lumen_form_text(word("Adresse und Token können auch über Einstellungen → Weboberfläche eingerichtet werden.",
+            "You can also configure the address and token through Settings → Web Interface.",
+            "La configuration est aussi possible dans Réglages → Interface web."),PAINT_BODY);
         lumen_component_button("connect",word("Verbinden","Connect","Connecter"),1);
         return;
     }

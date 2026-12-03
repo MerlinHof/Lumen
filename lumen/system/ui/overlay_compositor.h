@@ -12,10 +12,12 @@ typedef struct {
     int owner,handle,process;
 } PackageOverlay;
 
-enum { MAX_PACKAGE_OVERLAYS=3 };
+enum { MAX_PACKAGE_OVERLAYS=3, STATUS_SHEET_HEIGHT=336 };
 static PackageOverlay package_overlays[MAX_PACKAGE_OVERLAYS];
 static unsigned overlay_sequence;
 static int overlay_capture=-1;
+static int brightness_capture=-1,brightness_value=-1;
+static OverlayBounds brightness_track;
 
 static void overlay_paint(const char *frame,OverlayBounds bounds,const char *title) {
     static unsigned char previous[WIDTH*HEIGHT];
@@ -99,6 +101,7 @@ static void package_overlay_close(int index) {
     app_overlay_close(package_overlays[index].process);
     package_overlays[index]=(PackageOverlay){0};
     if(overlay_capture==index)overlay_capture=-1;
+    if(brightness_capture==index)brightness_capture=-1;
 }
 static void package_overlays_leave(int owner) {
     for(int i=0;i<MAX_PACKAGE_OVERLAYS;i++)
@@ -166,6 +169,11 @@ static void status_sheet_state(int process) {
              options[OPT_INVERT],caps.brightness,caps.bluetooth,airplane,device_wifi_enabled());
     app_overlay_event(process,event);
 }
+static int status_sheet_open(void) {
+    for(int i=0;i<MAX_PACKAGE_OVERLAYS;i++)
+        if(package_overlays[i].sequence && package_overlays[i].owner==-1)return 1;
+    return 0;
+}
 static int status_sheet_toggle(const char *key) {
     int free_slot=-1;
     for(int i=0;i<MAX_PACKAGE_OVERLAYS;i++) {
@@ -178,14 +186,40 @@ static int status_sheet_toggle(const char *key) {
     int process=app_overlay_open(key,"{\"event\":\"overlay_open\"}");
     if(process<0)return 0;
     if(++overlay_sequence==0)++overlay_sequence;
-    package_overlays[free_slot]=(PackageOverlay){{0,STATUS_HEIGHT,WIDTH,392},OVERLAY_MODAL,
+    package_overlays[free_slot]=(PackageOverlay){{0,STATUS_HEIGHT,WIDTH,STATUS_SHEET_HEIGHT},OVERLAY_MODAL,
                                                 overlay_sequence,-1,0,process};
     status_sheet_state(process);
     return 1;
 }
 static int status_sheet_input(int index,const Input *in) {
     PackageOverlay *layer=&package_overlays[index];
-    if(in->kind!=INPUT_TAP && in->kind!=INPUT_SWIPE)return 1;
+    int pointer_end=in->kind==INPUT_TAP || in->kind==INPUT_SWIPE;
+    if(in->kind==INPUT_DOWN) {
+        brightness_capture=-1;
+        const OverlayAction *target=overlay_hit_action(layer->process,layer->bounds,in->x,in->y,"brightness-wide");
+        if(target) {
+            brightness_capture=index;
+            brightness_track=target->bounds;
+            brightness_value=-1;
+        }
+    }
+    if(brightness_capture==index) {
+        if(in->kind==INPUT_DOWN || in->kind==INPUT_MOVE || pointer_end) {
+            PackageComponent slider={.left=brightness_track.x,.width=brightness_track.w,
+                .minimum=0,.maximum=100,.step=5,.slider_wide=1};
+            int value=slider_value_at(&slider,in->x);
+            if(value!=brightness_value) {
+                brightness_value=value;
+                device_brightness(value);
+                status_sheet_state(layer->process);
+                if(pointer_end)brightness_capture=-1;
+                return 1;
+            }
+        }
+        if(pointer_end)brightness_capture=-1;
+        return pointer_end ? 1 : 2;
+    }
+    if(!pointer_end)return 2;
     const OverlayAction *action=overlay_hit_action(layer->process,layer->bounds,in->x,in->y,NULL);
     if(!action) {
         if(!overlay_contains(layer->bounds,in->x,in->y))package_overlay_close(index);
@@ -195,7 +229,14 @@ static int status_sheet_input(int index,const Input *in) {
     if(!strcmp(command,"close"))package_overlay_close(index);
     else if(!strcmp(command,"home")) {
         package_overlay_close(index);
-        if(activate_app(startup_app()))history_count=0;
+        AppId home=startup_app();
+        if(activate_app(home)) {
+            history_count=0;
+            if(app_process_open(home))app_process_send("{\"event\":\"page\",\"page\":0}");
+        }
+    } else if(!strcmp(command,"clean-screen")) {
+        package_overlay_close(index);
+        full=1;
     } else if(!strcmp(command,"open")) {
         int id=app_package_find(action->app);
         if(app_package_foreground(id)) {
@@ -243,13 +284,6 @@ static int package_overlay_front(uint64_t before) {
 static int package_overlays_allowed(void) {
     return !sleeping && !updating && !editor_ui.keyboard && !dropdown && !power_menu && !extra_ringing();
 }
-/* Keep the original one-pixel checkerboard, using black ink on alternate
- * pixels and leaving the other pixels unchanged. */
-static void status_sheet_hatch(int top) {
-    for(int y=top;y<HEIGHT;y++)
-        for(int x=y&1;x<WIDTH;x+=2)
-            ui_pixels[y*WIDTH+x]=0;
-}
 static void package_overlays_draw(void) {
     int stack[MAX_PACKAGE_OVERLAYS],count=0;
     uint64_t before=0;
@@ -262,13 +296,15 @@ static void package_overlays_draw(void) {
         const char *frame=app_overlay_frame(package_overlays[i].process);
         if(*frame) {
             PackageOverlay *layer=&package_overlays[i];
-            if(layer->owner==-1)status_sheet_hatch(layer->bounds.y+layer->bounds.h);
+            if(layer->owner==-1)ui_modal_hatch(layer->bounds.y+layer->bounds.h,HEIGHT);
+            if(brightness_capture==i)overlay_slider_preview=brightness_value;
             overlay_paint(frame,layer->bounds,NULL);
+            overlay_slider_preview=-1;
         }
     }
 }
 static int package_overlays_input(const Input *input) {
-    if(input->kind==INPUT_CANCEL){overlay_capture=-1;return 0;}
+    if(input->kind==INPUT_CANCEL){overlay_capture=brightness_capture=-1;return 0;}
     int pointer=input->kind==INPUT_DOWN || input->kind==INPUT_MOVE ||
                 input->kind==INPUT_HOLD || input->kind==INPUT_TAP || input->kind==INPUT_SWIPE;
     if(!pointer)return 0;

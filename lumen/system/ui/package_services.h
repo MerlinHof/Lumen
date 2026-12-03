@@ -44,16 +44,16 @@ static int catalog_service(const char *operation,const char *data,int action) {
     return 1;
 }
 static int transfer_service(const char *operation,const char *data,int action) {
+    enum { WEB_PORT=8080, WEB_TIMEOUT_MINUTES=30 };
+    (void)data;
     int ok=1;
-    if(!strcmp(operation,"start"))ok=connect_start(options[OPT_PORT],options[OPT_TIMEOUT]);
+    if(!strcmp(operation,"start"))ok=connect_start(WEB_PORT,WEB_TIMEOUT_MINUTES);
     else if(!strcmp(operation,"stop")){
         connect_stop();
         if(library_dirty)refresh_library();
     } else if(!strcmp(operation,"port") || !strcmp(operation,"timeout")) {
-        char *end;long value=strtol(data,&end,10);
-        int port=!strcmp(operation,"port");
-        if(!*data || *end || value<(port ? 1024 : 1) || value>(port ? 65535 : 60))ok=0;
-        else {options[port ? OPT_PORT : OPT_TIMEOUT]=(int)value;library_options_save();}
+        /* Legacy providers still get a reply, but cannot change the policy. */
+        ok=0;
     } else if(strcmp(operation,"status"))return 0;
     char *message=NULL;size_t length=0;
     FILE *stream=package_reply(&message,&length,action,ok);
@@ -61,7 +61,7 @@ static int transfer_service(const char *operation,const char *data,int action) {
     int running=connect_running();
     char seen[2048];snprintf(seen,sizeof(seen),"%s/connect-peer16.txt",data_root);
     fprintf(stream,",\"running\":%d,\"paired\":%d,\"port\":%d,\"timeout\":%d",running,
-        running && !access(seen,F_OK),options[OPT_PORT],options[OPT_TIMEOUT]);
+        running && !access(seen,F_OK),WEB_PORT,WEB_TIMEOUT_MINUTES);
     package_field(stream,"address",running ? connect_address() : "");
     package_field(stream,"code",running ? connect_code() : "");
     package_field(stream,"error",ok ? "" : !strcmp(operation,"start") ? tr(connect_error()) : tr("Eingabe prüfen."));

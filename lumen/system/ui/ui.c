@@ -98,7 +98,7 @@ static int selection_release;
 static int64_t activity16;
 static int annotations_write(void);
 static void annotations_load(void);
-static void annotations_draw(void);
+static void annotations_draw_with_matches(const TextSelection *matches);
 static void json_escape16(FILE *,const char *);
 static void document_excerpt_close(void),document_excerpt_poll(void);
 static int document_excerpt_wait(void);
@@ -113,6 +113,7 @@ static int widget_count, pressed = -1, press_canceled, down_y, history[64], hist
 static int dropdown, drop_target,
     drop_count, drop_selected, drop_first, drop_visible;
 static unsigned drop_generation;
+static int app_tile_hold_release;
 static int drop_x, drop_y, drop_w,drop_icons[48],drop_reader_fonts;
 static const char **drop_labels;
 static size_t keyboard_capacity(void);
@@ -256,6 +257,30 @@ static void rect(int x, int y, int w, int h, int color) {
         return;
     for (int j = top; j < bottom; j++)
         memset(ui_pixels + j * WIDTH + left, color, (size_t)(right - left));
+}
+/* Modal backdrop: one black pixel per three, at native pixel resolution.
+ * Keep a screen-anchored phase so adjacent regions form one pattern.
+ * As with all other foreground ink, system dark mode inverts it at the end. */
+static void ui_modal_hatch(int top, int bottom) {
+    if(top<0)top=0;
+    if(bottom>HEIGHT)bottom=HEIGHT;
+    for(int y=top;y<bottom;y++)
+        for(int x=(3-y%3)%3;x<WIDTH;x+=3)
+            ui_pixels[y*WIDTH+x]=0;
+}
+/* Convert grayscale glyph coverage into paper-white ink on solid black.
+ * The framebuffer's existing dark-mode pass reverses this pair together. */
+static inline unsigned char selection_tone(unsigned char pixel) {
+    return pixel<175 ? 255 : 0;
+}
+static void selection_contrast(int x,int y,int w,int h) {
+    int left=x<0 ? 0 : x, right=x+w>WIDTH ? WIDTH : x+w;
+    int top=y<0 ? 0 : y, bottom=y+h>HEIGHT ? HEIGHT : y+h;
+    for(int row=top;row<bottom;row++)
+        for(int col=left;col<right;col++) {
+            unsigned char *pixel=ui_pixels+row*WIDTH+col;
+            *pixel=selection_tone(*pixel);
+        }
 }
 static unsigned glyph(const char **s) {
     unsigned c = utf8_next(s);
@@ -700,13 +725,18 @@ static void disc(int x, int y, int r, int color) {
     aa_disc(x, y, r, color);
 }
 #include "corners.h"
+enum { SWITCH_WIDTH=48, SWITCH_HEIGHT=30, SWITCH_LABEL_GAP=24 };
+/* The track is positioned by its visible edge. Legacy standalone switches
+   retain their padded origin and hit area, independent of labelled rows. */
+static void switch_track(int x,int y,int on) {
+    control_surface(x,y,SWITCH_WIDTH,SWITCH_HEIGHT,15,0);
+    if(!on)control_surface(x+2,y+2,SWITCH_WIDTH-4,SWITCH_HEIGHT-4,13,255);
+    control_surface(x+(on ? 23 : 5),y+5,20,20,10,on ? 255 : 0);
+}
 static void toggle(int x, int y, int on) {
     region(x - 10, y - 8, 90, 48);
     widget_shape(x-10,y-8,90,48,RADIUS_MEDIUM,3,1);
-    control_surface(x + 18, y + 1, 48, 30, 15, 0);
-    if (!on)
-        control_surface(x + 20, y + 3, 44, 26, 13, 255);
-    control_surface(x + (on ? 41 : 23), y + 6, 20, 20, 10, on ? 255 : 0);
+    switch_track(x+18,y+1,on);
 }
 static void key_outline(int x, int y, int w, int h) {
     if (w < 4 || h < 4) return;
@@ -1026,23 +1056,23 @@ void ui_save(void) {
     }
     library_settings_save();
 }
-static int reader_layout[7], reader_layout_valid;
-static void current_layout(int values[7]) {
+static int reader_layout[8], reader_layout_valid;
+static void current_layout(int values[8]) {
     ReaderPreferences p = preferences_reader();
-    int v[7] = {p.size, p.leading, p.margin, p.font, p.alignment, p.letterspace, p.paragraph};
+    int v[8] = {p.size, p.leading, p.margin, p.font, p.alignment, p.letterspace, p.paragraph, p.indent};
     memcpy(values, v, sizeof(v));
 }
 static void apply_reading_settings(void) {
     library_settings_save();
     if (current < 0 || !engine_count())
         return;
-    int next[7];
+    int next[8];
     current_layout(next);
     if (reader_layout_valid && !memcmp(reader_layout, next, sizeof(next)))
         return;
     reader_ui.layout_epoch++;
     ReaderPreferences p = preferences_reader();
-    engine_options(p.font, p.alignment, p.letterspace, p.paragraph);
+    engine_options(p.font, p.alignment, p.letterspace, p.paragraph, p.indent);
     page = engine_relayout(p.size, p.leading, p.margin, page);
     memcpy(reader_layout, next, sizeof(next));
     reader_layout_valid = 1;
@@ -1080,7 +1110,7 @@ static int open_document_now(int index) {
         reader_ui.reader_document_active = 0;
     current = -1;
     engine_options(options[OPT_FONT], options[OPT_ALIGN], options[OPT_LETTERSPACE],
-                   options[OPT_PARAGRAPH]);
+                   options[OPT_PARAGRAPH], options[OPT_PARAGRAPH_INDENT]);
     char converted[2048];
     const char *readerpath = b->path;
     if (library_import_path(b, converted, sizeof(converted)))
@@ -1161,8 +1191,28 @@ static int finish_document_open(void) {
     }
     return 1;
 }
+#include "../battery_warning.h"
+static BatteryWarning battery_warnings;
+static int battery_warning_check(void) {
+    int level,charging;
+    if(!device_battery_reading(&level,&charging))return 0;
+    int can_notify=options[OPT_LOW_BATTERY_WARNINGS] && !sleeping && !editor_ui.keyboard &&
+                   !power_menu && !updating && !extra_ringing();
+    int warned=battery_warning_sample(&battery_warnings,level,charging,can_notify);
+    if(warned<0)return 0;
+    static const char *const message[]={
+        "Akku schwach: %d %%.", "Low battery: %d%%.", "Batterie faible : %d %%."
+    };
+    int language=options[OPT_LANGUAGE];
+    if(language<0 || language>2)language=0;
+    char text[96];
+    snprintf(text,sizeof(text),message[language],warned);
+    ui_message(text);
+    return 1;
+}
 static int refresh_status(int force) {
     time_t now = time(NULL);
+    int warned=battery_warning_check();
     if(force || !status_ui.status_time || now < status_ui.status_time || now - status_ui.status_time >= 30) {
         char previous_wifi[sizeof(status_ui.wifi)], previous_battery[sizeof(status_ui.battery)];
         memcpy(previous_wifi,status_ui.wifi,sizeof(previous_wifi));
@@ -1172,16 +1222,16 @@ static int refresh_status(int force) {
         status_ui.battery_charging = device_charging();
         status_ui.status_time = status_ui.charging_checked = now;
         battery_history_sample();
-        return before != status_ui.battery_charging || strcmp(previous_wifi,status_ui.wifi) || strcmp(previous_battery,status_ui.battery);
+        return warned || before != status_ui.battery_charging || strcmp(previous_wifi,status_ui.wifi) || strcmp(previous_battery,status_ui.battery);
     }
     if (now < status_ui.charging_checked || now - status_ui.charging_checked >= (status_ui.battery_charging ? 5 : 30)) {
         int before = status_ui.battery_charging;
         status_ui.battery_charging = device_charging();
         status_ui.charging_checked = now;
         battery_history_sample();
-        return before != status_ui.battery_charging;
+        return warned || before != status_ui.battery_charging;
     }
-    return 0;
+    return warned;
 }
 #include "author_label.h"
 #include "document_surface.h"
@@ -1325,7 +1375,7 @@ void ui_draw(void) {
         heading("Startseite");
         wrapped(28,175,"Startseiten-App fehlt.",ui_font(UI_BODY),544,2);
         button_h(28,280,544,48,"Einstellungen",0);
-        button_h(28,345,544,48,"Dateiübertragung",0);
+        button_h(28,345,544,48,"Weboberfläche",0);
         return;
     }
     if (active_app()!=document_provider())
@@ -1342,8 +1392,9 @@ input_overlays18:
     overlays();
     extra_overlay();
     clipboard_draw();
-    if(active_app()==document_provider() && reader_ui.selecting==2 && !dropdown && !editor_ui.keyboard)
-        selection_menu_draw(reader_selection_menu());
+    if(active_app()==document_provider() && reader_ui.selecting==2 && !dropdown && !editor_ui.keyboard &&
+       !dictionary_card.active)selection_menu_draw(reader_selection_menu());
+    dictionary_card_draw();
     polish_draw();
     v1_effect();
     notification_draw();
@@ -1401,6 +1452,12 @@ static void toggle_bookmark(void) {
     library_save_book(b);
 }
 static int ui_dispatch_input(const Input *in) {
+    if(in->kind==INPUT_DOWN || in->kind==INPUT_CANCEL ||
+       in->kind==INPUT_SLEEP || in->kind==INPUT_WAKE)app_tile_hold_release=0;
+    if(app_tile_hold_release && (in->kind==INPUT_TAP || in->kind==INPUT_SWIPE)) {
+        app_tile_hold_release=0;
+        return 2;
+    }
     if(in->kind==INPUT_APP_SERVICE || in->kind==INPUT_STATUS)app_service_poll();
     if(in->kind==INPUT_STATUS) {
         if(!sleeping && !updating && finish_document_open())return 1;
@@ -1453,6 +1510,7 @@ static int ui_dispatch_input(const Input *in) {
         return 2;
     }
     if (in->kind == INPUT_SLEEP) {
+        dictionary_card_close();
         reading_pace.shown=0;
         if(sleeping)return 2;
         int handled=polish_power(in);
@@ -1494,6 +1552,7 @@ static int ui_dispatch_input(const Input *in) {
         return 1;
     }
     if (in->kind == INPUT_CANCEL) {
+        dictionary_card_close();
         package_slider_input(in);
         package_pointer_input(in);
         notification_input(in,0);
@@ -1512,12 +1571,15 @@ static int ui_dispatch_input(const Input *in) {
         if(in->kind==INPUT_TAP || in->kind==INPUT_SWIPE || in->kind==INPUT_DOWN ||
            in->kind==INPUT_MOVE || in->kind==INPUT_HOLD)return 2;
     }
+    int lookup=dictionary_card_input(in);
+    if(lookup)return lookup;
     int visible=notification_visible();
     if(notification_input(in,visible)) { pressed=-1; return 1; }
     if(package_overlays_allowed()) {
         if(in->kind==INPUT_SWIPE && in->dy>=65 && in->dy>abs(in->dx) &&
            in->y-in->dy<36 && status_open_sheet()){pressed=-1;return 1;}
-        if(package_overlays_input(in)){pressed=-1;return 1;}
+        int overlay_input=package_overlays_input(in);
+        if(overlay_input){pressed=-1;return overlay_input;}
     }
     int pm = polish_power(in);
     if (pm)
@@ -1922,6 +1984,10 @@ int ui_poll_interval(void) {
 
 #include "document_annotations.h"
 #include "runtime_surfaces.h"
+int ui_slider_dragging(void) {
+    return package_slider.active || brightness_capture>=0;
+}
+
 static SelectionMenu reader_selection_menu(void) {
     int top=HEIGHT,bottom=0,left=WIDTH,right=0;
     for(int i=0;i<reader_ui.selection.count;i++) {
@@ -1933,7 +1999,16 @@ static SelectionMenu reader_selection_menu(void) {
         if(x0<left)left=x0;
         if(x1>right)right=x1;
     }
-    return selection_menu(1,1,0,(left+right)/2,top,bottom,790);
+    const char *selected=reader_ui.selection.text;
+    return selection_menu(1,1,0,selection_dictionary_word(selected,strlen(selected)),
+                          (left+right)/2,top,bottom,790);
+}
+static void dictionary_card_close(void) {
+    if(!dictionary_card.active)return;
+    if(dictionary_card.editor)editor_ui.clip_active=0;
+    else reader_ui.selecting=0;
+    dictionary_card.active=0;
+    pressed=-1;
 }
 static int reader_selection_input(const Input *in) {
     if(active_app()!=document_provider() || reader_ui.selecting!=2)return 0;
@@ -1942,7 +2017,9 @@ static int reader_selection_input(const Input *in) {
     enum SelectionAction action=in->kind==INPUT_TAP ?
         selection_menu_action(reader_selection_menu(),in->x,in->y) : SELECTION_NONE;
     const char *selected_text=reader_ui.selection.text;
-    if(action==SELECTION_COPY) {
+    if(action==SELECTION_DICTIONARY) {
+        dictionary_card_open(reader_selection_menu(),selected_text,0);
+    } else if(action==SELECTION_COPY) {
         document_selection_operation("selection_copy",0);
         ui_message("Kopiert.");
     } else if(action==SELECTION_MARK) {
@@ -2027,6 +2104,7 @@ int ui_prepare_home(void) {
 }
 
 static void app_leave(AppId app, void *ctx) {
+    dictionary_card_close();
     package_overlays_leave(app);
     package_input_checkpoint();
     if(editor_ui.autosave)editor_ui.keyboard=0;
@@ -2140,7 +2218,8 @@ static int app_handle_input(const Input *in) {
             AppIntent intent={.app=app_package_provider_id(PROVIDER_DEVICE_CONTROL),.kind=INTENT_OPEN};
             app_send(&intent);
         } else if(in->y>=345 && in->y<393) {
-            AppIntent intent={.app=app_package_provider_id(PROVIDER_FILE_TRANSFER),.kind=INTENT_OPEN};
+            AppIntent intent={.app=app_package_provider_id(PROVIDER_FILE_TRANSFER),
+                .kind=INTENT_OPEN,.text="web-interface"};
             app_send(&intent);
         }
     }

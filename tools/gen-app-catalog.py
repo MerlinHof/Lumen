@@ -8,6 +8,7 @@ defaults = {}
 legacy = {}
 required = []
 system = []
+retired = json.loads((root / "tools/config/retired-apps.json").read_text())
 for manifest in sorted((root / 'lumen/apps').glob('*/package.json')):
     app = json.loads(manifest.read_text())
     for role in app.get('provides', []):
@@ -38,7 +39,9 @@ lines = ['/* Generated from package manifests. */',
          '};', 'static const char *const builtin_required[] = {',
          *(f'    {json.dumps(name)},' for name in required),
          '};', 'static const char *const builtin_system[] = {',
-         *(f'    {json.dumps(name)},' for name in system), '};', '']
+         *(f'    {json.dumps(name)},' for name in system), '};',
+         'static const char *const builtin_retired[] = {',
+         *(f'    {json.dumps(name)},' for name in retired), '};', '']
 contents = '\n'.join(lines)
 if not header.exists() or header.read_text() != contents:
     header.write_text(contents)

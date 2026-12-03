@@ -28,9 +28,9 @@ static void status_send(void) {
     FILE *out=open_memstream(&message,&length);
     if(!out)return;
     fprintf(out,"{\"event\":\"system_state\",\"battery\":%d,\"charging\":%d,\"offline\":%d,\"back\":%d,"
-        "\"show_battery\":%d,\"show_percent\":%d,\"show_wifi\":%d,\"show_clock\":%d,\"show_date\":%d",
+        "\"control_center_open\":%d,\"show_battery\":%d,\"show_percent\":%d,\"show_wifi\":%d,\"show_clock\":%d,\"show_date\":%d",
         atoi(status_ui.battery),status_ui.battery_charging,!strcmp(status_ui.wifi,"Offline"),can_back(),
-        options[OPT_BATTERY],options[OPT_BATTERY_PERCENT],options[OPT_WIFI],options[OPT_CLOCK],options[OPT_DATE]);
+        status_sheet_open(),options[OPT_BATTERY],options[OPT_BATTERY_PERCENT],options[OPT_WIFI],options[OPT_CLOCK],options[OPT_DATE]);
     package_field(out,"name",status_title());
     package_field(out,"date",date);package_field(out,"clock",clock);package_field(out,"timer",timer_label);
     fputc('}',out);fclose(out);

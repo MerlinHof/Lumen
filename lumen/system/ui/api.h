@@ -7,6 +7,7 @@ int ui_prepare_home(void);
 void ui_defer_document_loads(void);
 void ui_loading(const char *message);
 int ui_defer_app_frame(void);
+int ui_slider_dragging(void);
 void ui_draw(void);
 void ui_feedback_draw(void);
 int ui_feedback_active(void);

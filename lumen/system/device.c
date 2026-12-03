@@ -4,7 +4,8 @@
 #include "network.h"
 #include "refresh.h"
 #include "display_viewport.h"
-#include "power_state.h"
+#include "power_button.h"
+#include "battery_warning.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
@@ -29,6 +30,10 @@ int device_bluetooth_connect(int connect) {return virtual_hardware && virtual_de
 #include <ifaddrs.h>
 #include <linux/fb.h>
 #include <linux/input.h>
+#ifndef input_event_sec
+#define input_event_sec time.tv_sec
+#define input_event_usec time.tv_usec
+#endif
 #include <net/if.h>
 #include <poll.h>
 #include <sys/file.h>
@@ -40,13 +45,16 @@ static pid_t eventpid = -1, usbpid = -1;
 static int wait_ms = -1;
 static PowerState power_state=POWER_AWAKE;
 static PowerState emit_power;
+static PowerButton power_button;
+static int power_clock_monotonic;
 static int64_t probe_until,probe_next,power_event_at;
 static unsigned power_generation,probe_generation;
 typedef struct {pid_t pid;int fd;} DeviceJob;
 static DeviceJob status_job={.fd=-1},power_job={.fd=-1};
 static pid_t activity_pid,reclaim_pid,sleep_pid,wake_pid;
 static int64_t status_sample;
-static struct {char battery[32],wifi[32];int charging;} status_cache;
+static unsigned status_generation,status_probe_generation;
+static struct {char battery[32],wifi[32];int charging,battery_valid;} status_cache;
 static int64_t monotonic_ms(void) {
     struct timespec now;
     clock_gettime(CLOCK_MONOTONIC,&now);
@@ -236,7 +244,14 @@ static int open_inputs(void) {
                 continue;
             }
         }
-        if(power<0 && bit_set(keys,KEY_POWER)){power=fd;continue;}
+        if(power<0 && bit_set(keys,KEY_POWER)){
+            power=fd;
+#ifdef EVIOCSCLOCKID
+            int clock_id=CLOCK_MONOTONIC;
+            power_clock_monotonic=!ioctl(power,EVIOCSCLOCKID,&clock_id);
+#endif
+            continue;
+        }
         close(fd);
     }
     return touch>=0 && !ioctl(touch,EVIOCGRAB,1);
@@ -337,12 +352,16 @@ void device_close(void) {
 }
 static void sample_status(void) {
     if(status_job.pid || (status_sample && monotonic_ms()-status_sample<1000))return;
+    status_probe_generation=status_generation;
     int fd=start_job(&status_job);
     if(fd<0)return;
     getprop("com.lab126.powerd","battLevel",status_cache.battery,sizeof(status_cache.battery));
     char value[64];
     getprop("com.lab126.powerd","isCharging",value,sizeof(value));
-    if(*value)status_cache.charging=atoi(value)!=0;
+    int charging=!strcmp(value,"1") || !strcasecmp(value,"true");
+    int unplugged=!strcmp(value,"0") || !strcasecmp(value,"false");
+    if(charging || unplugged)status_cache.charging=charging;
+    status_cache.battery_valid=(charging || unplugged) && battery_warning_level(status_cache.battery)>=0;
     getprop("com.lab126.wifid","cmState",value,sizeof(value));
     char ssid[128];
     int connection=network_status(ssid,sizeof(ssid));
@@ -364,6 +383,20 @@ int device_charging(void) {
 
     sample_status();
     return status_cache.charging;
+}
+int device_battery_reading(int *level,int *charging) {
+    if(virtual_hardware) {
+        char battery[32],wifi[32];
+        virtual_device_status(battery,sizeof(battery),wifi,sizeof(wifi));
+        *level=battery_warning_level(battery);
+        *charging=virtual_device_charging();
+        return *level>=0;
+    }
+    if(!status_cache.battery_valid || !status_sample || monotonic_ms()-status_sample>45000)
+        return 0;
+    *level=battery_warning_level(status_cache.battery);
+    *charging=status_cache.charging;
+    return *level>=0;
 }
 static void launch_command(pid_t *pid,const char *path,char *const args[]) {
     reap_command(pid);
@@ -398,6 +431,8 @@ wait_ms=ms;}
 void device_request_sleep(void) {
     if(virtual_hardware){virtual_device_request_sleep();return;}
 
+    power_button_request_sleep(&power_button);
+    power_generation++; /* discard any status sampled before the lock request */
     char *args[]={"lipc-set-prop","-i","com.lab126.powerd","powerButton","1",NULL};
     launch_command(&sleep_pid,"/usr/bin/lipc-set-prop",args);
     reconcile_power();
@@ -685,10 +720,19 @@ static int parse_event(int fd, int source, Input *input) {
         emit_power=transition;
         power_generation++;
         power_event_at=monotonic_ms();
-        probe_until=0;
+        /* Probe again while reconciling a firmware sleep from a long press;
+           a missed wake event must not leave the displayed state stale. */
+        if(power_event_at<power_button.sleep_guard_until)reconcile_power();
+        else if(probe_next<power_event_at+350)probe_next=power_event_at+350;
         return 0;
     }
-    if(status){input->kind=INPUT_STATUS;input->x=-1;return 1;}
+    if(status) {
+        /* Do not alert based on a sample from before a cable/charger event. */
+        status_generation++;
+        status_cache.battery_valid=0;
+        status_sample=0;
+        input->kind=INPUT_STATUS;input->x=-1;return 1;
+    }
     return 0;
 }
 static int sync_power(Input *input) {
@@ -710,7 +754,10 @@ static int sync_power(Input *input) {
             _exit(0);
         }
     }
-    if(state==POWER_UNKNOWN || state==power_state)return 0;
+    int wake=0, interrupted=power_button.interrupted;
+    state=power_button_observe(&power_button,state,now,&wake);
+    if(wake)device_wake();
+    if(state==POWER_UNKNOWN || (state==power_state && !(state==POWER_AWAKE && interrupted)))return 0;
     power_state=state;
     if(state==POWER_AWAKE) {
         reclaim_ui();
@@ -719,16 +766,55 @@ static int sync_power(Input *input) {
     input->kind=state==POWER_AWAKE ? INPUT_WAKE : INPUT_SLEEP;
     return 1;
 }
+static int physical_power_event(Input *input) {
+    static int desynced,pending_release;
+    if(pending_release) {
+        pending_release=0;
+        input->kind=INPUT_POWER;input->x=0;
+        return 1;
+    }
+    if(power<0)return 0;
+    struct input_event event;
+    while(read(power,&event,sizeof(event))==(ssize_t)sizeof(event)) {
+        if(event.type==EV_SYN && event.code==SYN_DROPPED) {
+            desynced=1;power_button_lost(&power_button);reconcile_power();
+            input->kind=INPUT_POWER;input->x=0;
+            return 1;
+        }
+        if(desynced){
+            if(event.type==EV_SYN && event.code==SYN_REPORT)desynced=0;
+            continue;
+        }
+        if(event.type!=EV_KEY || event.code!=KEY_POWER)continue;
+        int64_t now=monotonic_ms();
+        int64_t stamp=power_clock_monotonic ? (int64_t)event.input_event_sec*1000+event.input_event_usec/1000 : now;
+        PowerKeyAction action=power_button_key(&power_button,event.value,stamp,now);
+        if(action==POWER_KEY_NONE){
+            if(event.value==0)reconcile_power();
+            continue;
+        }
+        power_generation++; /* discard status fetched before this gesture edge */
+        fprintf(stderr,"physical_power=%d\n",event.value);
+        if(event.value==0)reconcile_power();
+        input->kind=INPUT_POWER;
+        if(action==POWER_KEY_LONG){input->x=2;pending_release=1;}
+        else input->x=action==POWER_KEY_DOWN ? 1 : 0;
+        return 1;
+    }
+    return 0;
+}
 int device_wait(Input *input) {
     if(virtual_hardware)return virtual_device_wait(input);
 
     static int x,y,px,py,sx,sy,active,started,release,held,desynced,blocked;
-    static int64_t began, power_began;
-    static int power_active,power_sent,slot;
+    static int64_t began;
+    static int slot;
     memset(input, 0, sizeof(*input));
     struct pollfd p[6+APP_OVERLAY_COUNT] = {
         {touch, POLLIN, 0}, {power, POLLIN, 0}, {eventfd, POLLIN, 0}, {usbfd, POLLIN, 0}, {-1, POLLIN, 0}, {-1, POLLIN, 0}};
     while (alive) {
+        /* Drain queued evdev release before declaring a hold from time alone. */
+        if(physical_power_event(input))return 1;
         if(sync_power(input)) {
             active=started=release=held=desynced=blocked=0;
             return 1;
@@ -738,7 +824,8 @@ int device_wait(Input *input) {
         reap_command(&sleep_pid);
         reap_command(&wake_pid);
         if(finish_job(&status_job,&status_cache,sizeof(status_cache))) {
-            status_sample=monotonic_ms();
+            if(status_probe_generation==status_generation)status_sample=monotonic_ms();
+            else {status_cache.battery_valid=0;status_sample=0;}
             input->kind=INPUT_STATUS;
             input->x=-1;
             return 1;
@@ -761,19 +848,19 @@ int device_wait(Input *input) {
             if (timeout < 0 || remaining < timeout)
                 timeout = remaining;
         }
-        if (power_active && !power_sent) {
-            struct timespec t;
-            clock_gettime(CLOCK_MONOTONIC, &t);
-            int64_t now = (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
-            int remain = power_began + 900 - now;
-            if (remain <= 0) {
-                power_sent = 1;
-                input->kind = INPUT_POWER;
-                input->x = 2;
-                return 1;
-            }
-            if (timeout < 0 || remain < timeout)
-                timeout = remain;
+        if(power_button_tick(&power_button,now)==POWER_KEY_LONG) {
+            input->kind=INPUT_POWER;input->x=2;return 1;
+        }
+        if(power_button.active && !power_button.held) {
+            int remain=(int)(power_button.began+POWER_HOLD_MS-now);
+            if(timeout<0 || remain<timeout)timeout=remain;
+        }
+        if(power_button.pending_sleep) {
+            int64_t deadline=power_button.active && !power_button.held ?
+                power_button.began+POWER_HOLD_MS : power_button.sleep_guard_until;
+            int remain=(int)(deadline-now);
+            if(remain<0)remain=0;
+            if(timeout<0 || remain<timeout)timeout=remain;
         }
         p[4].fd = app_process_fd();
         for(int i=0;i<APP_OVERLAY_COUNT;i++)p[5+i]=(struct pollfd){app_overlay_fd(i),POLLIN,0};
@@ -803,6 +890,11 @@ int device_wait(Input *input) {
                 continue;
             break;
         }
+        if((p[1].revents&POLLIN) && physical_power_event(input))return 1;
+        if(p[1].revents&(POLLHUP|POLLERR|POLLNVAL)) {
+            close(power);power=p[1].fd=-1;
+            power_button_lost(&power_button);power_generation++;reconcile_power();
+        }
         for (int k = 2; k < 4; k++) {
             if (p[k].revents & POLLIN) {
                 if (parse_event(p[k].fd, k - 2, input))
@@ -820,39 +912,9 @@ int device_wait(Input *input) {
             active=started=release=held=desynced=blocked=0;
             return 1;
         }
-        for (int k = 1; k >= 0; k--) {
-            if (!(p[k].revents & POLLIN))
-                continue;
+        if(p[0].revents&POLLIN) {
             struct input_event e;
-            while (read(p[k].fd, &e, sizeof(e)) == (ssize_t)sizeof(e)) {
-                if (k == 1) {
-                    if(e.type==EV_SYN && e.code==SYN_DROPPED) {
-                        power_active=power_sent=0;
-                        reconcile_power();
-                        input->kind=INPUT_POWER;
-                        input->x=0;
-                        return 1;
-                    }
-                    if (e.type == EV_KEY && e.code == KEY_POWER) {
-                        fprintf(stderr, "physical_power=%d\n", e.value);
-                        if (e.value == 0 || e.value == 1) {
-                            if (e.value == 1) {
-                                struct timespec t;
-                                clock_gettime(CLOCK_MONOTONIC, &t);
-                                power_began = (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
-                                power_active = 1;
-                                power_sent = 0;
-                            } else {
-                                power_active = 0;
-                                reconcile_power();
-                            }
-                            input->kind = INPUT_POWER;
-                            input->x = e.value;
-                            return 1;
-                        }
-                    }
-                    continue;
-                }
+            while(read(touch,&e,sizeof(e))==(ssize_t)sizeof(e)) {
                 if (e.type == EV_SYN && e.code == SYN_DROPPED) {
                     active=started=release=held=blocked=0;
                     desynced = 1;
@@ -979,6 +1041,13 @@ int device_charging(void) {
 
     const char *s = getenv("LUMEN_CHARGING");
     return s && atoi(s);
+}
+int device_battery_reading(int *level,int *charging) {
+    char battery[32],wifi[32];
+    device_status(battery,sizeof(battery),wifi,sizeof(wifi));
+    *level=battery_warning_level(battery);
+    *charging=device_charging();
+    return *level>=0;
 }
 void device_activity(void) {
     if(virtual_hardware){virtual_device_activity();return;}

@@ -76,6 +76,12 @@ static int settings_airplane_set(int enabled) {
     status_ui.status_time=0;
     return 1;
 }
+/* Old Settings packages send just the page and still expect six rows. */
+static int settings_wifi_page(const char *data,int *page) {
+    int requested=0;*page=0;
+    return sscanf(data,"%d %d",page,&requested)==2 && requested==LUMEN_WIFI_PAGE_SIZE ?
+        LUMEN_WIFI_PAGE_SIZE : 6;
+}
 static int settings_emulated_wifi(const char *operation,const char *data,int action) {
     int on=device_wifi_enabled();
     if(!strcmp(operation,"wifi_power")) {
@@ -92,8 +98,9 @@ static int settings_emulated_wifi(const char *operation,const char *data,int act
     if(strcmp(operation,"wifi_list"))return package_acknowledge(action,1);
     char *message=NULL;size_t length=0;FILE *out=package_reply(&message,&length,action,1);
     if(!out)return 0;
-    fprintf(out,",\"enabled\":%d,\"busy\":0,\"count\":%d,\"page\":0,\"connection\":%d",
-            on,on,on && emulator_wifi_connected ? 2 : 3);
+    int page,rows=settings_wifi_page(data,&page);
+    fprintf(out,",\"enabled\":%d,\"busy\":0,\"count\":%d,\"page\":0,\"page_size\":%d,\"connection\":%d",
+            on,on,rows,on && emulator_wifi_connected ? 2 : 3);
     fprintf(out,",\"airplane\":%d",settings_airplane_enabled());
     if(on)fputs(",\"name0\":\"LUMEN Demo\",\"locked0\":0",out);
     if(on && emulator_wifi_connected)fputs(",\"saved0\":1,\"connected0\":1",out);
@@ -150,15 +157,16 @@ static int settings_wifi_operation(const char *operation,const char *data,int ac
         if(wifi_ui.scanning || strcmp(previous,wifi_ui.ssid))network_results();
         wifi_ui.scanning=0;
     }
-    int page=atoi(data);if(page<0 || page>128 || page*6>=wifi_count)page=0;
+    int page,rows=settings_wifi_page(data,&page);
+    if(page<0 || page>128 || page*rows>=wifi_count)page=0;
     char *message=NULL;size_t length=0;FILE *out=package_reply(&message,&length,action,1);
     if(!out)return 0;
-    fprintf(out,",\"enabled\":%d,\"busy\":%d,\"count\":%d,\"page\":%d",
-        wifi_ui.enabled,wifi_ui.scanning,wifi_count,page);
+    fprintf(out,",\"enabled\":%d,\"busy\":%d,\"count\":%d,\"page\":%d,\"page_size\":%d",
+        wifi_ui.enabled,wifi_ui.scanning,wifi_count,page,rows);
     fprintf(out,",\"connection\":%d,\"airplane\":%d",wifi_join.state,settings_airplane_enabled());
     if(*wifi_join.reason)package_field(out,"connection_error",wifi_join.reason);
-    for(int i=0;i<6 && page*6+i<wifi_count;i++) {
-        WifiNetwork *n=&wifi_networks[page*6+i];
+    for(int i=0;i<rows && page*rows+i<wifi_count;i++) {
+        WifiNetwork *n=&wifi_networks[page*rows+i];
         char field[24];snprintf(field,sizeof(field),"name%d",i);package_field(out,field,n->ssid);
         fprintf(out,",\"saved%d\":%d,\"locked%d\":%d,\"connected%d\":%d",
             i,!!n->saved,i,!!strstr(n->flags,"WPA"),i,!strcmp(n->ssid,wifi_ui.ssid));
@@ -186,7 +194,9 @@ static int package_device(const char *operation,const char *data,int action,int 
     if(!strcmp(operation,"battery")) {
         char *message=NULL;size_t length=0;FILE *out=package_reply(&message,&length,action,1);
         if(!out)return 0;
-        battery_history_fields(out);package_reply_end(out,&message);
+        battery_history_fields(out);
+        fprintf(out,",\"low_battery_warnings\":%d",options[OPT_LOW_BATTERY_WARNINGS]);
+        package_reply_end(out,&message);
         return 1;
     }
     if(!strcmp(operation,"beta")) {

@@ -13,6 +13,43 @@ static void icon_chevron(int cx, int cy, int direction) {
 static void icon_native(int x, int y, int kind) {
     int c = x + 22, d = y + 22;
     switch (kind) {
+    case IC_BATTERY:
+        /* Status-bar battery silhouette, scaled onto the 44 px icon grid. */
+        control_surface(x+2,y+11,37,22,11,0);
+        control_surface(x+5,y+14,31,16,8,255);
+        control_surface(x+39,y+19,3,6,2,0);
+        control_surface(x+7,y+16,27,12,6,0);
+        rect(x+23,y+16,11,12,255);
+        break;
+    case IC_WEB:
+        icon_box(x+4,y+7,36,30);
+        stroke(x+6,y+17,x+37,y+17,2);
+        control_surface(x+10,y+11,3,3,1,0);
+        control_surface(x+16,y+11,3,3,1,0);
+        stroke(x+18,y+28,x+25,y+28,2);
+        stroke(x+23,y+24,x+27,y+28,2);
+        stroke(x+27,y+28,x+23,y+32,2);
+        break;
+    case IC_REFRESH_SCREEN:
+        icon_box(x+5,y+7,34,30);
+        stroke(x+14,y+23,x+19,y+28,3);
+        stroke(x+19,y+28,x+30,y+17,3);
+        break;
+    case IC_DICTIONARY:
+        /* Two pages and distinct short definition lines. */
+        outline_surface(x+5,y+9,34,26,4,0);
+        stroke(c,y+10,c,y+34,3);
+        stroke(x+11,y+17,x+17,y+17,3);stroke(x+11,y+24,x+17,y+24,3);
+        stroke(x+27,y+17,x+33,y+17,3);stroke(x+27,y+24,x+31,y+24,3);
+        break;
+    case IC_CONTEXT:
+        /* Text above and below the highlighted passage. */
+        stroke(x+11,y+9,x+33,y+9,3);
+        stroke(x+11,y+15,x+29,y+15,3);
+        control_surface(x+7,y+20,30,9,2,0);
+        stroke_color(x+12,y+24,x+32,y+24,2,255);
+        stroke(x+11,y+35,x+33,y+35,3);
+        break;
     case IC_COPY:
         /* Two pages and visible ink on the foreground page. */
         outline_surface(x+15,y+5,21,28,3,0);
@@ -84,16 +121,15 @@ static void icon_native(int x, int y, int kind) {
         else outline_surface(x+12,y+8,22,15,3,0);
         break;
     case IC_HOME:
-        /* One gable outline, with the doorway open to the baseline. */
-        stroke(x+5,y+21,c,y+6,3);
-        stroke(c,y+6,x+39,y+21,3);
-        stroke(x+10,y+17,x+10,y+37,3);
-        stroke(x+34,y+17,x+34,y+37,3);
-        stroke(x+10,y+37,x+18,y+37,3);
-        stroke(x+26,y+37,x+34,y+37,3);
-        stroke(x+18,y+37,x+18,y+27,3);
-        stroke(x+18,y+27,x+26,y+27,3);
-        stroke(x+26,y+27,x+26,y+37,3);
+        /* Compact filled cottage silhouette, open door at the baseline. */
+        for(int row=0;row<15;row++) {
+            int half=(16*row)/14;
+            rect(c-half,y+6+row,2*half+1,1,0);
+        }
+        stroke(x+5,y+20,c,y+6,3);
+        stroke(c,y+6,x+39,y+20,3);
+        control_surface(x+9,y+19,27,19,3,0);
+        control_surface(x+18,y+25,9,16,2,255);
         break;
     case IC_PLUS:
         stroke(c, d - 12, c, d + 12, 3);
@@ -122,12 +158,12 @@ static void icon_native(int x, int y, int kind) {
         disc(x + 32, y + 36, 3, 0);
         break;
     case IC_SETTINGS:
-        for (int i = 0; i < 3; i++) {
-            int yy = y + 10 + i * 12, xx = x + (i == 1 ? 27 : 16);
-            stroke(x + 6, yy, x + 38, yy, 3);
-            disc(xx, yy, 5, 255);
-            ring(xx, yy, 4, 3);
+        for(int i=0;i<8;i++) {
+            double a=i*3.14159265/4,dx=cos(a),dy=sin(a);
+            aa_stroke(c+11*dx,d+11*dy,c+17*dx,d+17*dy,6);
         }
+        disc(c,d,14,0);
+        disc(c,d,6,255);
         break;
     case IC_CONNECT:
         icon_box(x + 10, y + 4, 24, 36);
@@ -397,7 +433,7 @@ static void icon_native(int x, int y, int kind) {
     }
 }
 /* Canonical masks are cached once; compact actions retain 44px touch targets. */
-static void icon_sized(int x, int y, int kind, int size) {
+static void icon_sized_tone(int x, int y, int kind, int size, int tone) {
     static unsigned char tiles[IC_LAST + 1][48 * 48], ready[IC_LAST + 1];
     if (kind < 0 || kind > IC_LAST) return;
     int profile = rounding_profile() + 1;
@@ -421,8 +457,11 @@ static void icon_sized(int x, int y, int kind, int size) {
         int u=i*48/size,v=j*48/size,u1=(i+1)*48/size,v1=(j+1)*48/size;
         int sum=0,n=0;
         for(int yy=v;yy<v1;yy++) for(int xx=u;xx<u1;xx++){sum+=tiles[kind][yy*48+xx];n++;}
-        blend_pixel(x+i,y+j,(255-sum/(float)n)/255.f,0);
+        blend_pixel(x+i,y+j,(255-sum/(float)n)/255.f,tone);
     }
+}
+static void icon_sized(int x,int y,int kind,int size) {
+    icon_sized_tone(x,y,kind,size,0);
 }
 static void icon(int x,int y,int kind) { icon_sized(x+4,y+4,kind,36); }
 static void icon_button(int x, int y, int kind) {

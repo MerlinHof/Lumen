@@ -49,9 +49,9 @@ static void draw(void) {
     lumen_button_action("focus",28,255,260,48,word("25 min Fokus","25 min focus","25 min de concentration"),0);
     lumen_button_action("recall",312,255,260,48,word("Abrufübung","Recall exercise","Rappel actif"),0);
     if(loaded && !count)lumen_wrapped(30,375,540,130,word(
-        "Noch kein Material. Lade Dateien über Dateiübertragung hoch.",
-        "No material yet. Upload documents with File Transfer.",
-        "Aucun document. Ajoutez vos fichiers avec Transfert de fichiers."),PAINT_HEADING,4);
+        "Noch kein Material. Lade Dateien über Einstellungen → Weboberfläche hoch.",
+        "No material yet. Upload documents via Settings → Web Interface.",
+        "Aucun document. Ajoutez vos fichiers dans Réglages → Interface web."),PAINT_HEADING,4);
     for(int i=0;i<5 && page*5+i<count;i++) {
         int y=332+i*67;
         char id[16];snprintf(id,sizeof(id),"material-%d",i);

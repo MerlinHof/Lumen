@@ -18,16 +18,14 @@ static void selection_span(int left, int top, const Font *font, const char *text
     int right = left + textwidth_raw(prefix, font);
     if (right > left + width)
         right = left + width;
-    for (int y = top; y < top + font->h - 4 && y < HEIGHT; y++)
-        for (int xx = x; xx < right && xx < WIDTH; xx++)
-            if (y >= 0 && xx >= 0)
-                if (ui_pixels[y * WIDTH + xx] > 180) ui_pixels[y * WIDTH + xx] = 180;
+    selection_contrast(x,top,right-x,font->h-4);
 }
 static int clip_anchor,clip_dragged,clip_x,clip_y,clip_word;
 static SelectionMenu clipboard_menu(void) {
-    if(!keyboard_multiline())return selection_menu(0,clip_e>clip_s,*clipboard_text!=0,clip_x,452,501,501);
+    int dictionary=clip_e>clip_s && selection_dictionary_word(clip_source+clip_s,(size_t)(clip_e-clip_s));
+    if(!keyboard_multiline())return selection_menu(0,clip_e>clip_s,*clipboard_text!=0,dictionary,clip_x,452,501,501);
     if(clip_e==clip_s)
-        return selection_menu(0,0,*clipboard_text!=0,clip_x,clip_y-13,clip_y+13,458);
+        return selection_menu(0,0,*clipboard_text!=0,0,clip_x,clip_y-13,clip_y+13,458);
     int top=458,bottom=54;
     for(int r=0;r<14 && editor_first18+r<editor_count18;r++) {
         FlowLine line=editor_lines18[editor_first18+r];
@@ -37,7 +35,7 @@ static SelectionMenu clipboard_menu(void) {
         if(y+29>bottom)bottom=y+29;
     }
     if(top<60)top=60;
-    return selection_menu(0,clip_e>clip_s,*clipboard_text!=0,clip_x,top,bottom,458);
+    return selection_menu(0,clip_e>clip_s,*clipboard_text!=0,dictionary,clip_x,top,bottom,458);
 }
 static void clipboard_draw(void) {
     if (!editor_ui.clip_active)
@@ -51,7 +49,7 @@ static void clipboard_draw(void) {
         }
     } else if (editor_ui.keyboard)
         selection_span(28, 459, &body, editor_ui.edit, editor_ui.keyboard_view18, strlen(editor_ui.edit), clip_s, clip_e, 535);
-    if (editor_ui.clip_active == 1)
+    if (editor_ui.clip_active == 1 || dictionary_card.active)
         return;
     selection_menu_draw(clipboard_menu());
 }
@@ -143,7 +141,14 @@ static int clipboard_input(const Input *in) {
     }
     if(editor_ui.clip_active==2) {
         if(in->kind==INPUT_TAP || in->kind==INPUT_SWIPE) {
-            enum SelectionAction action=selection_menu_action(clipboard_menu(),in->x,in->y);
+            SelectionMenu menu=clipboard_menu();
+            enum SelectionAction action=in->kind==INPUT_TAP ? selection_menu_action(menu,in->x,in->y) : SELECTION_NONE;
+            if(action==SELECTION_DICTIONARY) {
+                char word[129];
+                snprintf(word,sizeof(word),"%.*s",clip_e-clip_s,clip_source+clip_s);
+                dictionary_card_open(menu,word,1);
+                return 1;
+            }
             editor_ui.clip_active=0;
             if(action==SELECTION_PASTE) {
                 char *buffer=clipboard_edit_buffer18();

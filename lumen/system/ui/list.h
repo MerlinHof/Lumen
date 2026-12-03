@@ -59,6 +59,7 @@ static ListLayout list_row(int x, int y, int w, int h, int leading, int trailing
     }
     if (leading >= 0)
         icon(x, l.icon_y, leading);
-    divider(x, y + h - 1, w);
+    int divider_x = leading >= 0 ? l.x : x;
+    divider(divider_x, y + h - 1, x + w - divider_x);
     return l;
 }

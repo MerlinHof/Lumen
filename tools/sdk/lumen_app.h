@@ -349,10 +349,15 @@ static inline void lumen_form_choice(const char *id,const char *label,const char
  fputs(",\"text\":",stdout);lumen_json(label);
  fputs(",\"value\":",stdout);lumen_json(value);putchar('}');
 }
-static inline void lumen_form_link(const char *id,const char *label,const char *detail) {
+static inline void lumen_form_link_icon(const char *id,const char *label,const char *detail,int icon) {
  lumen_cmd("form_link",0,0,0,0);fputs(",\"id\":",stdout);lumen_json(id);
  fputs(",\"text\":",stdout);lumen_json(label);
- fputs(",\"detail\":",stdout);lumen_json(detail);putchar('}');
+ fputs(",\"detail\":",stdout);lumen_json(detail);
+ if(icon>=0)printf(",\"leading_icon\":%d",icon);
+ putchar('}');
+}
+static inline void lumen_form_link(const char *id,const char *label,const char *detail) {
+ lumen_form_link_icon(id,label,detail,-1);
 }
 static void lumen_component_button(const char *id,const char *label,int primary) {
  lumen_cmd("component_button",28,0,544,50);
@@ -410,6 +415,12 @@ static inline void lumen_toggle_control(const char *id,int x,int y,int checked,i
 }
 static inline void lumen_toggle_action(const char *id,int x,int y,int checked) {
  lumen_toggle_control(id,x,y,checked,0);
+}
+static inline void lumen_switch_row(const char *id,int x,int y,int w,int h,const char *label,int checked) {
+ lumen_cmd("switch_row",x,y,w,h);
+ fputs(",\"id\":",stdout);lumen_json(id);
+ fputs(",\"text\":",stdout);lumen_json(label);
+ printf(",\"checked\":%d}",!!checked);
 }
 static inline void lumen_nested_toggle(const char *id,int x,int y,int checked) {
  lumen_toggle_control(id,x,y,checked,1);

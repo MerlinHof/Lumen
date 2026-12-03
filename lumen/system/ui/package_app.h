@@ -121,21 +121,23 @@ static struct {
     int active,index,page,pages,owner;
     char title[128];
 } package_form={.owner=-1};
-static int package_form_row(int height) {
+static int package_form_row_gap(int height,int gap) {
     if(package_form.active && package_component_top+height>729) {
         package_form.index++;
         package_component_top=141;
     }
     int top=package_component_top;
-    package_component_top+=height+12;
+    package_component_top+=height+gap;
     return (!package_form.active || package_form.index==package_form.page) && top+height<=HEIGHT-8 ? top : -1;
 }
+static int package_form_row(int height) { return package_form_row_gap(height,12); }
 static char package_focused_component[64];
-enum { COMPONENT_BUTTON, COMPONENT_FIELD, COMPONENT_TOGGLE, COMPONENT_CHECKBOX, COMPONENT_SEGMENTS, COMPONENT_FLOW, COMPONENT_EDITOR_LINE, COMPONENT_NESTED_TOGGLE, COMPONENT_SLIDER };
+enum { COMPONENT_BUTTON, COMPONENT_FIELD, COMPONENT_TOGGLE, COMPONENT_CHECKBOX, COMPONENT_SEGMENTS, COMPONENT_FLOW, COMPONENT_EDITOR_LINE, COMPONENT_NESTED_TOGGLE, COMPONENT_SLIDER, COMPONENT_APP_TILE };
 static struct {
     int active,owner,value;
     char id[64];
 } package_slider;
+static int overlay_slider_preview=-1;
 static int slider_track_start(int x,int w,int wide) { return wide ? x+10 : x+w/2+2; }
 static int slider_track_end(int x,int w,int wide) { return wide ? x+w-10 : x+w-76; }
 static int slider_value_at(const PackageComponent *c,int x) {
@@ -248,6 +250,19 @@ static int package_position(Json *j,int item,const char *key,int extent,int rela
     int token=json_get(j,item,key);
     return token<0 ? 0 : package_position_value(json_number(j,token),extent);
 }
+static void package_labeled_switch(int x,int y,int w,int h,const char *label,int on) {
+    int sy=y+(h-SWITCH_HEIGHT)/2,before=widget_count;
+    region(x,y,w,h);
+    if(widget_count>before) {
+        Widget *target=&widgets[widget_count-1];
+        target->radius=RADIUS_MEDIUM;
+        target->paint_x=x;target->paint_y=sy+ui_y_offset;
+        target->paint_w=SWITCH_WIDTH;target->paint_h=SWITCH_HEIGHT;
+    }
+    switch_track(x,sy,on);
+    int offset=SWITCH_WIDTH+SWITCH_LABEL_GAP;
+    type_label(x+offset,y,w-offset,h,label,UI_BODY);
+}
 static void package_paint_frame_mode(const char *text,int mode) {
     Json j;if(!json_parse(&j,text,package_tokens,32768))return;
     int relative=package_value(&j,0,"geometry")==1;
@@ -351,6 +366,19 @@ static void package_paint_frame_mode(const char *text,int mode) {
             }
             continue;
         }
+        if(!strcmp(type,"switch_row")) {
+            if(x<0 || y<STATUS_HEIGHT || w<126 || h<44 || w>WIDTH-x || h>HEIGHT-y ||
+               package_component_count>=PACKAGE_COMPONENT_LIMIT)continue;
+            PackageComponent *component=&package_components[package_component_count];
+            json_string(&j,json_get(&j,item,"id"),component->id,sizeof(component->id));
+            if(!*component->id)continue;
+            component->left=x;component->top=y;component->width=w;component->height=h;
+            component->kind=COMPONENT_TOGGLE;
+            component->checked=!!package_value(&j,item,"checked");
+            package_labeled_switch(x,y,w,h,label,component->checked);
+            package_component_count++;
+            continue;
+        }
         if(!strcmp(type,"icon_action") || !strcmp(type,"button_action") || !strcmp(type,"toggle_action") || !strcmp(type,"icon_control")) {
             int is_icon=!strcmp(type,"icon_action"),is_toggle=!strcmp(type,"toggle_action");
             int is_control=!strcmp(type,"icon_control"),id=package_value(&j,item,"icon");
@@ -401,14 +429,15 @@ static void package_paint_frame_mode(const char *text,int mode) {
             if(!*id || (enabled && (value<min || value>max)))continue;
             if(enabled && package_slider.active && package_slider.owner==(int)active_app() && !strcmp(package_slider.id,id))
                 value=package_slider.value;
+            if(enabled && mode==PACKAGE_PAINT_OVERLAY && overlay_slider_preview>=min &&
+               overlay_slider_preview<=max && !strcmp(id,"brightness"))
+                value=overlay_slider_preview;
             int wide=!!package_value(&j,item,"wide");
             int start=slider_track_start(x,w,wide),end=slider_track_end(x,w,wide);
             int middle=y+h/2;
             if(enabled) {
                 int knob=start+(end-start)*(value-min)/(max-min);
-                if(mode==PACKAGE_PAINT_OVERLAY)
-                    ui_paint_surface(start,middle-3,end-start,6,3,255,1);
-                else ui_paint_surface(start,middle-2,end-start,4,2,176,-1);
+                ui_paint_surface(start,middle-2,end-start,4,2,176,-1);
                 if(knob>start)ui_paint_surface(start,middle-2,knob-start,4,2,0,-1);
                 aa_disc(knob,middle,8,0);
                 snprintf(display,sizeof(display),"%d%s",value,suffix);
@@ -419,8 +448,7 @@ static void package_paint_frame_mode(const char *text,int mode) {
                     snprintf(c->id,sizeof(c->id),"%s",id);
                 }
             } else {
-                if(mode!=PACKAGE_PAINT_OVERLAY)
-                    ui_paint_surface(start,middle-2,end-start,4,2,215,-1);
+                ui_paint_surface(start,middle-2,end-start,4,2,215,-1);
                 json_string(&j,json_get(&j,item,"unavailable"),display,sizeof(display));
             }
             if(wide)continue;
@@ -483,9 +511,9 @@ static void package_paint_frame_mode(const char *text,int mode) {
         int choice=!strcmp(type,"form_choice"),link=!strcmp(type,"form_link");
         if(component_kind || choice || link || !strcmp(type,"component_button")) {
             int field=component_kind==COMPONENT_FIELD;
-            int height=field ? 70 : link ? 64 : 50;
+            int height=field ? 70 : link ? 76 : 50;
             if(!package_component_layout || ((choice || link) && !package_form.active))continue;
-            int top=package_form_row(height);
+            int top=package_form_row_gap(height,link ? 0 : 12);
             if(top<0 || package_component_count>=PACKAGE_COMPONENT_LIMIT)continue;
             PackageComponent *component=&package_components[package_component_count];
             json_string(&j,json_get(&j,item,"id"),component->id,sizeof(component->id));
@@ -501,7 +529,9 @@ static void package_paint_frame_mode(const char *text,int mode) {
             } else if(link) {
                 char detail[256];
                 json_string(&j,json_get(&j,item,"detail"),detail,sizeof(detail));
-                ListLayout row=list_row(28,top,544,height,-1,62,label,detail,ui_font(UI_PRIMARY),1);
+                int leading=json_get(&j,item,"leading_icon")>=0 ? package_value(&j,item,"leading_icon") : -1;
+                if(leading<0 || leading>IC_LAST)leading=-1;
+                ListLayout row=list_row(28,top,544,height,leading,62,label,detail,ui_font(UI_PRIMARY),1);
                 icon(526,row.action_y,IC_NEXT);
             } else if(field) {
                 json_string(&j,json_get(&j,item,"value"),component->value,sizeof(component->value));
@@ -511,10 +541,12 @@ static void package_paint_frame_mode(const char *text,int mode) {
                 region(28,component->top,544,height);
             } else if(component_kind!=COMPONENT_BUTTON) {
                 int y=component->top;
-                type_label(28,y,450,height,label,UI_BODY);
-                if(component_kind==COMPONENT_TOGGLE)toggle(502,y+5,component->checked);
-                else checkbox(536,y+10,component->checked);
-                region(28,y,544,height);
+                if(component_kind==COMPONENT_TOGGLE)
+                    package_labeled_switch(28,y,544,height,label,component->checked);
+                else {
+                    type_label(28,y,450,height,label,UI_BODY);
+                    checkbox(536,y+10,component->checked);region(28,y,544,height);
+                }
             } else button_h(28,component->top,544,height,label,package_value(&j,item,"primary"));
             package_component_count++;continue;
         }
@@ -655,7 +687,7 @@ static void package_paint_frame_mode(const char *text,int mode) {
                     json_string(&j,json_get(&j,item,"id"),component->id,sizeof(component->id));
                     if(*component->id && h>=44) {
                         component->left=x;component->top=y;component->width=w;component->height=h;
-                        component->kind=COMPONENT_BUTTON;package_component_count++;
+                        component->kind=COMPONENT_APP_TILE;package_component_count++;
                     }
                 }
             }
@@ -767,7 +799,12 @@ static void package_paint_frame_mode(const char *text,int mode) {
         else if(!strcmp(type,"toggle"))toggle(x,y,package_value(&j,item,"value"));
         else if(!strcmp(type,"dropdown"))dropdown_button(x,y,w,h,label);
         else if(!strcmp(type,"select")){char value[256];json_string(&j,json_get(&j,item,"value"),value,sizeof(value));select_row17(y,label,value);}
-        else if(!strcmp(type,"icon"))icon_button(x,y,package_value(&j,item,"icon"));
+        else if(!strcmp(type,"icon")) {
+            int id=package_value(&j,item,"icon");
+            if(mode==PACKAGE_PAINT_OVERLAY && package_value(&j,item,"ink")==255)
+                icon_sized_tone(x+4,y+4,id,36,255);
+            else icon_button(x,y,id);
+        }
         else if(!strcmp(type,"hit"))region(x,y,w,h);
         else if(!strcmp(type,"surface")) {
             int radius=package_position(&j,item,"radius",WIDTH,relative);
@@ -934,6 +971,12 @@ static int package_ui_input(const Input*in) {
                 return 2;
             }
             if(in->kind==INPUT_HOLD && component->kind!=COMPONENT_EDITOR_LINE) {
+                if(component->kind==COMPONENT_APP_TILE) {
+                    // Child processes open their menus asynchronously. Consume
+                    // this gesture's UP even if the request hasn't arrived yet.
+                    app_tile_hold_release=1;
+                    pressed=-1;
+                }
                 package_component_event(component->id,"long_pressed",NULL);
                 return 2;
             }
@@ -1201,7 +1244,9 @@ static void package_dispatch_request(const char *message) {
                 const PackageComponent *component=&package_components[i];
                 if(strcmp(component->id,anchor))continue;
                 width=280;
-                x=component->left+component->width-width;
+                x=component->kind==COMPONENT_APP_TILE ?
+                    component->left+(component->width-width)/2 :
+                    component->left+component->width-width;
                 if(x<12)x=12;
                 int rows=count>14 ? 14 : count;
                 int height=rows*48+10+(count>rows ? 44 : 0);
@@ -1287,7 +1332,11 @@ static void package_dispatch_request(const char *message) {
         for(int i=0;i<PROVIDER_COUNT;i++) {
             if(strcmp(role,package_provider_names[i]))continue;
             int provider=app_package_find(app_package_provider((PackageProvider)i));
-            if(app_package_foreground(provider))app_send(&(AppIntent){.app=provider,.kind=INTENT_OPEN});
+            if(app_package_foreground(provider)) {
+                AppIntent intent={.app=provider,.kind=INTENT_OPEN};
+                if(i==PROVIDER_FILE_TRANSFER)snprintf(intent.text,sizeof(intent.text),"web-interface");
+                app_send(&intent);
+            }
             break;
         }
     }
