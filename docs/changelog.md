@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.8
+
+- [Stability and polish](releases/8.8.md): wireless update hardening and a sharper monochrome Control Center.
+
 ## 8.7
 
 - Supply the numeric manifest field expected by the legacy wireless updater.

@@ -6,8 +6,8 @@
 
 An illustrated Home, a shared Reader, and useful tools for a paper screen.
 
-[**Download 8.1**](https://github.com/MerlinHof/Lumen/releases/tag/v8.1) ·
-[Release notes](docs/releases/8.1.md) ·
+[**Download latest stable**](https://github.com/MerlinHof/Lumen/releases/latest) ·
+[Release notes](docs/releases/8.8.md) ·
 [Installation](docs/installation.md) ·
 [Build](docs/building.md) ·
 [Agent guide](AGENTS.md)
@@ -67,16 +67,14 @@ Online features depend on their providers. Home Assistant and OpenAI use your
 own server or account configuration. The calendar is local. Timers provide a
 visual interruption while LUMEN is awake and cannot wake the Kindle from deep sleep.
 
-## What's new in 8.1
+## What's new in 8.8
 
-- The emulator sends smaller display updates and uses smooth scaling for
-  high-density previews. [Emulator guide](tools/emulator.md)
-- Settings groups Wi-Fi and Bluetooth in separate tabs. Appearance
-  brightness and Reader font size use the shared system slider.
-- Wireless packages have reproducible checksums. System Update offers an
-  opt-in beta channel.
+- A sharper, mostly black-and-white Control Center with a coarser checkerboard,
+  redrawn Home and Dark Mode icons, and a shortcut to the main Settings page.
+- Better recovery if a wireless update is interrupted, and validation before
+  release that checks compatibility with older updaters.
 
-[Full 8.1 release notes](docs/releases/8.1.md) · [Version history](docs/changelog.md)
+[Full 8.8 release notes](docs/releases/8.8.md) · [Version history](docs/changelog.md)
 
 <table>
 <tr>
@@ -96,7 +94,7 @@ visual interruption while LUMEN is awake and cannot wake the Kindle from deep sl
 Each individual screen is 600 × 800 pixels. They are software previews;
 physical E-Ink appearance and response time depend on the Kindle.*
 
-## Install LUMEN 8.1
+## Install LUMEN
 
 Already running LUMEN? Use **Settings → System → Update** on the Kindle. The steps below cover first installation and USB recovery.
 
@@ -107,7 +105,7 @@ The 2026 Kindle Basic and other Kindle models are pending physical validation.
 A compatible jailbreak, the Kindle .sh launcher and FBInk must already be
 installed. LUMEN's installer checks these prerequisites.
 
-1. [Download LUMEN-8.1.zip](https://github.com/MerlinHof/Lumen/releases/download/v8.1/LUMEN-8.1.zip)
+1. Download the full LUMEN ZIP from the [latest stable release](https://github.com/MerlinHof/Lumen/releases/latest)
    and extract the complete folder.
 2. Connect the prepared Kindle over USB.
 3. Open **Install-LUMEN.command** on macOS, or run the Python installer with

@@ -28,16 +28,39 @@ assert not(root/'tmp/lumen-session').exists()
 # The restart supervisor may hold the screen during installation, then releases
 # that hold before the trial process takes input.
 update=root/'mnt/us/lumen/.update';update.mkdir(exist_ok=True)
-(update/'system-ready').touch();(update/'system-trial').touch()
+(update/'system-ready').touch()
+installer=update/'system-installer'
+installer.write_text('#!/bin/sh\n[ "$1" = --system-maintenance ] || exit 1\ntouch .update/system-trial\n')
 native=root/'mnt/us/lumen/bin/lumen'
-native.write_text('#!/bin/sh\necho native-started >> "$LAUNCH_ACTIONS"\n')
+native.write_text('#!/bin/sh\ntest -f .update/system-starting || exit 98\necho native-started >> "$LAUNCH_ACTIONS"\n')
 (root/'actions').write_text('')
 subprocess.run(['/bin/sh',str(f)],env=env,timeout=10,check=True)
 log=(root/'actions').read_text()
 start=log.index('native-started')
 hold=log.index('preventScreenSaver 1')
 assert hold<start and 'preventScreenSaver 0' in log[hold:start]
-(update/'system-ready').unlink();(update/'system-trial').unlink()
+assert not (update/'system-starting').exists()
+(update/'system-ready').unlink();(update/'system-trial').unlink();installer.unlink()
+
+# A missing primary helper must not boot a potentially mixed runtime.
+fallback=update/'system-previous/lumen/bin/lumen'
+fallback.parent.mkdir(parents=True)
+fallback.write_text('''#!/bin/sh
+[ "$1" = --system-rollback ] || exit 1
+echo rolled-back >> "$LAUNCH_ACTIONS"
+cat > bin/lumen <<'NATIVE'
+#!/bin/sh
+echo previous-runtime-started >> "$LAUNCH_ACTIONS"
+NATIVE
+rm -f .update/system-journal .update/system-trial
+''')
+(update/'system-journal').touch()
+native.write_text('#!/bin/sh\necho mixed-runtime-started >> "$LAUNCH_ACTIONS"\nexit 99\n')
+(root/'actions').write_text('')
+subprocess.run(['/bin/sh',str(f)],env=env,timeout=10,check=True)
+log=(root/'actions').read_text()
+assert 'rolled-back' in log and 'previous-runtime-started' in log and 'mixed-runtime-started' not in log
+assert not (update/'system-journal').exists()
 # Existing pauses are not ours; reused PIDs must never be resumed.
 (root/'tmp/lumen-session').mkdir();(root/'actions').write_text('')
 (root/'proc/999998/status').write_text('State:\tT (stopped)\n')

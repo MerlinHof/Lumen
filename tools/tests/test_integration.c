@@ -492,7 +492,14 @@ int main(int argc, char **argv) {
     int quick_process=package_overlays[quick_slot].process;
     for(int i=0;i<200 && !*app_overlay_frame(quick_process);i++){usleep(3000);package_overlay_poll(quick_process);}
     assert(strstr(app_overlay_frame(quick_process),"Kontrollzentrum"));
-    ui_draw();tap17(535,100);
+    int hatch_top=package_overlays[quick_slot].bounds.y+package_overlays[quick_slot].bounds.h;
+    memset(ui_pixels,191,sizeof(ui_pixels));
+    status_sheet_hatch(hatch_top);
+    assert(ui_pixels[(hatch_top-1)*WIDTH+2]==191);
+    for(int y=0;y<4;y++)for(int x=0;x<8;x++)
+        assert(ui_pixels[(hatch_top+y)*WIDTH+x]==((((x/2)^(y/2))&1) ? 0 : 191));
+    shot17("control-center");
+    tap17(535,100);
     assert(package_overlay_front(0)<0);
     assert(package_pager.count>1 && package_pager.page==0);
     int home_dots = pager_dot_start(PAGER_X,PAGER_W,package_pager.count);
@@ -531,7 +538,15 @@ int main(int argc, char **argv) {
     activate_app(app_package_find("lumen.settings"));settle_app();ui_draw();
     tap17(530,134+3*72+30);
     assert(active_app()==app_package_find("lumen.settings") && strstr(app_process_frame(),"Apps verwalten"));
-    tap17(20,20);assert(strstr(app_process_frame(),"Einstellungen"));
+    tap17(quick_x,25);
+    quick_slot=package_overlay_front(0);
+    assert(quick_slot>=0 && package_overlays[quick_slot].owner==-1);
+    quick_process=package_overlays[quick_slot].process;
+    for(int i=0;i<200 && !*app_overlay_frame(quick_process);i++){usleep(3000);package_overlay_poll(quick_process);}
+    assert(strstr(app_overlay_frame(quick_process),"Einstellungen"));
+    tap17(444,386);
+    assert(package_overlay_front(0)<0 && active_app()==app_package_find("lumen.settings") &&
+           strstr(app_process_frame(),"\"back\":false") && strstr(app_process_frame(),"Einstellungen"));
     tap17(530,235);tap17(490,150);
     assert(strstr(app_process_frame(),"Automatisch sperren"));
     tap17(480,225);

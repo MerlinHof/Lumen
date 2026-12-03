@@ -399,7 +399,9 @@ static void package_paint_frame_mode(const char *text,int mode) {
             int middle=y+h/2;
             if(enabled) {
                 int knob=start+(end-start)*(value-min)/(max-min);
-                ui_paint_surface(start,middle-2,end-start,4,2,176,-1);
+                if(mode==PACKAGE_PAINT_OVERLAY)
+                    ui_paint_surface(start,middle-3,end-start,6,3,255,1);
+                else ui_paint_surface(start,middle-2,end-start,4,2,176,-1);
                 if(knob>start)ui_paint_surface(start,middle-2,knob-start,4,2,0,-1);
                 aa_disc(knob,middle,8,0);
                 snprintf(display,sizeof(display),"%d%s",value,suffix);
@@ -410,7 +412,8 @@ static void package_paint_frame_mode(const char *text,int mode) {
                     snprintf(c->id,sizeof(c->id),"%s",id);
                 }
             } else {
-                ui_paint_surface(start,middle-2,end-start,4,2,215,-1);
+                if(mode!=PACKAGE_PAINT_OVERLAY)
+                    ui_paint_surface(start,middle-2,end-start,4,2,215,-1);
                 json_string(&j,json_get(&j,item,"unavailable"),display,sizeof(display));
             }
             if(wide)continue;

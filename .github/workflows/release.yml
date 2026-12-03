@@ -81,9 +81,8 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.number }}
         run: |
-          cd dist
-          sha256sum -c "LUMEN-$VERSION.zip.sha256"
-          python3 -c 'import hashlib,json,sys,pathlib; p=pathlib.Path("LUMEN-"+sys.argv[1]); m=json.loads(p.with_suffix(p.suffix+".wireless.json").read_text()); b=p.with_suffix(p.suffix+".lumen-system").read_bytes(); assert len(b)==m["size"] and hashlib.sha256(b).hexdigest()==m["sha256"]' "$VERSION"
+          (cd dist && sha256sum -c "LUMEN-$VERSION.zip.sha256")
+          python3 tools/verify-wireless-release.py "$VERSION" --tag "$LUMEN_RELEASE_TAG"
       - name: Publish verified update assets
         if: steps.version.outputs.publish == 'true'
         env:

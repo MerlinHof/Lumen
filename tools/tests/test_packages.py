@@ -25,11 +25,27 @@ assert (base/'lumen/bin/lumen').read_bytes()==new['lumen/bin/lumen']
 run('rollback')
 for rel,b in old.items():assert (base/rel).read_bytes()==b
 assert not(base/'lumen/fonts/new.ttf').exists()
-run('stage',a)
-env=dict(os.environ,LUMEN_TEST_UPDATE_CRASH='2');assert run('apply',ok=False,env=env)==73
-run('apply')
-for rel,b in old.items():assert (base/rel).read_bytes()==b
+update=base/'lumen/.update'
+for point in range(1,5):
+ run('stage',a)
+ env=dict(os.environ,LUMEN_TEST_UPDATE_CRASH=str(point));assert run('apply',ok=False,env=env)==73
+ if point==2:
+  journal=update/'system-journal';saved=journal.read_bytes()
+  # A torn final record must not silently count as a successful rollback.
+  before={rel:(base/rel).read_bytes() for rel in new if (base/rel).exists()}
+  journal.write_bytes(saved+b'1 lumen/bin/lume')
+  run('rollback',ok=False)
+  assert journal.exists() and (update/'system-previous/lumen/bin/lumen').is_file()
+  assert all((base/rel).read_bytes()==value for rel,value in before.items())
+  journal.write_bytes(saved)
+ run('apply')
+ for rel,b in old.items():assert (base/rel).read_bytes()==b
+ assert not (base/'lumen/fonts/new.ttf').exists()
 run('stage',a);run('apply');run('keep');run('apply')
+# Interruption after Keep has committed must not leave the trial stuck.
+(update/'system-trial').write_text('9.1')
+run('rollback')
+assert not (update/'system-trial').exists()
 for rel,b in new.items():assert(base/rel).read_bytes()==b
 for rel in ['lumen/data/private.txt','lumen/apps/user-app/custom.txt','documents/my-book.epub']:assert(base/rel).read_bytes()==old[rel]
 for bad in ['../escape','lumen/data/private.txt','lumen/apps/user-app/custom.txt']:

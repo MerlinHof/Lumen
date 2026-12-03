@@ -86,24 +86,44 @@ while :; do
     if [ -f .update/system-ready ]; then
         lipc-set-prop -i com.lab126.powerd preventScreenSaver 1
     fi
-    if [ -f .update/system-installer ] &&
-       { [ -f .update/system-ready ] || [ -f .update/system-journal ] || [ -f .update/system-starting ]; }; then
+    if [ -f .update/system-ready ] || [ -f .update/system-journal ] || [ -f .update/system-starting ]; then
         if [ -z "$updater" ]; then updater=$(mktemp /var/tmp/lumen-installer.XXXXXX) || exit 1; fi
-        cp .update/system-installer "$updater" && chmod 700 "$updater" || exit 1
-        if [ -f .update/system-starting ]; then
-            "$updater" --system-rollback || exit 1
+        if ! { cp .update/system-installer "$updater" && chmod 700 "$updater"; }; then
+            echo 'The staged installer could not be copied.'
+            if [ -f .update/system-journal ]; then
+                # A partially activated runtime must not launch. Restore it
+                # with the old executable preserved under the journal.
+                fallback=.update/system-previous/lumen/bin/lumen
+                [ -f "$fallback" ] || fallback=bin/lumen
+                if ! { cp "$fallback" "$updater" && chmod 700 "$updater" && "$updater" --system-rollback; }; then
+                    echo 'Update rollback failed; retaining recovery files.'
+                    exit 1
+                fi
+                recovered=1
+            fi
+            rm -f .update/system-ready .update/system-starting
+        elif [ -f .update/system-starting ]; then
+            if ! "$updater" --system-rollback; then
+                echo 'Update rollback failed; retaining recovery files.'
+                exit 1
+            fi
             rm -f .update/system-starting
             recovered=1
         elif ! "$updater" --system-maintenance; then
             echo 'Update failed, recovering previous runtime'
-            "$updater" --system-rollback || exit 1
+            if ! "$updater" --system-rollback; then
+                echo 'Update rollback failed; retaining recovery files.'
+                exit 1
+            fi
             rm -rf .update/system-stage
             rm -f .update/system-ready .update/system-installer
             recovered=1
         fi
     fi
     if [ -f .update/system-trial ]; then
-        : > .update/system-starting
+        # The marker must reach disk before attempting the new executable.
+        # A hard restart during the trial should restore the previous runtime.
+        { : > .update/system-starting && sync; } || exit 1
     fi
     lipc-set-prop -i com.lab126.powerd preventScreenSaver 0
     rollback_wireless || exit 1
@@ -116,8 +136,11 @@ while :; do
         fi
     fi
     # Keep the running executable off the USB volume.
-    cp /mnt/us/lumen/bin/lumen /var/tmp/lumen-native || exit 1
-    chmod 700 /var/tmp/lumen-native
+    if ! { cp /mnt/us/lumen/bin/lumen /var/tmp/lumen-native && chmod 700 /var/tmp/lumen-native; }; then
+        echo 'Could not prepare the LUMEN executable for launch.'
+        [ ! -f .update/system-starting ] || continue
+        exit 1
+    fi
     sh /mnt/us/lumen/ui-session.sh reassert
     LUMEN_UPDATE_RECOVERED="$recovered" /var/tmp/lumen-native &
     native_pid=$!

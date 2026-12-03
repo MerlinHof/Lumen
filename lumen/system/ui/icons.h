@@ -44,8 +44,9 @@ static void icon_native(int x, int y, int kind) {
         stroke(c,y+30,x+15,y+36,2);stroke(c,y+30,x+29,y+36,2);
         break;
     case IC_MOON:
-        ring(c,d,14,3);
-        disc(c+7,d-7,13,255);
+        /* A filled crescent: the intersecting discs meet at two tips. */
+        disc(c,d,16,0);
+        disc(c+9,d-7,14,255);
         break;
     case IC_BLUETOOTH:
         stroke(c,y+6,c,y+38,3);
@@ -78,10 +79,16 @@ static void icon_native(int x, int y, int kind) {
         else outline_surface(x+12,y+8,22,15,3,0);
         break;
     case IC_HOME:
-        stroke(x + 7, y + 20, c, y + 7, 3);
-        stroke(c, y + 7, x + 37, y + 20, 3);
-        icon_box(x + 11, y + 18, 22, 22);
-        rect(x + 19, y + 28, 6, 12, 255);
+        /* One gable outline, with the doorway open to the baseline. */
+        stroke(x+5,y+21,c,y+6,3);
+        stroke(c,y+6,x+39,y+21,3);
+        stroke(x+10,y+17,x+10,y+37,3);
+        stroke(x+34,y+17,x+34,y+37,3);
+        stroke(x+10,y+37,x+18,y+37,3);
+        stroke(x+26,y+37,x+34,y+37,3);
+        stroke(x+18,y+37,x+18,y+27,3);
+        stroke(x+18,y+27,x+26,y+27,3);
+        stroke(x+26,y+27,x+26,y+37,3);
         break;
     case IC_PLUS:
         stroke(c, d - 12, c, d + 12, 3);

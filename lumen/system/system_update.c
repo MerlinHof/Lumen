@@ -83,20 +83,48 @@ int system_update_stage(const char*archive,const char*version) {
 }
 /* Every original is durably copied before the write-ahead journal is committed.
  * Recovery is repeatable: backups are copied, never consumed during rollback. */
+struct Change { char rel[256]; int old, replace; };
+static int remove_marker(const char *file){return !unlink(file) || errno==ENOENT;}
 int system_update_rollback(void) {
- char journal[2048],backup[2048],trial[2048],ready[2048];path(journal,"system-journal");path(backup,"system-previous");path(trial,"system-trial");path(ready,"system-ready");
- FILE*f=fopen(journal,"rb");if(!f)return errno==ENOENT;
- int old,ok=1;char rel[256];
- while(fscanf(f,"%d %255s",&old,rel)==2) {
-   if(!runtime_path(rel)){ok=0;break;}
+ char journal[2048],backup[2048],trial[2048],ready[2048];
+ path(journal,"system-journal");path(backup,"system-previous");path(trial,"system-trial");path(ready,"system-ready");
+ FILE*f=fopen(journal,"rb");
+ if(!f) {
+   /* Keep commits by removing the journal before removing the trial marker. */
+   return errno==ENOENT && remove_marker(trial);
+ }
+ struct Change *changes=calloc(PACKAGE_FILES*2,sizeof(*changes));
+ if(!changes){fclose(f);return 0;}
+ int count=0,ok=1;char line[272];
+ /* Do not restore an incomplete journal or throw away its recovery files. */
+ while(fgets(line,sizeof(line),f)) {
+   size_t n=strlen(line);
+   if(n<4 || line[n-1]!='\n' || line[1]!=' ' || (line[0]!='0' && line[0]!='1') ||
+      n-3>255 || count>=PACKAGE_FILES*2){ok=0;break;}
+   line[n-1]=0;
+   if(!runtime_path(line+2)){ok=0;break;}
+   changes[count].old=line[0]=='1';
+   memcpy(changes[count++].rel,line+2,n-2);
+ }
+ if(ferror(f))ok=0;
+ fclose(f);
+ for(int i=0;ok && i<count;i++) {
+   const char *rel=changes[i].rel;
    char saved[2048],target[2048],tmp[2048];snprintf(saved,sizeof(saved),"%s/%s",backup,rel);
    snprintf(target,sizeof(target),"%s/../../%s",data_root,rel);snprintf(tmp,sizeof(tmp),"%s.new",target);
-   if(old){if(!package_copy(saved,tmp) || rename(tmp,target)){ok=0;break;}}
-   else if(unlink(target) && errno!=ENOENT){ok=0;break;}
+   if(changes[i].old){if(!package_copy(saved,tmp) || rename(tmp,target)){ok=0;break;}}
+   else if(!remove_marker(target)){ok=0;break;}
  }
- if(ferror(f))ok=0;fclose(f);sync();
- if(ok){unlink(journal);sync();unlink(trial);unlink(ready);package_remove(backup);char helper[2048];path(helper,"system-installer");unlink(helper);}
- return ok;
+ free(changes);
+ if(!ok || !remove_marker(trial) || !remove_marker(ready))return 0;
+ /* Persist the restored files and clear activation markers before committing
+  * rollback. Never discard the backups if removing the journal fails. */
+ sync();
+ if(!remove_marker(journal))return 0;
+ sync();
+ package_remove(backup);
+ char helper[2048];path(helper,"system-installer");unlink(helper);
+ return 1;
 }
 int system_update_keep(void) {
  if(!system_update_trial())return 0;
@@ -118,7 +146,7 @@ int system_update_maintenance(void) {
  Package*p=calloc(1,sizeof(*p));if(!p)return 0;
  snprintf(manifest,sizeof(manifest),"%s/manifest.json",stage);
  if(!read_manifest(manifest,p) || strcmp(p->format,"lumen-system-1")){free(p);return 0;}
- struct Change{char rel[256];int old;} changes[PACKAGE_FILES*2];int count=0,ok=1;
+ struct Change changes[PACKAGE_FILES*2];int count=0,ok=1;
  for(int i=0;i<p->count;i++) {
    char target[2048],actual[65],source[2048];PackageFile*r=&p->files[i];
    if(!runtime_path(r->path)){ok=0;break;}
@@ -129,13 +157,13 @@ int system_update_maintenance(void) {
    if(!package_mkdirs(parent)){ok=0;break;}
    if(package_sha256(target,actual) && !strcmp(actual,r->sha256))continue;
    struct stat st;int old=!lstat(target,&st);if(old && !S_ISREG(st.st_mode)){ok=0;break;}
-   snprintf(changes[count].rel,256,"%s",r->path);changes[count++].old=old;
+   snprintf(changes[count].rel,256,"%s",r->path);changes[count].old=old;changes[count++].replace=1;
  }
  for(unsigned i=0;ok && i<sizeof(runtime_files)/sizeof(*runtime_files);i++) {
    int found=0;for(int j=0;j<p->count;j++)if(!strcmp(runtime_files[i],p->files[j].path))found=1;
    if(found)continue;char file[2048];snprintf(file,sizeof(file),"%s/../../%s",data_root,runtime_files[i]);
    if(access(file,F_OK))continue;if(count>=PACKAGE_FILES*2){ok=0;break;}
-   snprintf(changes[count].rel,256,"%s",runtime_files[i]);changes[count++].old=1;
+   snprintf(changes[count].rel,256,"%s",runtime_files[i]);changes[count].old=1;changes[count++].replace=0;
  }
  package_remove(backup);
  char log[PACKAGE_FILES*2*272];size_t used=0;
@@ -150,8 +178,8 @@ int system_update_maintenance(void) {
    char target[2048],source[2048],parent[2048];snprintf(target,sizeof(target),"%s/../../%s",data_root,changes[i].rel);snprintf(source,sizeof(source),"%s/%s",stage,changes[i].rel);
    snprintf(parent,sizeof(parent),"%s",target);char*slash=strrchr(parent,'/');*slash=0;
    if(!package_mkdirs(parent)){ok=0;break;}
-   if(!access(source,F_OK)){if(rename(source,target))ok=0;}
-   else if(unlink(target) && errno!=ENOENT)ok=0;
+   if(changes[i].replace){if(rename(source,target))ok=0;}
+   else if(!remove_marker(target))ok=0;
 #ifdef LUMEN_HOST
    const char*fail=getenv("LUMEN_TEST_UPDATE_CRASH");if(fail&&atoi(fail)==i+1)_exit(73);
 #endif
