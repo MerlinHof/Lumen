@@ -35,6 +35,9 @@ def run(http=False,native_only=False):
     power=OUT/'power-button'
     subprocess.run(['clang','-O1','-g','-fsanitize=address,undefined','tools/tests/test_power_button.c','-o',str(power)],check=True)
     subprocess.run([str(power)],check=True)
+    device_poll=OUT/'device-poll'
+    subprocess.run(['clang','-O1','-g','-fsanitize=address,undefined','tools/tests/test_device_poll.c','-o',str(device_poll)],check=True)
+    subprocess.run([str(device_poll)],check=True)
     battery=OUT/'battery-warning'
     subprocess.run(['clang','-O1','-g','-fsanitize=address,undefined','tools/tests/test_battery_warning.c','-o',str(battery)],check=True)
     subprocess.run([str(battery)],check=True)

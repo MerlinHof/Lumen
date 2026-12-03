@@ -1,7 +1,7 @@
 #include "lumen_app.h"
 #include "lumen_device_preferences.h"
 
-enum {HOME,WIFI,APPEARANCE,TIME,APPS,SYSTEM,WEB,WEB_OPTIONS,BATTERY};
+enum {HOME,WIFI,APPEARANCE,TIME,APPS,SYSTEM,WEB,BATTERY=8};
 #define PREFERENCE_NAME(name, option) name,
 static const char *const preference_names[]={LUMEN_DEVICE_PREFERENCES(PREFERENCE_NAME)};
 #undef PREFERENCE_NAME
@@ -27,7 +27,6 @@ static const char *name(int target) {
         {"Darstellung","Appearance","Apparence"},{"Datum & Uhrzeit","Date & time","Date et heure"},
         {"Apps verwalten","Manage apps","Gérer les apps"},{"System","System","Système"},
         {"Weboberfläche","Web Interface","Interface web"},[BATTERY]={"Akku","Battery","Batterie"}};
-    if(target==WEB_OPTIONS)target=WEB;
     return word(names[target][0],names[target][1],names[target][2]);
 }
 static const char *enable_label(void) {return word("Aktivieren","Enable","Activer");}
@@ -53,7 +52,7 @@ static void load(void) {
         request("wifi_list",number,2);
     }
     else if(screen==APPS)request("apps",number,3);
-    else if(screen==WEB || screen==WEB_OPTIONS)web_request("status","");
+    else if(screen==WEB)web_request("status","");
     else if(screen==SYSTEM && tab==1)request("storage","",4);
     else if(screen==BATTERY)request("battery","",7);
     else request("state","",1);
@@ -230,44 +229,67 @@ static void duration_label(char *text,size_t size,int minutes) {
     else if(minutes>=60)snprintf(text,size,"%d h %02d min",minutes/60,minutes%60);
     else snprintf(text,size,"%d min",minutes);
 }
+static int battery_chart_y(int level) {
+    if(level<0)level=0;
+    if(level>100)level=100;
+    return 463-level*128/100;
+}
 static void draw_battery(void) {
     char value[64];
     if(battery_level>=0)snprintf(value,sizeof(value),"%d%%",battery_level);
     else snprintf(value,sizeof(value),"—");
-    lumen_text(28,134,220,53,value,PAINT_TITLE,0,1);
-    lumen_text(28,188,220,34,battery_charging ? word("Wird geladen","Charging","En charge") :
+    ui_paint_icon_button(28,124,IC_BATTERY);
+    lumen_text(83,122,178,54,value,PAINT_TITLE,0,1);
+    lumen_text(83,174,178,34,battery_charging ? word("Wird geladen","Charging","En charge") :
                word("Akkustand","Battery level","Niveau de batterie"),PAINT_SECONDARY,-1,1);
     if(battery_remaining>=0)duration_label(value,sizeof(value),battery_remaining);
-    else snprintf(value,sizeof(value),"%s",word("Noch nicht verfügbar","Not available yet","Pas encore disponible"));
-    lumen_text(262,136,310,49,value,PAINT_HEADING,0,1);
-    lumen_text(262,188,310,34,word("Geschätzte Restlaufzeit","Estimated time remaining","Autonomie estimée"),PAINT_SECONDARY,-1,1);
-    toggle_row_plain("low_battery_warnings",247,word("Warnungen bei niedrigem Akkustand",
-        "Low battery warnings","Alertes de batterie faible"),low_battery_warnings);
-    lumen_list_divider(28,322,572);
-    lumen_text(28,345,544,42,word("Akkuverlauf","Battery history","Historique de la batterie"),PAINT_HEADING,0,1);
-    ui_paint_line(68,408,557,408,1,218);ui_paint_line(68,508,557,508,1,218);
-    lumen_text_right(28,393,38,28,"100",PAINT_SECONDARY);
-    lumen_text_right(28,495,38,28,"0",PAINT_SECONDARY);
-    time_t now=time(NULL);
-    for(int i=0;i<7;i++) {
-        int x=100+i*70;
-        time_t date=now-(6-i)*86400;struct tm day;
-        if(gmtime_r(&date,&day)){snprintf(value,sizeof(value),"%02d",day.tm_mday);lumen_text(x-25,510,50,27,value,PAINT_SECONDARY,-1,0);}
-        if(!battery_received || battery_last[i]<0)continue;
-        int low=508-battery_low[i],high=508-battery_high[i],current=508-battery_last[i];
-        if(high<low)ui_paint_surface(x-6,high,12,low-high,5,170,-1);
-        ui_paint_ellipse(x,current,4,4,0);
+    else snprintf(value,sizeof(value),"—");
+    lumen_text(304,122,268,54,value,PAINT_TITLE,0,1);
+    lumen_text(304,174,268,34,word("Geschätzte Restlaufzeit","Estimated time remaining","Autonomie estimée"),PAINT_SECONDARY,-1,1);
+    if(battery_received && battery_remaining<0 && !battery_charging)
+        lumen_text(28,220,544,29,word("Für die Schätzung fehlen noch Entladedaten.",
+            "The estimate needs more unplugged history.","L’estimation nécessite davantage de données hors charge."),PAINT_SECONDARY,-1,1);
+    lumen_list_divider(28,267,572);
+    lumen_text(28,281,544,39,word("Akkuverlauf","Battery history","Historique de la batterie"),PAINT_HEADING,0,1);
+    int has_history=0;
+    for(int i=0;battery_received && i<7;i++)has_history|=battery_last[i]>=0;
+    if(has_history) {
+        const int ticks[]={100,50,0};
+        const char *tick_labels[]={"100%","50%","0%"};
+        for(int i=0;i<3;i++) {
+            int y=battery_chart_y(ticks[i]);
+            ui_paint_line(84,y,561,y,1,218);
+            lumen_text_right(28,y-13,48,26,tick_labels[i],PAINT_SECONDARY);
+        }
+        time_t now=time(NULL);
+        for(int i=0;i<7;i++) {
+            int x=110+i*69;
+            time_t date=now-(6-i)*86400;struct tm day;
+            if(gmtime_r(&date,&day)) {
+                snprintf(value,sizeof(value),"%02d",day.tm_mday);
+                lumen_text(x-25,465,50,28,value,PAINT_SECONDARY,-1,0);
+            }
+            if(battery_last[i]<0)continue;
+            int low=battery_chart_y(battery_low[i]),high=battery_chart_y(battery_high[i]);
+            if(high<low)ui_paint_surface(x-6,high,12,low-high,5,170,-1);
+            ui_paint_ellipse(x,battery_chart_y(battery_last[i]),4,4,0);
+        }
+    } else {
+        lumen_wrapped(28,334,544,65,word("Noch kein Akkuverlauf verfügbar.",
+            "No battery history yet.","Pas encore d’historique de batterie."),PAINT_SECONDARY,2);
     }
-    lumen_list_divider(28,557,572);
-    duration_label(value,sizeof(value),battery_awake);
-    lumen_text(28,572,450,42,word("Wachzeit · letzte 7 Tage","Awake · last 7 days","Éveil · 7 derniers jours"),PAINT_BODY,0,1);
-    lumen_text_right(370,572,202,42,value,PAINT_HEADING);
-    duration_label(value,sizeof(value),battery_day_awake[6]);
-    lumen_text(28,620,450,38,word("Heute","Today","Aujourd’hui"),PAINT_SECONDARY,-1,1);
-    lumen_text_right(370,620,202,38,value,PAINT_SECONDARY);
-    if(battery_remaining<0 && !battery_charging)
-        lumen_wrapped(28,688,544,66,word("Für die Schätzung fehlen noch Entladedaten.",
-            "The estimate needs more unplugged history.","L’estimation nécessite davantage de données hors charge."),PAINT_SECONDARY,3);
+    lumen_list_divider(28,508,572);
+    if(battery_received)duration_label(value,sizeof(value),battery_awake);
+    else snprintf(value,sizeof(value),"—");
+    lumen_text(28,524,340,36,word("Wachzeit · letzte 7 Tage","Awake · last 7 days","Éveil · 7 derniers jours"),PAINT_BODY,0,1);
+    lumen_text_right(381,524,191,36,value,PAINT_HEADING);
+    if(battery_received)duration_label(value,sizeof(value),battery_day_awake[6]);
+    else snprintf(value,sizeof(value),"—");
+    lumen_text(28,565,340,34,word("Heute","Today","Aujourd’hui"),PAINT_SECONDARY,-1,1);
+    lumen_text_right(381,565,191,34,value,PAINT_SECONDARY);
+    lumen_list_divider(28,617,572);
+    toggle_row_plain("low_battery_warnings",631,word("Warnungen bei niedrigem Akkustand",
+        "Low battery warnings","Alertes de batterie faible"),low_battery_warnings);
 }
 static void draw_system(void) {
     const char *tabs[]={word("Update","Update","Mise à jour"),word("Speicher","Storage","Stockage"),
@@ -344,12 +366,12 @@ static void draw_content(void) {
             word("Akkustand, Verlauf und Warnungen","Charge, history and warnings","Charge, historique et alertes"),
             word("Dateien übertragen und Browser verbinden","Transfer files and pair a browser","Transférer des fichiers et connecter un navigateur"),
             word("Speicher, Version und Konfiguration","Storage, updates and configuration","Stockage, mises à jour et configuration")};
-        static const int icons[]={IC_WIFI,IC_BRIGHTNESS,IC_CLOCK,IC_GRID,IC_BATTERY,IC_GLOBE,IC_SETTINGS};
+        static const int icons[]={IC_WIFI,IC_BRIGHTNESS,IC_CLOCK,IC_GRID,IC_BATTERY,IC_WEB,IC_SETTINGS};
         for(size_t i=0;i<sizeof(section_screens)/sizeof(*section_screens);i++)
             lumen_form_link_icon(section_ids[i],name(section_screens[i]),hints[i],icons[i]);
         return;
     }
-    if(screen==WEB || screen==WEB_OPTIONS){draw_web_interface();return;}
+    if(screen==WEB){draw_web_interface();return;}
     ui_paint_heading(name(screen),0);
     if(screen==WIFI) {
         const char *tabs[]={word("WLAN","Wi-Fi","Wi-Fi"),"Bluetooth"};
@@ -418,15 +440,7 @@ static int component_input(void) {
             if(!strcmp(id,section_ids[i])){show(section_screens[i]);return 1;}
     }
     if(screen==WEB) {
-        if(clicked && !strcmp(id,"settings"))show(WEB_OPTIONS);
-        else if(changed && !strcmp(id,"server"))web_request(value[0]=='1' ? "start" : "stop","");
-        return 1;
-    }
-    if(screen==WEB_OPTIONS) {
-        if((!strcmp(id,"port") || !strcmp(id,"timeout")) && !strcmp(gesture,"submitted")) {
-            char number[32];
-            if(wire_bounded_string("text",number,sizeof(number)))web_request(id,number);
-        }
+        if(changed && !strcmp(id,"server"))web_request(value[0]=='1' ? "start" : "stop","");
         return 1;
     }
     if((screen==APPEARANCE || screen==SYSTEM || screen==WIFI) && !strcmp(id,"tab") &&
@@ -537,7 +551,6 @@ static int input(const Input *in) {
     }
     if(in->kind==INPUT_BACK) {
         if(reset || remove_row>=0){reset=0;remove_row=-1;}
-        else if(screen==WEB_OPTIONS)show(WEB);
         else if(screen!=HOME)show(HOME);
         return 1;
     }

@@ -47,8 +47,32 @@ static void test_display_viewports(void) {
     LumenRect relative=lumen_fraction_rect(50,100,950,900);
     assert(relative.x==30 && relative.y==80 && relative.w==540 && relative.h==640);
 }
+static void test_damage_bands(void) {
+    enum { WIDTH=137, HEIGHT=91 };
+    unsigned char a[WIDTH*HEIGHT],b[WIDTH*HEIGHT];
+    uint32_t rng=711;
+    memset(a,255,sizeof(a));
+    for(int sample=0;sample<160;sample++) {
+        memset(b,255,sizeof(b));
+        RefreshBounds expect={WIDTH,HEIGHT,0,0};
+        for(int i=0;i<sample%37;i++) {
+            rng=rng*1664525u+1013904223u;
+            unsigned offset=rng%sizeof(a);
+            int x=offset%WIDTH,y=offset/WIDTH;
+            b[offset]=(unsigned char)(rng%255);
+            if(x<expect.left)expect.left=x;
+            if(x>=expect.right)expect.right=x+1;
+            if(y<expect.top)expect.top=y;
+            if(y>=expect.bottom)expect.bottom=y+1;
+        }
+        RefreshBounds got=refresh_bounds(a,b,WIDTH,HEIGHT);
+        assert(got.left==expect.left && got.right==expect.right);
+        assert(got.top==expect.top && got.bottom==expect.bottom);
+    }
+}
 int main(void) {
     test_display_viewports();
+    test_damage_bands();
     clear_frames();
     assert(plan(0).waveform==REFRESH_NONE && plan(1).waveform==REFRESH_GC16);
     assert(refresh_plan(before,after,W,H,BAR,0,0).waveform==REFRESH_CLEAR);

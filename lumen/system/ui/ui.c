@@ -258,6 +258,16 @@ static void rect(int x, int y, int w, int h, int color) {
     for (int j = top; j < bottom; j++)
         memset(ui_pixels + j * WIDTH + left, color, (size_t)(right - left));
 }
+/* Modal backdrop: one black pixel per three, at native pixel resolution.
+ * Keep a screen-anchored phase so adjacent regions form one pattern.
+ * As with all other foreground ink, system dark mode inverts it at the end. */
+static void ui_modal_hatch(int top, int bottom) {
+    if(top<0)top=0;
+    if(bottom>HEIGHT)bottom=HEIGHT;
+    for(int y=top;y<bottom;y++)
+        for(int x=(3-y%3)%3;x<WIDTH;x+=3)
+            ui_pixels[y*WIDTH+x]=0;
+}
 /* Convert grayscale glyph coverage into paper-white ink on solid black.
  * The framebuffer's existing dark-mode pass reverses this pair together. */
 static inline unsigned char selection_tone(unsigned char pixel) {
@@ -1568,7 +1578,8 @@ static int ui_dispatch_input(const Input *in) {
     if(package_overlays_allowed()) {
         if(in->kind==INPUT_SWIPE && in->dy>=65 && in->dy>abs(in->dx) &&
            in->y-in->dy<36 && status_open_sheet()){pressed=-1;return 1;}
-        if(package_overlays_input(in)){pressed=-1;return 1;}
+        int overlay_input=package_overlays_input(in);
+        if(overlay_input){pressed=-1;return overlay_input;}
     }
     int pm = polish_power(in);
     if (pm)
@@ -1973,6 +1984,10 @@ int ui_poll_interval(void) {
 
 #include "document_annotations.h"
 #include "runtime_surfaces.h"
+int ui_slider_dragging(void) {
+    return package_slider.active || brightness_capture>=0;
+}
+
 static SelectionMenu reader_selection_menu(void) {
     int top=HEIGHT,bottom=0,left=WIDTH,right=0;
     for(int i=0;i<reader_ui.selection.count;i++) {

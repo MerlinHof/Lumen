@@ -304,24 +304,27 @@ static void draw(void) {
     if(chrome) {
 
         int shown=previewed_page();
+        int away=shown!=page,controls_offset=away ? 0 : 22;
         lumen_text(28,70,365,49,title,PAINT_HEADING,0,1);
         lumen_icon_action("book-search",408,74,IC_SEARCH);
         lumen_icon_action("contents",468,74,IC_CONTENTS);
         lumen_icon_action("settings",528,74,IC_SETTINGS);
         if(shown>0)lumen_custom_action("previous",0,167,122,455);
-        lumen_custom_action("return-page",128,163,344,459);
+        lumen_custom_action("dismiss-preview",128,163,344,459);
         if(shown+1<total)lumen_custom_action("next",478,167,122,455);
         char location[40],last[20];
         snprintf(location,sizeof(location),"%d / %d",shown+1,total);
         snprintf(last,sizeof(last),"%d",total);
-        lumen_slider_full("book-position",28,636,544,46,1,total>1 ? total : 2,1,shown+1,total>1);
-        lumen_text(32,678,70,26,"1",PAINT_SECONDARY,-1,1);
-        lumen_text_right(503,678,65,26,last,PAINT_SECONDARY);
-        lumen_button_action("jump",224,680,152,42,location,0);
-        char original[64];
-        snprintf(original,sizeof(original),word("Zurück zu Seite %d","Back to page %d","Retour à la page %d"),page+1);
-        lumen_button_action("return-page",28,730,264,48,original,0);
-        lumen_button_action("continue-page",308,730,264,48,word("Hier weiterlesen","Continue here","Continuer ici"),1);
+        lumen_slider_full("book-position",28,636+controls_offset,544,46,1,total>1 ? total : 2,1,shown+1,total>1);
+        lumen_text(32,678+controls_offset,70,26,"1",PAINT_SECONDARY,-1,1);
+        lumen_text_right(503,678+controls_offset,65,26,last,PAINT_SECONDARY);
+        lumen_button_action("jump",224,680+controls_offset,152,42,location,0);
+        if(away) {
+            char original[64];
+            snprintf(original,sizeof(original),word("Zurück zu Seite %d","Back to page %d","Retour à la page %d"),page+1);
+            lumen_button_action("return-page",28,730,264,48,original,0);
+            lumen_button_action("continue-page",308,730,264,48,word("Hier weiterlesen","Continue here","Continuer ici"),1);
+        }
         return;
     }
     int mode=preferences[9];char indicator[80];
@@ -411,7 +414,7 @@ static int activate(const char *id) {
         else if(!strcmp(id,"book-search")){mention_state=0;search_begin();}
         else if(!strcmp(id,"previous"))preview(previewed_page()-1,0);
         else if(!strcmp(id,"next"))preview(previewed_page()+1,0);
-        else if(!strcmp(id,"return-page"))finish_preview(0);
+        else if(!strcmp(id,"return-page") || !strcmp(id,"dismiss-preview"))finish_preview(0);
         else if(!strcmp(id,"continue-page"))finish_preview(1);
         else if(!strcmp(id,"jump")){
             char value[24];snprintf(value,sizeof(value),"%d",previewed_page()+1);

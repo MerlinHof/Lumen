@@ -56,7 +56,7 @@ enum {UI_SECONDARY=PAINT_SECONDARY,UI_PRIMARY=PAINT_BODY,UI_BODY=PAINT_BODY};
 #define wrapped(x,y,text,role,w,lines) lumen_wrapped(x,y,w,lines*28,tr(text),role,lines)
 #define rect(x,y,w,h,gray) ui_paint_surface(x,y,w,h,0,gray,-1)
 #define stroke(x,y,u,v,w) ui_paint_line(x,y,u,v,w,0)
-enum { HISTORY_ROWS=10 };
+enum { HISTORY_ROWS=12, HISTORY_ROW_HEIGHT=50 };
 #include "view.h"
 #include "plots.h"
 

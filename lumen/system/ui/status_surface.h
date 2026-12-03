@@ -7,14 +7,19 @@ static const char *status_title(void) {
     return app ? tr(app->name) : "";
 }
 static void status_send(void) {
-    static char previous[1024];
+    typedef struct {
+        int state[10];
+        char name[192],date[32],clock[16],timer[64];
+    } StatusSnapshot;
+    static StatusSnapshot sent;
+    static int valid;
     static int64_t attempted;
     int alive=app_overlay_fd(app_provider_overlay_slot(PROVIDER_STATUS))>=0;
     int64_t now_ms=extra_millis();
     if(!alive && attempted && now_ms-attempted<1000)return;
     time_t now=time(NULL);
-    struct tm local;localtime_r(&now,&local);
-    char date[32],clock[16],timer[32],alarm[16],timer_label[64];
+    struct tm local={0};localtime_r(&now,&local);
+    char date[32]="",clock[16]="",timer[32],alarm[16],timer_label[64];
     strftime(date,sizeof(date),"%d.%m.",&local);
     strftime(clock,sizeof(clock),"%H:%M",&local);
     extra_timer_label(timer,sizeof(timer));extra_alarm_label(alarm,sizeof(alarm));
@@ -24,20 +29,33 @@ static void status_send(void) {
         snprintf(timer,sizeof(timer),"%d min",minutes+(seconds>0));
     }
     snprintf(timer_label,sizeof(timer_label),"%s%s%s",timer,*timer && *alarm ? " · " : "",alarm);
+    StatusSnapshot snapshot={.state={atoi(status_ui.battery),status_ui.battery_charging,
+        !strcmp(status_ui.wifi,"Offline"),can_back(),status_sheet_open(),options[OPT_BATTERY],
+        options[OPT_BATTERY_PERCENT],options[OPT_WIFI],options[OPT_CLOCK],options[OPT_DATE]}};
+    const char *name=status_title();
+    if(alive && valid && !memcmp(sent.state,snapshot.state,sizeof(sent.state)) &&
+       !strcmp(sent.name,name) && !strcmp(sent.date,date) && !strcmp(sent.clock,clock) &&
+       !strcmp(sent.timer,timer_label))return;
+    snprintf(snapshot.name,sizeof(snapshot.name),"%s",name);
+    memcpy(snapshot.date,date,strlen(date)+1);
+    memcpy(snapshot.clock,clock,strlen(clock)+1);
+    memcpy(snapshot.timer,timer_label,strlen(timer_label)+1);
     char *message=NULL;size_t length=0;
     FILE *out=open_memstream(&message,&length);
     if(!out)return;
+    const int *v=snapshot.state;
     fprintf(out,"{\"event\":\"system_state\",\"battery\":%d,\"charging\":%d,\"offline\":%d,\"back\":%d,"
         "\"control_center_open\":%d,\"show_battery\":%d,\"show_percent\":%d,\"show_wifi\":%d,\"show_clock\":%d,\"show_date\":%d",
-        atoi(status_ui.battery),status_ui.battery_charging,!strcmp(status_ui.wifi,"Offline"),can_back(),
-        status_sheet_open(),options[OPT_BATTERY],options[OPT_BATTERY_PERCENT],options[OPT_WIFI],options[OPT_CLOCK],options[OPT_DATE]);
-    package_field(out,"name",status_title());
+        v[0],v[1],v[2],v[3],v[4],v[5],v[6],v[7],v[8],v[9]);
+    package_field(out,"name",name);
     package_field(out,"date",date);package_field(out,"clock",clock);package_field(out,"timer",timer_label);
-    fputc('}',out);fclose(out);
-    if(message && (!alive || strcmp(previous,message))) {
+    fputc('}',out);
+    if(!fclose(out) && message) {
         attempted=now_ms;
-        if(app_provider_overlay_send(PROVIDER_STATUS,message))
-            snprintf(previous,sizeof(previous),"%s",message);
+        if(app_provider_overlay_send(PROVIDER_STATUS,message)) {
+            sent=snapshot;
+            valid=1;
+        }
     }
     free(message);
 }

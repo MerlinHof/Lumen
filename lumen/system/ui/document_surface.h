@@ -40,14 +40,20 @@ static void document_previews(void) {
         int x=delta<0 ? 108-w : delta>0 ? WIDTH-108 : (WIDTH-w)/2;
         int y=163+(PREVIEW_H-h)/2;
         int start=x<0 ? -x : 0,end=x+w>WIDTH ? WIDTH-x : w;
-        if(!delta)ui_paint_surface(x+3,y+4,w,h,4,216,-1);
+        int radius=delta ? 12 : 16, profile=rounding_profile();
+        const unsigned char *corners=profile ? corner_mask(radius,profile) : NULL;
+        if(!delta)ui_paint_surface(x+3,y+4,w,h,radius,216,-1);
         for(int row=0;row<h;row++)
             for(int col=start;col<end;col++) {
                 int shade=pixels[(row*PREVIEW_H/h)*PREVIEW_W+col*PREVIEW_W/w];
-                ui_pixels[(y+row)*WIDTH+x+col]=delta ? 95+shade*160/255 : shade;
+                if(delta)shade=95+shade*160/255;
+                unsigned char *pixel=ui_pixels+(y+row)*WIDTH+x+col;
+                int edge_x=col<w/2 ? col : w-1-col,edge_y=row<h/2 ? row : h-1-row;
+                *pixel=corners && edge_x<radius && edge_y<radius ?
+                    corner_blend(*pixel,shade,corners[edge_y*radius+edge_x]) : shade;
             }
-        /* Outline the paper without hiding text in the content rectangle. */
-        outline_surface(x-2,y-2,w+4,h+4,6,0);
+        /* Match the rounded paper silhouette with a two-pixel black outline. */
+        outline_surface(x-2,y-2,w+4,h+4,radius+2,0);
         if(!delta && !preview_tiles[id].image && document_preview_highlight &&
            document_search_epoch==reader_ui.layout_epoch && document_preview_epoch==reader_ui.layout_epoch) {
             TextSelection hits;

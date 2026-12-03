@@ -49,6 +49,23 @@ static void shot17(const char *n) {
 #include "test_improvements.h"
 #include "test_quality.h"
 #include "../../lumen/system/power_state.h"
+static void test_ui_bounded_work(void) {
+    assert(timer_hud_wait(0)==1 && timer_hud_wait(-100)==1);
+    assert(timer_hud_wait(120000)==60000 && timer_hud_wait(60001)==1);
+    assert(timer_hud_wait(750)==750);
+    assert(hud_minute_wait(18,500000000)==41500);
+    assert(hud_minute_wait(59,999000000)==1 && hud_minute_wait(60,0)==1);
+
+    static const char full_fill[]="{\"ui\":[{\"type\":\"surface\",\"x\":0,\"y\":0,"
+        "\"w\":600,\"h\":800,\"radius\":0,\"gray\":0,\"border\":-1}]}";
+    const OverlayBounds boxes[]={{0,0,600,56},{24,178,180,112},{0,0,600,800}};
+    for(size_t i=0;i<sizeof(boxes)/sizeof(*boxes);i++) {
+        memset(ui_pixels,173,sizeof(ui_pixels));
+        overlay_paint(full_fill,boxes[i],NULL);
+        for(int y=0;y<HEIGHT;y++)for(int x=0;x<WIDTH;x++)
+            assert(ui_pixels[y*WIDTH+x]==(overlay_contains(boxes[i],x,y) ? 0 : 173));
+    }
+}
 static void test_power_state(void) {
     assert(power_state_event("outOfScreenSaver 1")==POWER_AWAKE);
     assert(power_state_event("exitingScreenSaver")==POWER_AWAKE);
@@ -133,6 +150,7 @@ int main(int argc, char **argv) {
     mkdir(data_root, 0700);
     assert(engine_init());
     test_power_state();
+    test_ui_bounded_work();
     test_package_surfaces();
     test_editor_feedback();
     test_selection_contrast();
@@ -568,18 +586,28 @@ int main(int argc, char **argv) {
     assert(!strstr(app_overlay_frame(quick_process),"Kontrollzentrum"));
     assert(!strstr(app_overlay_frame(quick_process),"\"text\":\"Ein\"") &&
            !strstr(app_overlay_frame(quick_process),"\"text\":\"Aus\""));
-    /* The actual Control Center package uses shared rounded surfaces. The
-       offset samples are inside the old, tighter corners, but outside these. */
+    /* Mode tiles retain shared rounding; shortcuts have no borders in
+       either rounding mode, while keeping their generous touch targets. */
+    const char *quick_frame=app_overlay_frame(quick_process);
+    assert(!strstr(quick_frame,"clean-screen"));
+    int action_count=0,shortcut_count=0;
+    const OverlayAction *quick_actions=overlay_slot_actions(quick_process,&action_count);
+    for(int i=0;i<action_count;i++)if(quick_actions[i].bounds.y==310) {
+        assert(quick_actions[i].bounds.w==64 && quick_actions[i].bounds.h==64);
+        shortcut_count++;
+    }
+    assert(shortcut_count==2);
     ui_draw();
     assert(ui_pixels[77*WIDTH+72]==255 && ui_pixels[77*WIDTH+96]==0);
-    assert(ui_pixels[306*WIDTH+33]==255 && ui_pixels[306*WIDTH+158]==0);
+    assert(ui_pixels[316*WIDTH+262]==255 && ui_pixels[316*WIDTH+338]==255);
+    assert(ui_pixels[391*WIDTH+20]==0 && ui_pixels[392*WIDTH+1]==0);
     options[OPT_ROUNDING]=0;
     ui_draw();
-    assert(ui_pixels[77*WIDTH+72]==0 && ui_pixels[306*WIDTH+33]==0);
+    assert(ui_pixels[77*WIDTH+72]==0 && ui_pixels[316*WIDTH+262]==255 && ui_pixels[316*WIDTH+338]==255);
     options[OPT_ROUNDING]=1;
     int hatch_top=package_overlays[quick_slot].bounds.y+package_overlays[quick_slot].bounds.h;
     memset(ui_pixels,191,sizeof(ui_pixels));
-    status_sheet_hatch(hatch_top);
+    ui_modal_hatch(hatch_top,HEIGHT);
     assert(ui_pixels[(hatch_top-1)*WIDTH+2]==191);
     for(int y=hatch_top;y<hatch_top+6;y++) {
         int black=0;
@@ -600,8 +628,13 @@ int main(int argc, char **argv) {
     int home_dots = pager_dot_start(PAGER_X,PAGER_W,package_pager.count);
     tap17(home_dots+45, 764);
     assert(package_pager.page==1);
-    tap17(home_dots+15, 764);
-    assert(package_pager.page==0);
+    tap17(quick_x,25);
+    quick_slot=package_overlay_front(0);
+    assert(quick_slot>=0);
+    quick_process=package_overlays[quick_slot].process;
+    for(int i=0;i<200 && !*app_overlay_frame(quick_process);i++){usleep(3000);package_overlay_poll(quick_process);}
+    tap17(262,342);
+    assert(!status_sheet_open() && active_app()==startup_app() && package_pager.page==0);
     tap17(300,300);
     assert(active_app()==app_package_find("lumen.home") && package_pager.page==0);
     int home_ids[APP_LIMIT];
@@ -655,17 +688,14 @@ int main(int argc, char **argv) {
     assert(!connect_running());
     tap_component17("web-interface");
     assert(strstr(app_process_frame(),"Weboberfläche") && !connect_running());
-    tap_component17("settings");
-    assert(strstr(app_process_frame(),"Server-Port"));
-    tap_component17("timeout");
-    assert(editor_ui.keyboard);
-    strcpy(editor_ui.edit,"7");commit_keyboard();settle_app();ui_draw();
-    assert(options[OPT_TIMEOUT]==7);
-    tap17(20,20);
-    assert(active_app()==settings_app && strstr(app_process_frame(),"Aktivieren"));
+    assert(!strstr(app_process_frame(),"Server-Port") && !strstr(app_process_frame(),"\"id\":\"settings\""));
+    assert(strstr(app_process_frame(),"Aktivieren"));
+    /* Old installations can have stale choices: the service ignores them. */
+    options[OPT_PORT]=8181;
+    options[OPT_TIMEOUT]=7;
     tap_component17("server");
     if(connect_running()) {
-        assert(strlen(connect_code())==4);
+        assert(strlen(connect_code())==4 && strstr(connect_address(),":8080"));
         assert(strstr(app_process_frame(),connect_address()) && strstr(app_process_frame(),connect_code()));
         tap_component17("server");
         assert(!connect_running());
@@ -699,8 +729,8 @@ int main(int argc, char **argv) {
     assert(quick_slot>=0 && package_overlays[quick_slot].owner==-1);
     quick_process=package_overlays[quick_slot].process;
     for(int i=0;i<200 && !*app_overlay_frame(quick_process);i++){usleep(3000);package_overlay_poll(quick_process);}
-    assert(strstr(app_overlay_frame(quick_process),"Einstellungen"));
-    tap17(444,332);
+    assert(strstr(app_overlay_frame(quick_process),"settings-home"));
+    tap17(338,342);
     assert(package_overlay_front(0)<0 && active_app()==app_package_find("lumen.settings") &&
            strstr(app_process_frame(),"\"back\":false") && strstr(app_process_frame(),"Einstellungen"));
     tap17(530,235);tap17(490,150);
@@ -724,6 +754,14 @@ int main(int argc, char **argv) {
     assert(ui_input(&release_fixture)==2 && sleeping);
     assert(ui_input(&wake_fixture)==1 && !sleeping);
     assert(ui_input(&sleep_fixture)==1 && ui_input(&wake_fixture)==1 && !sleeping);
+    Input hold_power_fixture={.kind=INPUT_POWER,.x=2};
+    assert(ui_input(&hold_power_fixture)==1 && power_menu);
+    ui_draw();
+    assert(ui_pixels[700*WIDTH+2]==0);
+    assert(ui_pixels[205*WIDTH+300]==255);
+    assert(ui_input(&release_fixture)==1 && power_menu);
+    tap17(290,566);
+    assert(!power_menu);
 
     activate_app(app_package_find("lumen.library"));
     char photo_file[2048];

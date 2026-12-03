@@ -75,29 +75,48 @@ static void extra_timer_label(char *out, int cap) {
         snprintf(out, cap, "%d:%02d", seconds / 60, seconds % 60);
     }
 }
+static int timer_hud_wait(int64_t remaining) {
+    return remaining>0 ? (int)((remaining-1)%60000)+1 : 1;
+}
+static int hud_minute_wait(int seconds,long nanoseconds) {
+    /* tm_sec may be 60 on a leap second. Never spin or disable polling. */
+    return seconds>=60 ? 1 : (60-seconds)*1000-(int)(nanoseconds/1000000);
+}
 static int extra_poll(void) {
     if (app_process_pending())return 25;
     if (release_state()==1) return 750;
     if (service_busy())
         return 250;
-    if (timer_due || alarm_enabled)
-        return 1000;
     int wait = -1;
+    time_t now=time(NULL);
     if (options[OPT_AUTO_TIME]) {
-        long seconds = 86401 - (time(NULL) - last_sync);
+        long seconds = 86401 - (now - last_sync);
         if (seconds < 1)
             seconds = 1;
         if (seconds > 86401)
             seconds = 86401;
         wait = (int)seconds * 1000;
     }
-    if (options[OPT_CLOCK] && (active_app()!=document_provider() || reader_ui.reader_chrome)) {
-        time_t now = time(NULL);
-        struct tm t;
-        localtime_r(&now, &t);
-        int clock_wait = (60 - t.tm_sec) * 1000;
+    if (alarm_enabled || (options[OPT_CLOCK] &&
+        (active_app()!=document_provider() || reader_ui.reader_chrome))) {
+        struct timespec wall={.tv_sec=now};
+        clock_gettime(CLOCK_REALTIME,&wall);
+        struct tm t={0};
+        localtime_r(&wall.tv_sec,&t);
+        /* Alarms and the HUD clock have minute resolution. If an alarm was
+           just armed within the current matching minute, check immediately. */
+        int clock_wait=hud_minute_wait(t.tm_sec,wall.tv_nsec);
+        if(alarm_enabled && t.tm_hour==alarm_hour && t.tm_min==alarm_minute &&
+           now-alarm_last>65)clock_wait=1;
         if (wait < 0 || clock_wait < wait)
             wait = clock_wait;
+    }
+    if(timer_due) {
+        /* The HUD shows rounded-up minutes; wake exactly at the next
+           display boundary or expiry. Clock keeps its own one-second tick. */
+        int64_t remaining=timer_due-extra_millis();
+        int timer_wait=timer_hud_wait(remaining);
+        if(wait<0 || timer_wait<wait)wait=timer_wait;
     }
     return wait;
 }

@@ -71,6 +71,8 @@ enum {
     IC_DICTIONARY,
     IC_CONTEXT,
     IC_BATTERY,
-    IC_LAST = IC_BATTERY
+    IC_WEB,
+    IC_REFRESH_SCREEN,
+    IC_LAST = IC_REFRESH_SCREEN
 };
 #endif

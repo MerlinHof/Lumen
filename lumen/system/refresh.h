@@ -10,12 +10,22 @@ typedef struct {RefreshBounds area;RefreshWaveform waveform;} RefreshPlan;
 
 static inline RefreshBounds refresh_bounds(const unsigned char *a,const unsigned char *b,int w,int h) {
     RefreshBounds box={w,h,0,0};
-    for(int y=0;y<h;y++,a+=w,b+=w) {
-        if(!memcmp(a,b,(size_t)w))continue;
-        if(box.top==h)box.top=y;
-        box.bottom=y+1;
-        for(int x=0;x<box.left;x++)if(a[x]!=b[x]){box.left=x;break;}
-        for(int x=w-1;x>=box.right;x--)if(a[x]!=b[x]){box.right=x+1;break;}
+    /* Most updates leave long bands unchanged (especially page margins,
+       keyboard feedback and the status bar). Skip equal bands in one pass. */
+    enum { BAND_ROWS=8 };
+    for(int base=0;base<h;base+=BAND_ROWS) {
+        int rows=h-base<BAND_ROWS ? h-base : BAND_ROWS;
+        size_t start=(size_t)base*w;
+        if(!memcmp(a+start,b+start,(size_t)rows*w))continue;
+        for(int y=base;y<base+rows;y++) {
+            size_t row=(size_t)y*w;
+            const unsigned char *old=a+row,*next=b+row;
+            if(!memcmp(old,next,(size_t)w))continue;
+            if(box.top==h)box.top=y;
+            box.bottom=y+1;
+            for(int x=0;x<box.left;x++)if(old[x]!=next[x]){box.left=x;break;}
+            for(int x=w-1;x>=box.right;x--)if(old[x]!=next[x]){box.right=x+1;break;}
+        }
     }
     return box;
 }

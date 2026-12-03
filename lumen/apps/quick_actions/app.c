@@ -2,7 +2,7 @@
 
 /* Stay below half the short edge: the shared renderer switches fully
  * rounded ends to a capsule. These corners use its superellipse profile. */
-enum { MODE_CORNER_RADIUS=23, SHORTCUT_CORNER_RADIUS=18 };
+enum { MODE_SIZE=66, MODE_CORNER_RADIUS=23 };
 
 static const char *word(const char *de,const char *en,const char *fr) {
     return lumen_language==1 ? en : lumen_language==2 ? fr : de;
@@ -15,19 +15,18 @@ static void action(const char *command,int x,int y,int width,int height,const ch
     putchar('}');
 }
 static void mode(int x,int icon,const char *label,int enabled,int available,const char *command) {
-    ui_paint_surface(x+35,77,66,60,MODE_CORNER_RADIUS,enabled ? 0 : 255,enabled ? -1 : 2);
-    lumen_cmd("icon",x+46,85,44,44);
+    ui_paint_surface(x+35,77,MODE_SIZE,MODE_SIZE,MODE_CORNER_RADIUS,enabled ? 0 : 255,enabled ? -1 : 2);
+    lumen_cmd("icon",x+46,88,44,44);
     printf(",\"icon\":%d,\"ink\":%d}",icon,enabled ? 255 : 0);
-    lumen_text(x,144,136,29,label,PAINT_BODY,0,0);
+    lumen_text(x,150,136,29,label,PAINT_BODY,0,0);
     if(!available)
-        lumen_text(x,171,136,25,word("Nicht verfügbar","Unavailable","Indisponible"),PAINT_SECONDARY,0,0);
+        lumen_text(x,177,136,25,word("Nicht verfügbar","Unavailable","Indisponible"),PAINT_SECONDARY,0,0);
     if(available)action(command,x,69,136,130,"","");
 }
-static void shortcut(int x,int icon,const char *title,const char *command,const char *app,const char *intent) {
-    ui_paint_surface(x,306,260,52,SHORTCUT_CORNER_RADIUS,255,2);
-    ui_paint_icon_button(x+10,310,icon);
-    lumen_text(x+56,310,185,44,title,PAINT_BODY,0,1);
-    action(command,x,306,260,52,app,intent);
+static void shortcut(int center,int icon,const char *command,const char *app,const char *intent) {
+    lumen_cmd("icon",center-22,320,44,44);
+    printf(",\"icon\":%d}",icon);
+    action(command,center-32,310,64,64,app,intent);
 }
 static void draw(void) {
     int brightness=lumen_number("brightness"),bluetooth=lumen_number("bluetooth");
@@ -46,9 +45,9 @@ static void draw(void) {
                      word("Nicht verfügbar","Unavailable","Indisponible"),PAINT_BODY);
     lumen_slider_full("brightness",28,250,544,46,0,100,5,brightness,brightness>=0);
     if(brightness>=0)action("brightness-wide",28,250,544,46,"","");
-    shortcut(28,IC_HOME,word("Startseite","Home","Accueil"),"home","","");
-    shortcut(312,IC_SETTINGS,word("Einstellungen","Settings","Paramètres"),"open","lumen.settings","settings-home");
-    ui_paint_line(0,387,599,387,2,0);
+    shortcut(262,IC_HOME,"home","","");
+    shortcut(338,IC_SETTINGS,"open","lumen.settings","settings-home");
+    ui_paint_surface(0,390,600,2,0,0,-1);
     lumen_end();
 }
 int main(void) {

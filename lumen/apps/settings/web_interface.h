@@ -1,6 +1,6 @@
 /* Settings-owned Web Interface controls. The host still owns the LAN server. */
 enum { WEB_REPLY=9 };
-static int web_running,web_paired,web_port,web_timeout;
+static int web_running,web_paired;
 static char web_address[128],web_code[24];
 
 static void web_request(const char *operation,const char *value) {
@@ -8,26 +8,15 @@ static void web_request(const char *operation,const char *value) {
 }
 static void web_response(int ok) {
     web_running=lumen_number("running");web_paired=lumen_number("paired");
-    web_port=lumen_number("port");web_timeout=lumen_number("timeout");
     lumen_string("address",web_address,sizeof(web_address));
     lumen_string("code",web_code,sizeof(web_code));
-    if(!ok && (screen==WEB || screen==WEB_OPTIONS)) {
+    if(!ok && screen==WEB) {
         char error[256];
         if(lumen_string("error",error,sizeof(error)) && *error)lumen_request("notify","",error,0);
     }
 }
 static void draw_web_interface(void) {
-    if(screen==WEB_OPTIONS) {
-        lumen_page(name(WEB));
-        char number[16];
-        snprintf(number,sizeof(number),"%d",web_port);
-        lumen_textfield("port",word("Server-Port","Server port","Port du serveur"),number);
-        snprintf(number,sizeof(number),"%d",web_timeout);
-        lumen_textfield("timeout",word("Inaktivität (Minuten)","Idle timeout (minutes)","Inactivité (minutes)"),number);
-        return;
-    }
-    ui_paint_heading(name(WEB),1);
-    lumen_icon_action("settings",528,74,IC_SETTINGS);
+    ui_paint_heading(name(WEB),0);
     lumen_switch_row("server",28,145,544,48,enable_label(),web_running);
     ui_paint_line(28,207,572,207,1,189);
     if(!web_running) {
@@ -54,8 +43,6 @@ static void draw_web_interface(void) {
     }
     ui_paint_text(28,596,544,35,word("Verbindungscode","Pairing code","Code de connexion"),PAINT_SECONDARY);
     ui_paint_text(28,630,544,62,web_code,PAINT_DISPLAY);
-    char label[120];
-    snprintf(label,sizeof(label),word("Automatisches Ende nach %d min ohne Zugriff",
-        "Stops after %d minutes of inactivity","Arrêt après %d minutes d’inactivité"),web_timeout);
-    ui_paint_text(28,696,544,30,label,PAINT_SECONDARY);
+    ui_paint_text(28,696,544,30,word("Automatisches Ende nach 30 min ohne Zugriff",
+        "Stops after 30 minutes of inactivity","Arrêt après 30 minutes d’inactivité"),PAINT_SECONDARY);
 }

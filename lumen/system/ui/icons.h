@@ -14,10 +14,26 @@ static void icon_native(int x, int y, int kind) {
     int c = x + 22, d = y + 22;
     switch (kind) {
     case IC_BATTERY:
-        control_surface(x+36,y+17,4,10,2,0);
-        control_surface(x+4,y+11,34,22,6,0);
-        control_surface(x+7,y+14,28,16,3,255);
-        control_surface(x+10,y+17,15,10,2,0);
+        /* Status-bar battery silhouette, scaled onto the 44 px icon grid. */
+        control_surface(x+2,y+11,37,22,11,0);
+        control_surface(x+5,y+14,31,16,8,255);
+        control_surface(x+39,y+19,3,6,2,0);
+        control_surface(x+7,y+16,27,12,6,0);
+        rect(x+23,y+16,11,12,255);
+        break;
+    case IC_WEB:
+        icon_box(x+4,y+7,36,30);
+        stroke(x+6,y+17,x+37,y+17,2);
+        control_surface(x+10,y+11,3,3,1,0);
+        control_surface(x+16,y+11,3,3,1,0);
+        stroke(x+18,y+28,x+25,y+28,2);
+        stroke(x+23,y+24,x+27,y+28,2);
+        stroke(x+27,y+28,x+23,y+32,2);
+        break;
+    case IC_REFRESH_SCREEN:
+        icon_box(x+5,y+7,34,30);
+        stroke(x+14,y+23,x+19,y+28,3);
+        stroke(x+19,y+28,x+30,y+17,3);
         break;
     case IC_DICTIONARY:
         /* Two pages and distinct short definition lines. */

@@ -50,7 +50,7 @@ static int polish_power(const Input *in) {
 static void polish_draw(void) {
     if (!power_menu)
         return;
-    rect(27, 209, 558, 425, 175);
+    ui_modal_hatch(0,HEIGHT);
     rect(21, 203, 558, 425, 255);
     key_outline(21, 203, 558, 425);
     centered(28, 224, 544, 44, "Kindle", ui_font(UI_TITLE));

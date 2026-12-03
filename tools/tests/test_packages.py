@@ -123,8 +123,8 @@ recalls=[p.read_bytes() for p in (data/'notes').glob('*.txt')]
 assert recalls==['# Abrufübung: Physics\n\n'.encode()+b'A\n\t'*1600]
 
 # The ports exercise the same system input and paint protocol as user packages.
-def app_session(key,events,legacy=None):
- folder=base/'lumen/data/app-state'/key;folder.mkdir(parents=True,exist_ok=True)
+def app_session(key,events,legacy=None,profile=None):
+ folder=base/'lumen/data/app-state'/(profile or key);folder.mkdir(parents=True,exist_ok=True)
  app=ROOT/'build/apps/host'/key/'app'
  wire=''.join(json.dumps(e,separators=(',',':'))+'\n' for e in [dict(event='open',language=1),*events])
  env=dict(os.environ,LUMEN_APP_DATA=str(folder))
@@ -663,6 +663,7 @@ assert all(f.get('service')!='store' for f in frames)
 print('PASS Store owns OPDS parsing, covers, source settings and download, and requests a scoped Library import.')
 
 frames,_=app_session('lumen.library',[
+    component('preferences'),component('layout'),dict(event='select',action=7,value=0),dict(event='back'),
     dict(event='service',action=1,ok=1,count=6,has_recent=1,sort=2,id16='1234567890abcdee',
          title16='Continue book',author16='An Author',progress16=45,id0='1234567890abcdef',
          title0='Shelf book',author0='Another Author',progress0=23),
@@ -684,15 +685,20 @@ assert any(f.get('request')=='select' and f.get('anchor')=='more-0' for f in fra
 print('PASS packaged Library rows, progress, book details, Reader intent and pagination.')
 
 grid_events=[dict(event='service',action=1,ok=1,count=0,has_recent=0,sort=0),
-             component('preferences'),component('layout'),dict(event='select',action=7,value=1),
-             dict(event='back'),dict(event='service',action=1,ok=1,count=6,has_recent=1,sort=0,
+             dict(event='service',action=1,ok=1,count=6,has_recent=1,sort=0,
              **{k:v for i in range(6) for k,v in [(f'id{i}',f'{i+1:016x}'),(f'title{i}',f'Cover {i+1}')]}),
              component('book-5')]
-grid_frames,_=app_session('lumen.library',grid_events)
-assert any(f.get('operation')=='query' and f.get('text','').startswith('0 6 0 1\n') for f in grid_frames)
+saved_list,_=app_session('lumen.library',[])
+assert any(f.get('operation')=='query' and f.get('text','').startswith('0 6 -1 3\n') for f in saved_list)
+grid_frames,_=app_session('lumen.library',grid_events,profile='library-fresh-grid')
+assert any(f.get('operation')=='query' and f.get('text','').startswith('0 6 -1 1\n') for f in grid_frames)
 assert any(sum(c.get('type')=='book_cover' for c in f.get('ui',[]))==6 for f in grid_frames)
 assert any(f.get('operation')=='read' and f.get('text')=='0000000000000006' for f in grid_frames)
-print('PASS optional six-cover shelf grid and book navigation.')
+grid=next(f['ui'] for f in grid_frames if sum(c.get('type')=='book_cover' for c in f.get('ui',[]))==6)
+covers=[(c['x'],c['w']) for c in grid if c.get('type')=='book_cover']
+labels=[(c['x'],c['w']) for c in grid if c.get('type')=='wrap' and c.get('text','').startswith('Cover ')]
+assert covers==labels
+print('PASS default six-cover shelf grid, aligned title bounds, and book navigation.')
 
 
 home_assistant=base/'home-assistant-legacy'
@@ -942,18 +948,19 @@ assert not (ROOT/'lumen/apps/transfer').exists()
 web,_=app_session('lumen.settings',[
     dict(event='service',action=1,ok=1,language=1),
     component('web-interface'),component('server','changed','1'),
-    dict(event='service',action=9,ok=1,running=1,paired=1,address='http://127.0.0.1:8080',code='TEST',port=8080,timeout=10),
+    dict(event='service',action=9,ok=1,running=1,paired=1,address='http://127.0.0.1:8080',code='TEST',port=8080,timeout=30),
     component('settings'),component('port','submitted','8181'),
-    component('timeout','submitted','11'),dict(event='back'),
+    component('timeout','submitted','11'),
     component('server','changed','0'),dict(event='back')])
 assert any(c.get('id')=='server' and c.get('type')=='switch_row' and c.get('text')=='Enable'
            for f in web for c in f.get('ui',[]))
 assert any(c.get('type')=='qr' and c.get('text')=='http://127.0.0.1:8080/#TEST'
            for f in web for c in f.get('ui',[]))
 assert [(f.get('operation'),f.get('text')) for f in web if f.get('service')=='transfer' and f.get('operation')!='status'] == [
-    ('start',''),('port','8181'),('timeout','11'),('stop','')]
+    ('start',''),('stop','')]
+assert not any(c.get('id') in ('settings','port','timeout') for f in web for c in f.get('ui',[]))
 assert any(c.get('id')=='web-interface' for c in web[-1]['ui'])
-print('PASS Settings Web Interface keeps QR, toggle, port, timeout, and navigation.')
+print('PASS Settings Web Interface keeps QR, toggle, and navigation without editable connection policy.')
 
 battery,_=app_session('lumen.settings',[
     component('battery'),dict(event='service',action=7,ok=1,level=22,remaining=100,low_battery_warnings=1),

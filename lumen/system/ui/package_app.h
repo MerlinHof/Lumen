@@ -121,21 +121,23 @@ static struct {
     int active,index,page,pages,owner;
     char title[128];
 } package_form={.owner=-1};
-static int package_form_row(int height) {
+static int package_form_row_gap(int height,int gap) {
     if(package_form.active && package_component_top+height>729) {
         package_form.index++;
         package_component_top=141;
     }
     int top=package_component_top;
-    package_component_top+=height+12;
+    package_component_top+=height+gap;
     return (!package_form.active || package_form.index==package_form.page) && top+height<=HEIGHT-8 ? top : -1;
 }
+static int package_form_row(int height) { return package_form_row_gap(height,12); }
 static char package_focused_component[64];
 enum { COMPONENT_BUTTON, COMPONENT_FIELD, COMPONENT_TOGGLE, COMPONENT_CHECKBOX, COMPONENT_SEGMENTS, COMPONENT_FLOW, COMPONENT_EDITOR_LINE, COMPONENT_NESTED_TOGGLE, COMPONENT_SLIDER, COMPONENT_APP_TILE };
 static struct {
     int active,owner,value;
     char id[64];
 } package_slider;
+static int overlay_slider_preview=-1;
 static int slider_track_start(int x,int w,int wide) { return wide ? x+10 : x+w/2+2; }
 static int slider_track_end(int x,int w,int wide) { return wide ? x+w-10 : x+w-76; }
 static int slider_value_at(const PackageComponent *c,int x) {
@@ -427,6 +429,9 @@ static void package_paint_frame_mode(const char *text,int mode) {
             if(!*id || (enabled && (value<min || value>max)))continue;
             if(enabled && package_slider.active && package_slider.owner==(int)active_app() && !strcmp(package_slider.id,id))
                 value=package_slider.value;
+            if(enabled && mode==PACKAGE_PAINT_OVERLAY && overlay_slider_preview>=min &&
+               overlay_slider_preview<=max && !strcmp(id,"brightness"))
+                value=overlay_slider_preview;
             int wide=!!package_value(&j,item,"wide");
             int start=slider_track_start(x,w,wide),end=slider_track_end(x,w,wide);
             int middle=y+h/2;
@@ -506,9 +511,9 @@ static void package_paint_frame_mode(const char *text,int mode) {
         int choice=!strcmp(type,"form_choice"),link=!strcmp(type,"form_link");
         if(component_kind || choice || link || !strcmp(type,"component_button")) {
             int field=component_kind==COMPONENT_FIELD;
-            int height=field ? 70 : link ? 64 : 50;
+            int height=field ? 70 : link ? 76 : 50;
             if(!package_component_layout || ((choice || link) && !package_form.active))continue;
-            int top=package_form_row(height);
+            int top=package_form_row_gap(height,link ? 0 : 12);
             if(top<0 || package_component_count>=PACKAGE_COMPONENT_LIMIT)continue;
             PackageComponent *component=&package_components[package_component_count];
             json_string(&j,json_get(&j,item,"id"),component->id,sizeof(component->id));

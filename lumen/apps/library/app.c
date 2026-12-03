@@ -3,7 +3,7 @@
 enum {SHELF,DETAIL,PREFERENCES};
 static struct {char id[17],title[384],author[256];int pin,progress;} books[7],item;
 static char query[128],selected[17],filename[256],raw_author[192],format[16];
-static int view,page,pages,sort=-1,has_recent,query_api=1,grid,detail_page,detail_total,kilobytes,supported,confirm;
+static int view,page,pages,sort=-1,has_recent,query_api=1,grid=1,detail_page,detail_total,kilobytes,supported,confirm;
 static const char *word(const char *de,const char *en,const char *fr) {
     return lumen_language==1 ? en : lumen_language==2 ? fr : de;
 }
@@ -60,14 +60,16 @@ static void shelf_grid(int top) {
         const typeof(*books) *book=&books[i];
         if(!*book->id)continue;
         int x=28+(i%3)*184,y=top+(i/3)*280;
-        cover(x+18,y+4,140,194,book->id);
-        lumen_wrapped(x+4,y+205,126,56,book->title,PAINT_BODY,2);
+        enum { COVER_LEFT=18,COVER_WIDTH=140 };
+        int cover_x=x+COVER_LEFT;
+        cover(cover_x,y+4,COVER_WIDTH,194,book->id);
+        lumen_wrapped(cover_x,y+205,COVER_WIDTH,52,book->title,PAINT_BODY,2);
         if(book->pin)ui_paint_icon_button(x+4,y+4,IC_PIN);
         char id[16];
         snprintf(id,sizeof(id),"book-%d",i);
-        lumen_rounded_action(id,x,y,176,224,14);
+        lumen_rounded_action(id,x,y,176,236,14);
         snprintf(id,sizeof(id),"more-%d",i);
-        lumen_icon_action(id,x+132,y+226,IC_MORE_VERTICAL);
+        lumen_icon_action(id,cover_x+COVER_WIDTH-44,y+236,IC_MORE_VERTICAL);
     }
 }
 static const char **layout_modes(void) {
@@ -140,9 +142,15 @@ static int input(const Input *in) {
         if(lumen_number("api"))query_api=!!lumen_number("catalog_query");
         if(query_api) {
             lumen_state_register("shelf-sort",0,&sort,sizeof(sort));
-            lumen_state_register("shelf-layout",0,&grid,sizeof(grid));
-        }
-        grid=query_api && grid==1;
+            /* The state SDK registers one buffered record per app. Layout
+             * was saved separately, so load it directly and preserve list
+             * users' explicit zero instead of confusing it with no record. */
+            size_t bytes=0;
+            int restored;
+            grid=1;
+            if(lumen_storage_read("shelf-layout",&restored,sizeof(restored),&bytes) &&
+               bytes==sizeof(restored) && (restored==0 || restored==1))grid=restored;
+        } else grid=0;
         if(sort<-1 || sort>=6)sort=-1;
     }
     if(in->kind==INPUT_OPEN || in->kind==INPUT_RESUME || in->kind==INPUT_REFRESH){load();return 1;}

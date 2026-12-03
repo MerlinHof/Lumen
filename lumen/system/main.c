@@ -197,7 +197,7 @@ int main(int argc, char **argv) {
             feedback_shown = 1;
             continue;
         }
-        if (!redraw_pending || device_input_pending() || ui_defer_app_frame())
+        if (!redraw_pending || (device_input_pending() && !ui_slider_dragging()) || ui_defer_app_frame())
             continue;
         redraw_pending = feedback_pending = 0;
         ui_draw();

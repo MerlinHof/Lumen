@@ -28,6 +28,7 @@ int device_bluetooth_connect(int connect) {return virtual_hardware && virtual_de
 #include <dirent.h>
 #include <linux/rfkill.h>
 #include <ifaddrs.h>
+#include "device_poll.h"
 #include <linux/fb.h>
 #include <linux/input.h>
 #ifndef input_event_sec
@@ -49,7 +50,6 @@ static PowerButton power_button;
 static int power_clock_monotonic;
 static int64_t probe_until,probe_next,power_event_at;
 static unsigned power_generation,probe_generation;
-typedef struct {pid_t pid;int fd;} DeviceJob;
 static DeviceJob status_job={.fd=-1},power_job={.fd=-1};
 static pid_t activity_pid,reclaim_pid,sleep_pid,wake_pid;
 static int64_t status_sample;
@@ -91,16 +91,6 @@ static int start_job(DeviceJob *job) {
     if(child<0){close(pipefd[0]);return -1;}
     *job=(DeviceJob){child,pipefd[0]};
     return -1;
-}
-static int finish_job(DeviceJob *job,void *result,size_t size) {
-    pid_t pid=job->pid;
-    reap_command(&job->pid);
-    if(!pid || job->pid)return 0;
-    ssize_t got;
-    do got=read(job->fd,result,size);while(got<0 && errno==EINTR);
-    close(job->fd);
-    job->fd=-1;
-    return got==(ssize_t)size;
 }
 static unsigned char *fb;
 static size_t fbsize;
@@ -739,7 +729,7 @@ static int sync_power(Input *input) {
     PowerState state=emit_power;
     emit_power=POWER_UNKNOWN;
     PowerState observed;
-    if(finish_job(&power_job,&observed,sizeof(observed)) && state==POWER_UNKNOWN &&
+    if(device_job_take(&power_job,&observed,sizeof(observed)) && state==POWER_UNKNOWN &&
        probe_generation==power_generation)state=observed;
     int64_t now=monotonic_ms();
     if(!power_job.pid && now>=probe_next && now<=probe_until) {
@@ -810,8 +800,10 @@ int device_wait(Input *input) {
     static int64_t began;
     static int slot;
     memset(input, 0, sizeof(*input));
-    struct pollfd p[6+APP_OVERLAY_COUNT] = {
+    enum { STATUS_PIPE=6+APP_OVERLAY_COUNT, POWER_PIPE, POLL_COUNT };
+    struct pollfd p[POLL_COUNT] = {
         {touch, POLLIN, 0}, {power, POLLIN, 0}, {eventfd, POLLIN, 0}, {usbfd, POLLIN, 0}, {-1, POLLIN, 0}, {-1, POLLIN, 0}};
+    int64_t ui_deadline=monotonic_ms()+wait_ms;
     while (alive) {
         /* Drain queued evdev release before declaring a hold from time alone. */
         if(physical_power_event(input))return 1;
@@ -823,7 +815,7 @@ int device_wait(Input *input) {
         reap_command(&reclaim_pid);
         reap_command(&sleep_pid);
         reap_command(&wake_pid);
-        if(finish_job(&status_job,&status_cache,sizeof(status_cache))) {
+        if(device_job_take(&status_job,&status_cache,sizeof(status_cache))) {
             if(status_probe_generation==status_generation)status_sample=monotonic_ms();
             else {status_cache.battery_valid=0;status_sample=0;}
             input->kind=INPUT_STATUS;
@@ -835,9 +827,8 @@ int device_wait(Input *input) {
             input->kind = INPUT_NETWORK;
             return 1;
         }
-        int timeout = wait_ms;
         int64_t now=monotonic_ms();
-        if((status_job.pid || power_job.pid || now<=probe_until) && (timeout<0 || timeout>40))timeout=40;
+        int timeout=wait_ms<0 ? -1 : device_ms_until(now,ui_deadline);
         if (active && started && !held) {
             struct timespec t;
             clock_gettime(CLOCK_MONOTONIC, &t);
@@ -867,8 +858,14 @@ int device_wait(Input *input) {
         p[5+APP_OVERLAY_COUNT]=(struct pollfd){app_service_fd(),POLLIN,0};
         int service_wait=app_service_wait_ms();
         if(service_wait>=0 && (timeout<0 || service_wait<timeout))timeout=service_wait;
-        int n=poll(p,6+APP_OVERLAY_COUNT,timeout);
+        p[STATUS_PIPE]=(struct pollfd){status_job.fd,POLLIN,0};
+        p[POWER_PIPE]=(struct pollfd){power_job.fd,POLLIN,0};
+        int internal=device_internal_wait(now,probe_next,probe_until,status_job,power_job);
+        int internal_only=internal>=0 && (timeout<0 || internal<timeout);
+        if(internal_only)timeout=internal;
+        int n=poll(p,POLL_COUNT,timeout);
         if (!n) {
+            if(internal_only)continue;
             if (active && started && !held) {
                 struct timespec t;
                 clock_gettime(CLOCK_MONOTONIC, &t);
