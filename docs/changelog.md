@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.7
+
+- Supply the numeric manifest field expected by the legacy wireless updater.
+
 ## 8.6
 
 - Add a paired wireless repair for older Kindles stuck while preparing an update, and run maintenance from executable temporary storage.

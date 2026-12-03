@@ -17,7 +17,9 @@ else:
               for p in (ROOT/'lumen/apps').glob('*/package.json')}
     usb=json.loads((bundle/'manifest.json').read_text())
     with zipfile.ZipFile(bundle.parent/(bundle.name+'.lumen-system')) as archive:
-        wireless={f['path']:f['sha256'] for f in json.loads(archive.read('manifest.json'))['files']}
+        manifest=json.loads(archive.read('manifest.json'))
+        assert manifest['api']==1, 'Older Kindle updaters need an explicit numeric API'
+        wireless={f['path']:f['sha256'] for f in manifest['files']}
     assert expected and expected=={p for p in usb if p.startswith('lumen/app-packages/')}
     assert expected=={p for p in wireless if p.startswith('lumen/app-packages/')}
     assert all(usb[p]==wireless[p] for p in expected)

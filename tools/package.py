@@ -96,7 +96,8 @@ exit "$result"
             if p.is_file():add_zip_entry(z,Path(bundle.name)/p.relative_to(bundle),p.read_bytes(),p.stat().st_mode)
     (archive.with_suffix('.zip.sha256')).write_text(hashlib.sha256(archive.read_bytes()).hexdigest()+'  '+archive.name+'\n')
     system_archive=dist/f'LUMEN-{version}.lumen-system'
-    system_manifest={'format':'lumen-system-1','version':version,'files':[
+    # Older updaters parse api as an integer before examining the package format.
+    system_manifest={'format':'lumen-system-1','api':1,'version':version,'files':[
         {'path':rel,'size':(payload/rel).stat().st_size,'sha256':sha} for rel,sha in sorted(manifest.items())]}
     with zipfile.ZipFile(system_archive,'w',zipfile.ZIP_DEFLATED,compresslevel=6) as z:
         add_zip_entry(z,'manifest.json',json.dumps(system_manifest))
