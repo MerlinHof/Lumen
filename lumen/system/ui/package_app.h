@@ -248,6 +248,17 @@ static int package_position(Json *j,int item,const char *key,int extent,int rela
     int token=json_get(j,item,key);
     return token<0 ? 0 : package_position_value(json_number(j,token),extent);
 }
+static void package_labeled_switch(int x,int y,int w,int h,const char *label,int on) {
+    int sx=x+3,sy=y+(h-32)/2,before=widget_count;
+    toggle(sx,sy,on);
+    if(widget_count>before) {
+        Widget *target=&widgets[widget_count-1];
+        target->x=x;target->y=y+ui_y_offset;target->w=w;target->h=h;target->quiet=0;
+        target->paint_x=sx+18;target->paint_y=sy+1+ui_y_offset;
+        target->paint_w=48;target->paint_h=30;
+    }
+    type_label(x+78,y,w-78,h,label,UI_BODY);
+}
 static void package_paint_frame_mode(const char *text,int mode) {
     Json j;if(!json_parse(&j,text,package_tokens,32768))return;
     int relative=package_value(&j,0,"geometry")==1;
@@ -349,6 +360,19 @@ static void package_paint_frame_mode(const char *text,int mode) {
                     }
                 }
             }
+            continue;
+        }
+        if(!strcmp(type,"switch_row")) {
+            if(x<0 || y<STATUS_HEIGHT || w<126 || h<44 || w>WIDTH-x || h>HEIGHT-y ||
+               package_component_count>=PACKAGE_COMPONENT_LIMIT)continue;
+            PackageComponent *component=&package_components[package_component_count];
+            json_string(&j,json_get(&j,item,"id"),component->id,sizeof(component->id));
+            if(!*component->id)continue;
+            component->left=x;component->top=y;component->width=w;component->height=h;
+            component->kind=COMPONENT_TOGGLE;
+            component->checked=!!package_value(&j,item,"checked");
+            package_labeled_switch(x,y,w,h,label,component->checked);
+            package_component_count++;
             continue;
         }
         if(!strcmp(type,"icon_action") || !strcmp(type,"button_action") || !strcmp(type,"toggle_action") || !strcmp(type,"icon_control")) {
@@ -510,10 +534,12 @@ static void package_paint_frame_mode(const char *text,int mode) {
                 region(28,component->top,544,height);
             } else if(component_kind!=COMPONENT_BUTTON) {
                 int y=component->top;
-                type_label(28,y,450,height,label,UI_BODY);
-                if(component_kind==COMPONENT_TOGGLE)toggle(502,y+5,component->checked);
-                else checkbox(536,y+10,component->checked);
-                region(28,y,544,height);
+                if(component_kind==COMPONENT_TOGGLE)
+                    package_labeled_switch(28,y,544,height,label,component->checked);
+                else {
+                    type_label(28,y,450,height,label,UI_BODY);
+                    checkbox(536,y+10,component->checked);region(28,y,544,height);
+                }
             } else button_h(28,component->top,544,height,label,package_value(&j,item,"primary"));
             package_component_count++;continue;
         }

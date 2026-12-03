@@ -194,7 +194,9 @@ static int package_device(const char *operation,const char *data,int action,int 
     if(!strcmp(operation,"battery")) {
         char *message=NULL;size_t length=0;FILE *out=package_reply(&message,&length,action,1);
         if(!out)return 0;
-        battery_history_fields(out);package_reply_end(out,&message);
+        battery_history_fields(out);
+        fprintf(out,",\"low_battery_warnings\":%d",options[OPT_LOW_BATTERY_WARNINGS]);
+        package_reply_end(out,&message);
         return 1;
     }
     if(!strcmp(operation,"beta")) {

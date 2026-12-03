@@ -5,6 +5,7 @@
 #include "refresh.h"
 #include "display_viewport.h"
 #include "power_button.h"
+#include "battery_warning.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
@@ -52,7 +53,8 @@ typedef struct {pid_t pid;int fd;} DeviceJob;
 static DeviceJob status_job={.fd=-1},power_job={.fd=-1};
 static pid_t activity_pid,reclaim_pid,sleep_pid,wake_pid;
 static int64_t status_sample;
-static struct {char battery[32],wifi[32];int charging;} status_cache;
+static unsigned status_generation,status_probe_generation;
+static struct {char battery[32],wifi[32];int charging,battery_valid;} status_cache;
 static int64_t monotonic_ms(void) {
     struct timespec now;
     clock_gettime(CLOCK_MONOTONIC,&now);
@@ -350,12 +352,16 @@ void device_close(void) {
 }
 static void sample_status(void) {
     if(status_job.pid || (status_sample && monotonic_ms()-status_sample<1000))return;
+    status_probe_generation=status_generation;
     int fd=start_job(&status_job);
     if(fd<0)return;
     getprop("com.lab126.powerd","battLevel",status_cache.battery,sizeof(status_cache.battery));
     char value[64];
     getprop("com.lab126.powerd","isCharging",value,sizeof(value));
-    if(*value)status_cache.charging=atoi(value)!=0;
+    int charging=!strcmp(value,"1") || !strcasecmp(value,"true");
+    int unplugged=!strcmp(value,"0") || !strcasecmp(value,"false");
+    if(charging || unplugged)status_cache.charging=charging;
+    status_cache.battery_valid=(charging || unplugged) && battery_warning_level(status_cache.battery)>=0;
     getprop("com.lab126.wifid","cmState",value,sizeof(value));
     char ssid[128];
     int connection=network_status(ssid,sizeof(ssid));
@@ -377,6 +383,20 @@ int device_charging(void) {
 
     sample_status();
     return status_cache.charging;
+}
+int device_battery_reading(int *level,int *charging) {
+    if(virtual_hardware) {
+        char battery[32],wifi[32];
+        virtual_device_status(battery,sizeof(battery),wifi,sizeof(wifi));
+        *level=battery_warning_level(battery);
+        *charging=virtual_device_charging();
+        return *level>=0;
+    }
+    if(!status_cache.battery_valid || !status_sample || monotonic_ms()-status_sample>45000)
+        return 0;
+    *level=battery_warning_level(status_cache.battery);
+    *charging=status_cache.charging;
+    return *level>=0;
 }
 static void launch_command(pid_t *pid,const char *path,char *const args[]) {
     reap_command(pid);
@@ -706,7 +726,13 @@ static int parse_event(int fd, int source, Input *input) {
         else if(probe_next<power_event_at+350)probe_next=power_event_at+350;
         return 0;
     }
-    if(status){input->kind=INPUT_STATUS;input->x=-1;return 1;}
+    if(status) {
+        /* Do not alert based on a sample from before a cable/charger event. */
+        status_generation++;
+        status_cache.battery_valid=0;
+        status_sample=0;
+        input->kind=INPUT_STATUS;input->x=-1;return 1;
+    }
     return 0;
 }
 static int sync_power(Input *input) {
@@ -798,7 +824,8 @@ int device_wait(Input *input) {
         reap_command(&sleep_pid);
         reap_command(&wake_pid);
         if(finish_job(&status_job,&status_cache,sizeof(status_cache))) {
-            status_sample=monotonic_ms();
+            if(status_probe_generation==status_generation)status_sample=monotonic_ms();
+            else {status_cache.battery_valid=0;status_sample=0;}
             input->kind=INPUT_STATUS;
             input->x=-1;
             return 1;
@@ -1014,6 +1041,13 @@ int device_charging(void) {
 
     const char *s = getenv("LUMEN_CHARGING");
     return s && atoi(s);
+}
+int device_battery_reading(int *level,int *charging) {
+    char battery[32],wifi[32];
+    device_status(battery,sizeof(battery),wifi,sizeof(wifi));
+    *level=battery_warning_level(battery);
+    *charging=device_charging();
+    return *level>=0;
 }
 void device_activity(void) {
     if(virtual_hardware){virtual_device_activity();return;}

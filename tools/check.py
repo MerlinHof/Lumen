@@ -35,6 +35,9 @@ def run(http=False,native_only=False):
     power=OUT/'power-button'
     subprocess.run(['clang','-O1','-g','-fsanitize=address,undefined','tools/tests/test_power_button.c','-o',str(power)],check=True)
     subprocess.run([str(power)],check=True)
+    battery=OUT/'battery-warning'
+    subprocess.run(['clang','-O1','-g','-fsanitize=address,undefined','tools/tests/test_battery_warning.c','-o',str(battery)],check=True)
+    subprocess.run([str(battery)],check=True)
     binary=compile_test('release-client','tools/tests/test_release_update.c');subprocess.run([str(binary)],check=True)
     subprocess.run([sys.executable,'tools/tests/test_packages.py'],check=True)
     if not native_only: subprocess.run([sys.executable,'tools/tests/test_installation.py'],check=True)

@@ -1176,8 +1176,28 @@ static int finish_document_open(void) {
     }
     return 1;
 }
+#include "../battery_warning.h"
+static BatteryWarning battery_warnings;
+static int battery_warning_check(void) {
+    int level,charging;
+    if(!device_battery_reading(&level,&charging))return 0;
+    int can_notify=options[OPT_LOW_BATTERY_WARNINGS] && !sleeping && !editor_ui.keyboard &&
+                   !power_menu && !updating && !extra_ringing();
+    int warned=battery_warning_sample(&battery_warnings,level,charging,can_notify);
+    if(warned<0)return 0;
+    static const char *const message[]={
+        "Akku schwach: %d %%.", "Low battery: %d%%.", "Batterie faible : %d %%."
+    };
+    int language=options[OPT_LANGUAGE];
+    if(language<0 || language>2)language=0;
+    char text[96];
+    snprintf(text,sizeof(text),message[language],warned);
+    ui_message(text);
+    return 1;
+}
 static int refresh_status(int force) {
     time_t now = time(NULL);
+    int warned=battery_warning_check();
     if(force || !status_ui.status_time || now < status_ui.status_time || now - status_ui.status_time >= 30) {
         char previous_wifi[sizeof(status_ui.wifi)], previous_battery[sizeof(status_ui.battery)];
         memcpy(previous_wifi,status_ui.wifi,sizeof(previous_wifi));
@@ -1187,16 +1207,16 @@ static int refresh_status(int force) {
         status_ui.battery_charging = device_charging();
         status_ui.status_time = status_ui.charging_checked = now;
         battery_history_sample();
-        return before != status_ui.battery_charging || strcmp(previous_wifi,status_ui.wifi) || strcmp(previous_battery,status_ui.battery);
+        return warned || before != status_ui.battery_charging || strcmp(previous_wifi,status_ui.wifi) || strcmp(previous_battery,status_ui.battery);
     }
     if (now < status_ui.charging_checked || now - status_ui.charging_checked >= (status_ui.battery_charging ? 5 : 30)) {
         int before = status_ui.battery_charging;
         status_ui.battery_charging = device_charging();
         status_ui.charging_checked = now;
         battery_history_sample();
-        return before != status_ui.battery_charging;
+        return warned || before != status_ui.battery_charging;
     }
-    return 0;
+    return warned;
 }
 #include "author_label.h"
 #include "document_surface.h"

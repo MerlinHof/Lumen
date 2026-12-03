@@ -70,6 +70,7 @@ enum {
     IC_BRIGHTNESS,
     IC_DICTIONARY,
     IC_CONTEXT,
-    IC_LAST = IC_CONTEXT
+    IC_BATTERY,
+    IC_LAST = IC_BATTERY
 };
 #endif

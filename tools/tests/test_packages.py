@@ -910,7 +910,8 @@ assert [f.get('text') for f in radio if f.get('operation')=='airplane']==['1','0
 settings_home=next(f['ui'] for f in radio if any(c.get('type')=='form_link' for c in f.get('ui',[])))
 assert [c['id'] for c in settings_home if c.get('type')=='form_link'][-2:]==['web-interface','system']
 icons=[c['leading_icon'] for c in settings_home if c.get('type')=='form_link']
-assert len(icons)==len(set(icons))==6 and min(icons)>=0
+assert len(icons)==len(set(icons))==7 and min(icons)>=0
+assert any(c.get('id')=='battery' and c.get('type')=='form_link' for c in settings_home)
 network_list=dict(event='service',action=2,ok=1,enabled=1,count=14,page=0,page_size=7,
                   **{f'name{i}':f'Network {i+1}' for i in range(7)},locked6=1)
 networks,_=app_session('lumen.settings',[
@@ -951,3 +952,17 @@ assert [(f.get('operation'),f.get('text')) for f in web if f.get('service')=='tr
     ('start',''),('port','8181'),('timeout','11'),('stop','')]
 assert any(c.get('id')=='web-interface' for c in web[-1]['ui'])
 print('PASS Settings Web Interface keeps QR, toggle, port, timeout, and navigation.')
+
+battery,_=app_session('lumen.settings',[
+    component('battery'),dict(event='service',action=7,ok=1,level=22,remaining=100,low_battery_warnings=1),
+    component('low_battery_warnings','changed','0'),
+    dict(event='service',action=7,ok=1,level=22,remaining=100,low_battery_warnings=0),
+    dict(event='back'),component('system')])
+toggles=[c for f in battery for c in f.get('ui',[]) if c.get('id')=='low_battery_warnings']
+assert toggles
+assert {c['checked'] for c in toggles}=={0,1} and all(c['type']=='switch_row' for c in toggles)
+assert any(f.get('operation')=='battery' and f.get('action')==7 for f in battery)
+assert any(f.get('operation')=='preference' and f.get('text')=='low_battery_warnings 0' for f in battery)
+assert any('under the supervision of Merlin Hof' in c.get('text','') for c in battery[-1]['ui'])
+assert not any(c.get('id')=='low_battery_warnings' for c in battery[-1]['ui'])
+print('PASS top-level Battery page, warning preference, and updated System credit.')

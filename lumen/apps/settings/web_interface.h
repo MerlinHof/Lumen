@@ -28,8 +28,8 @@ static void draw_web_interface(void) {
     }
     ui_paint_heading(name(WEB),1);
     lumen_icon_action("settings",528,74,IC_SETTINGS);
-    lumen_text(30,145,430,48,word("Transfer-Server","Transfer server","Serveur de transfert"),PAINT_HEADING,0,1);
-    lumen_toggle_action("server",492,150,web_running);
+    lumen_switch_row("server",28,145,544,48,
+        word("Transfer-Server","Transfer server","Serveur de transfert"),web_running);
     ui_paint_line(28,207,572,207,1,189);
     if(!web_running) {
         lumen_wrapped(30,244,542,204,word(

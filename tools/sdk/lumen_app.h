@@ -416,6 +416,12 @@ static inline void lumen_toggle_control(const char *id,int x,int y,int checked,i
 static inline void lumen_toggle_action(const char *id,int x,int y,int checked) {
  lumen_toggle_control(id,x,y,checked,0);
 }
+static inline void lumen_switch_row(const char *id,int x,int y,int w,int h,const char *label,int checked) {
+ lumen_cmd("switch_row",x,y,w,h);
+ fputs(",\"id\":",stdout);lumen_json(id);
+ fputs(",\"text\":",stdout);lumen_json(label);
+ printf(",\"checked\":%d}",!!checked);
+}
 static inline void lumen_nested_toggle(const char *id,int x,int y,int checked) {
  lumen_toggle_control(id,x,y,checked,1);
 }

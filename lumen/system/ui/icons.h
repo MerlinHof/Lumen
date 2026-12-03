@@ -13,6 +13,12 @@ static void icon_chevron(int cx, int cy, int direction) {
 static void icon_native(int x, int y, int kind) {
     int c = x + 22, d = y + 22;
     switch (kind) {
+    case IC_BATTERY:
+        control_surface(x+36,y+17,4,10,2,0);
+        control_surface(x+4,y+11,34,22,6,0);
+        control_surface(x+7,y+14,28,16,3,255);
+        control_surface(x+10,y+17,15,10,2,0);
+        break;
     case IC_DICTIONARY:
         /* Two pages and distinct short definition lines. */
         outline_surface(x+5,y+9,34,26,4,0);

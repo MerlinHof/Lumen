@@ -149,19 +149,14 @@ static void draw_settings(void) {
             int selected=choice_index(id);
             lumen_select_action(key,y,setting_label(id),selected>=0 && selected<n ? options[selected] :
                 word("Individuell","Custom","Personnalisées"));
+        } else if(id==7) {
+            lumen_switch_row(key,28,y,544,48,setting_label(id),preferences[id]);
         } else {
             lumen_text(30,y,351,48,setting_label(id),PAINT_BODY,0,1);
-            if(id==7) {
-                lumen_toggle(492,y+6,preferences[id]);lumen_custom_action(key,470,y,102,48);
-            }
-            else {
-                char value[16];
-                if(id==2)snprintf(value,sizeof(value),"%.2f",preferences[id]/100.0);
-                else snprintf(value,sizeof(value),"%d",preferences[id]);
-                snprintf(key,sizeof(key),"decrease-%d",id);lumen_button_action(key,394,y,48,44,"−",0);
-                snprintf(key,sizeof(key),"increase-%d",id);lumen_button_action(key,524,y,48,44,"+",0);
-                ui_paint_text(443,y,81,44,value,PAINT_BODY);
-            }
+            char value[16];snprintf(value,sizeof(value),"%d",preferences[id]);
+            snprintf(key,sizeof(key),"decrease-%d",id);lumen_button_action(key,394,y,48,44,"−",0);
+            snprintf(key,sizeof(key),"increase-%d",id);lumen_button_action(key,524,y,48,44,"+",0);
+            ui_paint_text(443,y,81,44,value,PAINT_BODY);
         }
         lumen_list_divider(28,y+58,572);
     }
@@ -551,6 +546,10 @@ static int input(const Input *in) {
             char *end;long target=strtol(value,&end,10);
             if(!*end && target>=1 && target<=total)preview((int)target-1,0);
             return 1;
+        }
+        if(view==SETTINGS && !strcmp(id,"setting-7") && !strcmp(gesture,"changed") &&
+           lumen_string("text",value,sizeof(value)) && (value[0]=='0' || value[0]=='1') && !value[1]) {
+            setting(7,value[0]-'0');return 1;
         }
         if(!strcmp(gesture,"clicked"))return activate(id);
         if(view==CONTENTS && confirm<0 && !strcmp(id,"contents") && !strcmp(gesture,"selected") &&

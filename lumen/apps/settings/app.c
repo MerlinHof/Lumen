@@ -1,7 +1,7 @@
 #include "lumen_app.h"
 #include "lumen_device_preferences.h"
 
-enum {HOME,WIFI,APPEARANCE,TIME,APPS,SYSTEM,WEB,WEB_OPTIONS};
+enum {HOME,WIFI,APPEARANCE,TIME,APPS,SYSTEM,WEB,WEB_OPTIONS,BATTERY};
 #define PREFERENCE_NAME(name, option) name,
 static const char *const preference_names[]={LUMEN_DEVICE_PREFERENCES(PREFERENCE_NAME)};
 #undef PREFERENCE_NAME
@@ -10,6 +10,7 @@ static int screen,tab,page,count,prefs[sizeof(preference_names)/sizeof(*preferen
 static int movable_count,wifi_page_size=LUMEN_WIFI_PAGE_SIZE;
 static int airplane,battery_level=-1,battery_remaining=-1,battery_charging,battery_awake;
 static int battery_low[7],battery_high[7],battery_last[7],battery_day_awake[7],battery_received;
+static int low_battery_warnings=1;
 static int brightness=-1,bluetooth=-1,beta_updates;
 static int bluetooth_discovery=-1,bluetooth_connected,bluetooth_remote;
 static int remove_row=-1,reset,joining;
@@ -25,13 +26,13 @@ static const char *name(int target) {
     const char *names[][3]={{"Einstellungen","Settings","Réglages"},{"WLAN & Bluetooth","Wi-Fi & Bluetooth","Wi-Fi et Bluetooth"},
         {"Darstellung","Appearance","Apparence"},{"Datum & Uhrzeit","Date & time","Date et heure"},
         {"Apps verwalten","Manage apps","Gérer les apps"},{"System","System","Système"},
-        {"Weboberfläche","Web Interface","Interface web"}};
+        {"Weboberfläche","Web Interface","Interface web"},[BATTERY]={"Akku","Battery","Batterie"}};
     if(target==WEB_OPTIONS)target=WEB;
     return word(names[target][0],names[target][1],names[target][2]);
 }
 #include "web_interface.h"
-static const char *const section_ids[]={"wifi","appearance","date-time","manage","web-interface","system"};
-static const int section_screens[]={WIFI,APPEARANCE,TIME,APPS,WEB,SYSTEM};
+static const char *const section_ids[]={"wifi","appearance","date-time","manage","battery","web-interface","system"};
+static const int section_screens[]={WIFI,APPEARANCE,TIME,APPS,BATTERY,WEB,SYSTEM};
 static void request(const char *operation,const char *data,int action) {
     lumen_service("device",operation,data,action);
 }
@@ -53,7 +54,7 @@ static void load(void) {
     else if(screen==APPS)request("apps",number,3);
     else if(screen==WEB || screen==WEB_OPTIONS)web_request("status","");
     else if(screen==SYSTEM && tab==1)request("storage","",4);
-    else if(screen==SYSTEM && tab==3)request("battery","",7);
+    else if(screen==BATTERY)request("battery","",7);
     else request("state","",1);
 }
 static void show(int next) {
@@ -99,8 +100,7 @@ static const char **values(int id,int *count,int *selected) {
     return options;
 }
 static void toggle_row_plain(const char *id,int y,const char *title,int selected) {
-    lumen_text(30,y,453,48,title,PAINT_BODY,0,1);
-    lumen_toggle_action(id,492,y+4,selected);
+    lumen_switch_row(id,28,y,544,48,title,selected);
 }
 static void toggle_row(const char *id,int y,const char *title,int selected) {
     toggle_row_plain(id,y,title,selected);
@@ -234,13 +234,15 @@ static void draw_battery(void) {
     char value[64];
     if(battery_level>=0)snprintf(value,sizeof(value),"%d%%",battery_level);
     else snprintf(value,sizeof(value),"—");
-    lumen_text(28,219,220,53,value,PAINT_TITLE,0,1);
-    lumen_text(28,273,220,34,battery_charging ? word("Wird geladen","Charging","En charge") :
+    lumen_text(28,134,220,53,value,PAINT_TITLE,0,1);
+    lumen_text(28,188,220,34,battery_charging ? word("Wird geladen","Charging","En charge") :
                word("Akkustand","Battery level","Niveau de batterie"),PAINT_SECONDARY,-1,1);
     if(battery_remaining>=0)duration_label(value,sizeof(value),battery_remaining);
     else snprintf(value,sizeof(value),"%s",word("Noch nicht verfügbar","Not available yet","Pas encore disponible"));
-    lumen_text(262,220,310,49,value,PAINT_HEADING,0,1);
-    lumen_text(262,273,310,34,word("Geschätzte Restlaufzeit","Estimated time remaining","Autonomie estimée"),PAINT_SECONDARY,-1,1);
+    lumen_text(262,136,310,49,value,PAINT_HEADING,0,1);
+    lumen_text(262,188,310,34,word("Geschätzte Restlaufzeit","Estimated time remaining","Autonomie estimée"),PAINT_SECONDARY,-1,1);
+    toggle_row_plain("low_battery_warnings",247,word("Warnungen bei niedrigem Akkustand",
+        "Low battery warnings","Alertes de batterie faible"),low_battery_warnings);
     lumen_list_divider(28,322,572);
     lumen_text(28,345,544,42,word("Akkuverlauf","Battery history","Historique de la batterie"),PAINT_HEADING,0,1);
     ui_paint_line(68,408,557,408,1,218);ui_paint_line(68,508,557,508,1,218);
@@ -269,15 +271,15 @@ static void draw_battery(void) {
 }
 static void draw_system(void) {
     const char *tabs[]={word("Update","Update","Mise à jour"),word("Speicher","Storage","Stockage"),
-        word("Verwaltung","Management","Gestion"),word("Akku","Battery","Batterie")};
-    lumen_segments("tab",28,133,544,44,tabs,4,tab);
+        word("Verwaltung","Management","Gestion")};
+    lumen_segments("tab",28,133,544,44,tabs,3,tab);
     if(!tab) {
         char value[48];snprintf(value,sizeof(value),"LUMEN %s",version);
         lumen_text(30,215,540,48,value,PAINT_TITLE,0,1);
         lumen_wrapped(30,276,540,126,word(
-            "Diese Software wurde Ende 2026 von GPT-6.1 Sol entwickelt unter Aufsicht und Prompting und Lizenz von Merlin Hof.",
-            "Developed in late 2026 by GPT-6.1 Sol under Merlin Hof’s supervision, prompting and license.",
-            "Développé fin 2026 par GPT-6.1 Sol, sous la supervision, les instructions et la licence de Merlin Hof."),PAINT_BODY,4);
+            "Entwickelt Ende 2026 von GPT-6.1 Sol unter der Aufsicht von Merlin Hof, der auch die Prompts und die Lizenz bereitstellte.",
+            "Developed in late 2026 by GPT-6.1 Sol under the supervision of Merlin Hof, who also provided the prompts and license.",
+            "Développé fin 2026 par GPT-6.1 Sol sous la supervision de Merlin Hof, qui a aussi fourni les instructions et la licence."),PAINT_BODY,4);
         toggle_row("beta",426,word("Beta-Updates","Beta updates","Mises à jour bêta"),beta_updates);
         if(release_state==1) {
             lumen_button(28,509,544,56,word("Wird geprüft …","Checking…","Vérification…"),0);
@@ -301,8 +303,7 @@ static void draw_system(void) {
             lumen_text(xx+27,y,230,28,labels[i],PAINT_BODY,0,1);
             lumen_text(xx+27,y+29,230,25,sizes[i],PAINT_SECONDARY,-1,1);
         }
-    } else if(tab==3)draw_battery();
-    else {
+    } else {
         toggle_row("autostart",216,word("LUMEN nach dem Booten","Start LUMEN at boot","Lancer LUMEN au démarrage"),autostart);
         const char *actions[]={"export","import","amazon","reset"};
         for(int i=0;i<4;i++)lumen_button_action(actions[i],28,304+i*84,544,60,management(i),0);
@@ -340,9 +341,10 @@ static void draw_content(void) {
             word("Beleuchtung, Sprache und Sperrbild","Brightness, language and lock screen","Luminosité, langue et veille"),
             word("Zeit, Zeitzone und WLAN-Abgleich","Time, time zone and synchronization","Heure, fuseau et synchronisation"),
             word("Sichtbarkeit & Reihenfolge","Visibility and order","Visibilité et ordre"),
+            word("Akkustand, Verlauf und Warnungen","Charge, history and warnings","Charge, historique et alertes"),
             word("Dateien übertragen und Browser verbinden","Transfer files and pair a browser","Transférer des fichiers et connecter un navigateur"),
             word("Speicher, Version und Konfiguration","Storage, updates and configuration","Stockage, mises à jour et configuration")};
-        static const int icons[]={IC_WIFI,IC_BRIGHTNESS,IC_CLOCK,IC_GRID,IC_GLOBE,IC_SETTINGS};
+        static const int icons[]={IC_WIFI,IC_BRIGHTNESS,IC_CLOCK,IC_GRID,IC_BATTERY,IC_GLOBE,IC_SETTINGS};
         for(size_t i=0;i<sizeof(section_screens)/sizeof(*section_screens);i++)
             lumen_form_link_icon(section_ids[i],name(section_screens[i]),hints[i],icons[i]);
         return;
@@ -361,6 +363,7 @@ static void draw_content(void) {
     else if(screen==APPEARANCE)draw_appearance();
     else if(screen==TIME)draw_time();
     else if(screen==APPS)draw_apps();
+    else if(screen==BATTERY)draw_battery();
     else draw_system();
 }
 static void draw(void) {
@@ -429,7 +432,7 @@ static int component_input(void) {
     if((screen==APPEARANCE || screen==SYSTEM || screen==WIFI) && !strcmp(id,"tab") &&
        !strcmp(gesture,"selected") && value[0]>='0' && value[0]<='3' && !value[1]) {
         int next=value[0]-'0';
-        if((screen==WIFI && next>1) || (screen==APPEARANCE && next>2))return 0;
+        if((screen==WIFI && next>1) || (screen!=WIFI && next>2))return 0;
         tab=next;
         if(screen==SYSTEM || screen==WIFI)load();
         return 1;
@@ -496,6 +499,11 @@ static int component_input(void) {
                 break;
             }
         }
+    } else if(screen==BATTERY) {
+        if(changed && !strcmp(id,"low_battery_warnings")) {
+            char data[32];snprintf(data,sizeof(data),"low_battery_warnings %c",value[0]);
+            request("preference",data,5);
+        }
     } else if(screen==SYSTEM) {
         if(!tab && changed && !strcmp(id,"beta"))request("beta",value,5);
         else if(!tab && clicked && !strcmp(id,"check") && release_state!=1) {
@@ -520,9 +528,10 @@ static int input(const Input *in) {
         if(!strcmp(op,"settings-home"))show(HOME);
         else if(!strcmp(op,"wifi"))show(WIFI);
         else if(!strcmp(op,"web-interface"))show(WEB);
+        else if(!strcmp(op,"battery"))show(BATTERY);
         else if(!strcmp(op,"settings-section")) {
             int dest=lumen_number("section");
-            if(dest>=HOME && dest<=WEB)show(dest);
+            if((dest>=HOME && dest<=WEB) || dest==BATTERY)show(dest);
         }
         return 1;
     }
@@ -593,6 +602,7 @@ static int input(const Input *in) {
             }
         } else if(in->x==7 && in->y) {
             battery_received=1;battery_level=lumen_number("level");
+            if(wire_get("low_battery_warnings"))low_battery_warnings=!!lumen_number("low_battery_warnings");
             battery_remaining=lumen_number("remaining");battery_charging=lumen_number("charging");
             battery_awake=lumen_number("awake_week");
             for(int i=0;i<7;i++){

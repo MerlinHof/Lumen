@@ -6,6 +6,14 @@ static void input_tests18(void) {
     assert(switch_widget>=0 && !widgets[switch_widget].quiet);
     assert(widgets[switch_widget].paint_x==468 && widgets[switch_widget].paint_y==221 &&
            widgets[switch_widget].paint_w==48 && widgets[switch_widget].paint_h==30);
+    widget_count=package_component_count=0;
+    package_paint_frame("{\"ui\":[{\"type\":\"switch_row\",\"id\":\"warning\",\"text\":\"Low battery warnings\","
+                        "\"x\":28,\"y\":220,\"w\":544,\"h\":48,\"checked\":1}]}");
+    int label_hit=hit(302,244);
+    assert(label_hit>=0 && !widgets[label_hit].quiet);
+    assert(widgets[label_hit].paint_x==49 && widgets[label_hit].paint_y==229 &&
+           widgets[label_hit].paint_w==48 && widgets[label_hit].paint_h==30);
+    assert(package_component_count==1 && package_components[0].kind==COMPONENT_TOGGLE);
     options[OPT_LANGUAGE]=2;options[OPT_KEYBOARD_LANGUAGE]=0;
     activate_app(app_package_find("lumen.library"));open_keyboard(0,"Search","abc def");ui_draw();
     assert(preferences_keyboard_language()==0);
