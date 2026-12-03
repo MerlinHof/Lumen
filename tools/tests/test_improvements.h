@@ -25,7 +25,8 @@ static void improvements_tests(void) {
     release.kind = INPUT_TAP;
     ui_input(&release);
     assert(editor_ui.clip_active == 2);
-    Input copy = {.kind = INPUT_TAP, .x = 100, .y = clipboard_menu_y()+64};
+    SelectionMenu menu=clipboard_menu();
+    Input copy={.kind=INPUT_TAP,.x=menu.x+36,.y=menu.y+30};
     ui_input(&copy);
     assert(!strcmp(clipboard_text, "these"));
     editor_ui.keyboard = 0;

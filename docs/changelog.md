@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.4
+
+- Add a verified wireless recovery path, redesign Control Center, and unify the icon toolbar for selected text.
+
 - [8.3 beta](releases/8.3.md) · Installer preparation, Control Center, airplane mode, battery history, and Reader previews.
 
 - [8.2 beta](releases/8.2.md) · Reader page previews and reading time, Quick Actions, and refined shared controls.

@@ -44,6 +44,8 @@ typedef struct {
 } TextSelection;
 int engine_select(int page, float x0, float y0, float x1, float y1, int width, int height,
                   float zoom, float panx, float pany, TextSelection *out);
+void engine_selection_context(int page,float x0,float y0,float x1,float y1,float zoom,
+                              float panx,float pany,char *before,char *after,size_t size);
 int engine_find_text(int page, const char *text, int width, int height, float zoom, float panx,
                      float pany, TextSelection *out);
 int engine_position(int page, ReaderPosition *position);

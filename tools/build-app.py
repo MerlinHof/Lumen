@@ -33,7 +33,7 @@ def build_app(manifest,target='kindle',output=None):
         surfaces=meta.get('surfaces')
         providers=meta.get('provides',[])
         valid_surfaces={'foreground','overlay','background'}
-        valid_providers={'startup','text-input','status','notification','sleep','document','books','device-control','file-transfer','alarm','agenda','written-documents'}
+        valid_providers={'startup','text-input','status','notification','sleep','document','books','device-control','file-transfer','alarm','agenda','written-documents', 'assistant', 'encyclopedia'}
         if meta.get('entry')!='app':
             raise ValueError('Protocol 2 entry must be app')
         if (not isinstance(surfaces,list) or not surfaces or not all(
@@ -44,7 +44,7 @@ def build_app(manifest,target='kindle',output=None):
                 isinstance(item,str) and item in valid_providers for item in providers)
                 or len(providers)!=len(set(providers))):
             raise ValueError('Invalid system provider roles')
-        foreground_providers={'startup','document','books','device-control','file-transfer','written-documents'}
+        foreground_providers={'startup','document','books','device-control','file-transfer','written-documents', 'assistant', 'encyclopedia'}
         background_providers={'agenda'}
         if set(providers) & background_providers and 'background' not in surfaces:
             raise ValueError('Background providers require a background surface')

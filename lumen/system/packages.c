@@ -21,7 +21,11 @@ int package_mkdirs(const char *path) {
  char buf[2048];if(strlen(path)>=sizeof(buf))return 0;strcpy(buf,path);
  for(char *p=buf+1;;p++)if(*p=='/' || !*p){int end=!*p;char c=*p;*p=0;struct stat st;
    if(lstat(buf,&st)){if(errno!=ENOENT || mkdir(buf,0700))return 0;}
-   else if(!S_ISDIR(st.st_mode))return 0;
+   else if(!S_ISDIR(st.st_mode)) {
+     /* Kindle firmware may provide its fixed USB mount as a symlink.
+        Components below it still require real directories. */
+     if(strcmp(buf,"/mnt/us") || !S_ISLNK(st.st_mode) || stat(buf,&st) || !S_ISDIR(st.st_mode))return 0;
+   }
    *p=c;if(end)break;}
  return 1;
 }
@@ -60,7 +64,7 @@ int package_operation_valid(const char *operation) {
 }
 const char *const package_provider_names[PROVIDER_COUNT]={
     "startup", "text-input", "status", "notification", "sleep", "document", "books",
-    "device-control", "file-transfer", "alarm", "agenda", "written-documents"
+    "device-control", "file-transfer", "alarm", "agenda", "written-documents", "assistant", "encyclopedia"
 };
 
 static int package_flags(const Json *json,int array,const char *const *names,
@@ -99,7 +103,7 @@ int package_manifest(const char *text,Package *p) {
       (provider_list>=0 && !package_flags(&j,provider_list,package_provider_names,PROVIDER_COUNT,&p->providers)))return 0;
    unsigned foreground_providers=(1u<<PROVIDER_STARTUP)|(1u<<PROVIDER_DOCUMENT)|(1u<<PROVIDER_BOOKS)|
        (1u<<PROVIDER_DEVICE_CONTROL)|(1u<<PROVIDER_FILE_TRANSFER)|
-       (1u<<PROVIDER_WRITTEN_DOCUMENTS);
+       (1u<<PROVIDER_WRITTEN_DOCUMENTS)|(1u<<PROVIDER_ASSISTANT)|(1u<<PROVIDER_ENCYCLOPEDIA);
    unsigned background_providers=(1u<<PROVIDER_AGENDA);
    if((p->providers & background_providers) && !(p->surfaces & PACKAGE_BACKGROUND))return 0;
    if((p->providers & foreground_providers) && !(p->surfaces & PACKAGE_FOREGROUND))return 0;

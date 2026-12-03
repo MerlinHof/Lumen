@@ -13,6 +13,52 @@ static void icon_chevron(int cx, int cy, int direction) {
 static void icon_native(int x, int y, int kind) {
     int c = x + 22, d = y + 22;
     switch (kind) {
+    case IC_COPY:
+        outline_surface(x+15,y+6,21,26,4,0);
+        control_surface(x+7,y+13,23,26,4,255);
+        outline_surface(x+7,y+13,23,26,4,0);
+        break;
+    case IC_PASTE:
+        outline_surface(x+9,y+8,26,31,4,0);
+        control_surface(x+16,y+5,12,9,3,255);
+        outline_surface(x+16,y+5,12,9,3,0);
+        stroke(x+15,y+22,x+29,y+22,2);
+        stroke(x+15,y+29,x+27,y+29,2);
+        break;
+    case IC_SPARKLE:
+        stroke(x+19,y+6,x+23,y+17,3);stroke(x+23,y+17,x+34,y+21,3);
+        stroke(x+34,y+21,x+23,y+25,3);stroke(x+23,y+25,x+19,y+36,3);
+        stroke(x+19,y+36,x+15,y+25,3);stroke(x+15,y+25,x+4,y+21,3);
+        stroke(x+4,y+21,x+15,y+17,3);stroke(x+15,y+17,x+19,y+6,3);
+        stroke(x+35,y+5,x+35,y+15,2);stroke(x+30,y+10,x+40,y+10,2);
+        break;
+    case IC_HIGHLIGHT:
+        stroke(x+12,y+28,x+30,y+9,3);stroke(x+30,y+9,x+36,y+15,3);
+        stroke(x+36,y+15,x+19,y+33,3);stroke(x+19,y+33,x+12,y+28,3);
+        stroke(x+12,y+28,x+9,y+36,2);stroke(x+9,y+36,x+19,y+33,2);
+        stroke(x+8,y+40,x+32,y+40,2);
+        break;
+    case IC_AIRPLANE:
+        stroke(c,y+7,c,y+37,3);
+        stroke(c,y+14,x+7,y+26,3);stroke(c,y+14,x+37,y+26,3);
+        stroke(c,y+30,x+15,y+36,2);stroke(c,y+30,x+29,y+36,2);
+        break;
+    case IC_MOON:
+        ring(c,d,14,3);
+        disc(c+7,d-7,13,255);
+        break;
+    case IC_BLUETOOTH:
+        stroke(c,y+6,c,y+38,3);
+        stroke(c,y+6,x+31,y+14,3);stroke(x+31,y+14,x+12,y+32,3);
+        stroke(c,y+38,x+31,y+30,3);stroke(x+31,y+30,x+12,y+12,3);
+        break;
+    case IC_BRIGHTNESS:
+        ring(c,d,8,2);
+        for(int i=0;i<8;i++) {
+            double a=i*3.14159265/4;
+            aa_stroke(c+12*cos(a),d+12*sin(a),c+17*cos(a),d+17*sin(a),2);
+        }
+        break;
     case IC_DISH:
         /* Leaf silhouette with an open central vein. */
         for (int i=0;i<32;i++) {

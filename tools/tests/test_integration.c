@@ -291,23 +291,27 @@ int main(int argc, char **argv) {
     settle_app();ui_draw();
     snprintf(reader_ui.selection.text,sizeof(reader_ui.selection.text),"Darcy");
     reader_ui.selecting=2;
-    assert(app_process_send("{\"event\":\"intent\",\"operation\":\"document-selection\",\"text\":\"Darcy\",\"top\":300,\"bottom\":330}"));
-    settle_app();ui_draw();
-    assert(strstr(app_process_frame(),"selection-copy"));
-    tap17(100,409);
+    reader_ui.selection.rects[0]=(TextRect){255,288,300,318};
+    reader_ui.selection.count=1;
+    SelectionMenu menu=reader_selection_menu();
+    assert(menu.count==5 && menu.actions[0]==SELECTION_COPY && menu.actions[1]==SELECTION_AI);
+    tap17(menu.x+36,menu.y+30);
     assert(!strcmp(clipboard_text,"Darcy") && reader_ui.selecting==0);
     notification_dismiss();
-    assert(app_process_send("{\"event\":\"intent\",\"operation\":\"selection-context\",\"text\":\"Darcy\"}"));
+    selection_send_intent("selection-context","Darcy",0);
     settle_app();
     for(int i=0;i<25 && document_excerpt_wait()>=0;i++){usleep(10000);document_excerpt_poll();}
     settle_app();
-    assert(strstr(app_process_frame(),"context-close") && strstr(app_process_frame(),"\"count\":2") && !strstr(app_process_frame(),"context-passage") && !strstr(app_process_frame(),"Seite 1"));
-    assert(app_process_send("{\"event\":\"service\",\"action\":103,\"ok\":1,\"data\":\"Mr. Darcy\\nA character in Pride and Prejudice.\"}"));
+    assert(strstr(app_process_frame(),"context-close") && strstr(app_process_frame(),"\"count\":2"));
+    shot17("reader-context");
+    tap17(367,680);
+    assert(strstr(app_process_frame(), "Darcy returned"));
+    selection_send_intent("selection-context","Darcy",2);
+    settle_app();
+    assert(app_process_send("{\"event\":\"service\",\"action\":105,\"ok\":1,"
+                            "\"data\":\"Mr. Darcy\\nA character in Pride and Prejudice.\"}"));
     settle_app();
     assert(strstr(app_process_frame(),"A character in Pride and Prejudice."));
-    shot17("reader-context");
-    tap17(367,520);
-    assert(strstr(app_process_frame(), "Darcy returned"));
     tap17(541,181);
     tap17(300,70);
     assert(reader_ui.reader_chrome);shot17("reader");

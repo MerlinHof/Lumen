@@ -734,10 +734,8 @@ assert any(c.get('id')=='book-position' for f in frames for c in f.get('ui',[]))
 assert struct.unpack('=iii',(reader_state/'reader-controls').read_bytes())==(1,0,2)
 selection,_=app_session('lumen.reader',[
     dict(event='service',action=1,ok=1,title='Sample',total=7),
-    dict(event='intent',operation='document-selection',text='Darcy'),
-    component('selection-copy'),dict(event='service',action=4,ok=1)])
-assert any(c.get('id')=='selection-mark' for f in selection for c in f.get('ui',[]))
-assert any(f.get('operation')=='selection_copy' for f in selection)
+    dict(event='intent',operation='selection-context',text='Darcy',lookup=0)])
+assert any(f.get('operation')=='mentions' for f in selection)
 print('PASS packaged Reader document surface, page navigation, contents and preferences.')
 
 notes_data=base/'legacy-notes'

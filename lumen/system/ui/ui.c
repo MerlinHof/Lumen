@@ -1280,6 +1280,8 @@ static void book_loading_frame(int index) {
     centered(34,326,532,46,library[index].title,ui_font(UI_HEADING));
     centered(34,390,532,42,tr("Buch wird geöffnet …"),ui_font(UI_BODY));
 }
+static SelectionMenu reader_selection_menu(void);
+static int reader_selection_input(const Input *in);
 void ui_draw(void) {
     package_caret_visible=0;
     if(updating) {
@@ -1340,6 +1342,8 @@ input_overlays18:
     overlays();
     extra_overlay();
     clipboard_draw();
+    if(active_app()==document_provider() && reader_ui.selecting==2 && !dropdown && !editor_ui.keyboard)
+        selection_menu_draw(reader_selection_menu());
     polish_draw();
     v1_effect();
     notification_draw();
@@ -1526,6 +1530,8 @@ static int ui_dispatch_input(const Input *in) {
         if (in->kind == INPUT_DOWN || in->kind == INPUT_MOVE || in->kind == INPUT_HOLD)
             return 2;
     }
+    int selection_input=reader_selection_input(in);
+    if(selection_input)return selection_input;
     int input18 = keyboard_intercept18(in);
     if (input18 >= 0)
         return input18;
@@ -1604,28 +1610,7 @@ static int ui_dispatch_input(const Input *in) {
         reader_ui.selection_last_y = in->y;
         engine_select(page, reader_ui.selection_x - 28, reader_ui.selection_y - 12, in->x - 28, in->y - 12, 544, 728,
                       zoom, panx, pany, &reader_ui.selection);
-        if(in->kind!=INPUT_MOVE) {
-            reader_ui.selecting=reader_ui.selection.count ? 2 : 0;
-            if(reader_ui.selecting==2) {
-                char *event=NULL;size_t length=0;
-                FILE *stream=open_memstream(&event,&length);
-                if(stream) {
-                    fputs("{\"event\":\"intent\",\"operation\":\"document-selection\",\"text\":",stream);
-                    json_escape16(stream,reader_ui.selection.text);
-                    int top=HEIGHT,bottom=0;
-                    for(int i=0;i<reader_ui.selection.count;i++) {
-                        TextRect r=reader_ui.selection.rects[i];
-                        int y0=(int)floorf(r.y0)+12,y1=(int)ceilf(r.y1)+12;
-                        if(y0<top)top=y0;
-                        if(y1>bottom)bottom=y1;
-                    }
-                    fprintf(stream,",\"top\":%d,\"bottom\":%d",top,bottom);
-                    fputc('}',stream);
-                    if(!fclose(stream))app_process_send(event);
-                    free(event);
-                }
-            }
-        }
+        if(in->kind!=INPUT_MOVE)reader_ui.selecting=reader_ui.selection.count ? 2 : 0;
         pressed = -1;
         return 1;
     }
@@ -1937,6 +1922,48 @@ int ui_poll_interval(void) {
 
 #include "document_annotations.h"
 #include "runtime_surfaces.h"
+static SelectionMenu reader_selection_menu(void) {
+    int top=HEIGHT,bottom=0,left=WIDTH,right=0;
+    for(int i=0;i<reader_ui.selection.count;i++) {
+        TextRect r=reader_ui.selection.rects[i];
+        int y0=(int)floorf(r.y0)+12,y1=(int)ceilf(r.y1)+12;
+        int x0=(int)floorf(r.x0)+28,x1=(int)ceilf(r.x1)+28;
+        if(y0<top)top=y0;
+        if(y1>bottom)bottom=y1;
+        if(x0<left)left=x0;
+        if(x1>right)right=x1;
+    }
+    return selection_menu(1,1,0,(left+right)/2,top,bottom,790);
+}
+static int reader_selection_input(const Input *in) {
+    if(active_app()!=document_provider() || reader_ui.selecting!=2)return 0;
+    if(in->kind==INPUT_DOWN || in->kind==INPUT_MOVE || in->kind==INPUT_HOLD)return 2;
+    if(in->kind!=INPUT_TAP && in->kind!=INPUT_SWIPE)return 0;
+    enum SelectionAction action=in->kind==INPUT_TAP ?
+        selection_menu_action(reader_selection_menu(),in->x,in->y) : SELECTION_NONE;
+    const char *selected_text=reader_ui.selection.text;
+    if(action==SELECTION_COPY) {
+        document_selection_operation("selection_copy",0);
+        ui_message("Kopiert.");
+    } else if(action==SELECTION_MARK) {
+        document_selection_operation("selection_mark",0);
+    } else {
+        reader_ui.selecting=0;
+        if(action==SELECTION_WIKI || action==SELECTION_CONTEXT)
+            selection_send_intent("selection-context",selected_text,action==SELECTION_WIKI ? 2 : 0);
+        else if(action==SELECTION_AI) {
+            char before[8192],after[8192],prompt[19000];
+            engine_selection_context(page,reader_ui.selection_x-28,reader_ui.selection_y-12,
+                reader_ui.selection_last_x-28,reader_ui.selection_last_y-12,zoom,panx,pany,
+                before,after,sizeof(before));
+            snprintf(prompt,sizeof(prompt),
+                     "Book: %s\nPage: %d\n\nBefore:\n%s\n\nSelected passage:\n%s\n\nAfter:\n%s",
+                     library[current].title,page+1,before,selected_text,after);
+            selection_open_app(app_package_provider(PROVIDER_ASSISTANT),"selection",prompt);
+        }
+    }
+    return 1;
+}
 #include "power_menu.h"
 #include "sleep_surface.h"
 #include "alarm_surface.h"

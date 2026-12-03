@@ -39,14 +39,18 @@ jobs:
               echo 'publish=false' >> "$GITHUB_OUTPUT"
               exit 0
             fi
+            [[ "$VERSION" =~ ^[0-9]+\.[0-9]\.[1-9][0-9]*$ ]] || { echo "Beta versions require a patch number"; exit 1; }
             STABLE=$(gh api "repos/$GITHUB_REPOSITORY/contents/VERSION?ref=main" --jq '.content' | base64 -d)
-            if python3 -c 'import sys; ver=lambda s: tuple(int(n) for n in s.strip().split(".")); sys.exit(not ver(sys.argv[1]) > ver(sys.argv[2]))' "$VERSION" "$STABLE"; then
+            if [ "${VERSION%.*}" = "$STABLE" ]; then
               test -f "docs/releases/$VERSION.md"
               echo 'publish=true' >> "$GITHUB_OUTPUT"
               echo 'LUMEN_RELEASE_TAG=lumen-beta' >> "$GITHUB_ENV"
             else
               echo 'publish=false' >> "$GITHUB_OUTPUT"
             fi
+          elif ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]$ ]]; then
+            echo "Stable versions require MAJOR.MINOR" >&2
+            exit 1
           elif gh release view "v$VERSION" >/dev/null 2>&1; then
             echo 'publish=false' >> "$GITHUB_OUTPUT"
           else
@@ -69,6 +73,9 @@ jobs:
           python3 tools/build.py kindle
           python3 tools/package.py
           python3 tools/export-sdk.py
+          if [ "$RELEASE_BRANCH" = main ]; then
+            python3 tools/build-recovery.py
+          fi
       - name: Verify checksums before publication
         if: steps.version.outputs.publish == 'true'
         env:
@@ -94,4 +101,4 @@ jobs:
           fi
           if gh release view "v$VERSION" >/dev/null 2>&1; then exit 0; fi
           test -f "docs/releases/$VERSION.md"
-          gh release create "v$VERSION" --target "$(git rev-parse HEAD)" --latest --title "LUMEN $VERSION" --notes-file "docs/releases/$VERSION.md" "dist/LUMEN-$VERSION.zip" "dist/LUMEN-$VERSION.zip.sha256" "dist/LUMEN-$VERSION.lumen-system" "dist/LUMEN-$VERSION.wireless.json" "dist/LUMEN-$VERSION-sdk.zip" build/apps/kindle/*/*.lumen-app
+          gh release create "v$VERSION" --target "$(git rev-parse HEAD)" --latest --title "LUMEN $VERSION" --notes-file "docs/releases/$VERSION.md" "dist/LUMEN-$VERSION.zip" "dist/LUMEN-$VERSION.zip.sha256" "dist/LUMEN-$VERSION.lumen-system" "dist/LUMEN-$VERSION.wireless.json" "dist/LUMEN-$VERSION-sdk.zip" "dist/LUMEN-$VERSION-wireless-recovery.zip" build/apps/kindle/*/*.lumen-app

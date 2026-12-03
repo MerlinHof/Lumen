@@ -33,8 +33,8 @@ def validate_runtime_mapping(mapping):
         if any(p in {'.git','.local','dist','backups','data'} for p in parts):raise RuntimeError('Unsafe package source')
 
 def validate_version(version):
-    if not re.fullmatch(r'[1-9][0-9]*\.[0-9]',version):
-        raise RuntimeError('Use one minor digit: 2.9 is followed by 3.0, never 2.10.')
+    if not re.fullmatch(r'[1-9][0-9]{0,3}\.[0-9](?:\.[1-9][0-9]{0,2})?',version):
+        raise RuntimeError('Use MAJOR.MINOR for stable or MAJOR.MINOR.PATCH for beta.')
     return version
 
 def validate_app_coverage(mapping):

@@ -11,7 +11,7 @@ See [App packages](app-packages.md).
 ## Update LUMEN from GitHub
 
 Settings → System → Update checks the latest public GitHub release, shows the
-version and last check, and installs after an explicit tap. This now downloads a
+available version and installs after an explicit tap. This now downloads a
 **complete LUMEN runtime**, including the main program, fonts, images, dictionaries,
 launcher scripts and shipped app packages. It does not update Amazon firmware.
 
@@ -40,6 +40,23 @@ Stable updates come from `main`. Under **Settings → System → Update**,
 published by the `beta` branch. Disabling it returns discovery to stable
 releases. Installed versions are never downgraded.
 
-Beta builds use a version newer than `main` and publish to the rolling
-`lumen-beta` prerelease. The workflow uploads the verified runtime before
+Stable releases use two numbers, such as `8.4`. Beta builds add a patch
+number to the current stable release, such as `8.4.1`, and publish to the
+rolling `lumen-beta` prerelease. The workflow uploads the verified runtime before
 publishing its wireless metadata.
+
+## Wireless recovery for 8.4
+
+If **Settings → System → Update** still stops while preparing the update, open
+**File Transfer** on the Kindle. On a computer on the same network, download
+and unzip `LUMEN-8.4-wireless-recovery.zip` from the 8.4 release. Open Terminal
+in the extracted folder, run this command with the address shown on the Kindle,
+and enter the pairing code when prompted.
+
+```sh
+python3 Install-LUMEN-Wirelessly.py LUMEN-8.4-wireless-recovery.arm http://KINDLE-IP:PORT
+```
+
+The recovery program downloads the verified stable package directly on the
+Kindle and uses the same full-install journal. Leave the Kindle connected to
+Wi-Fi as it installs and restarts.

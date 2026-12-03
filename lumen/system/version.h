@@ -1,4 +1,4 @@
 #ifndef LUMEN_VERSION_H
 #define LUMEN_VERSION_H
-#define LUMEN_VERSION "8.3"
+#define LUMEN_VERSION "8.4"
 #endif

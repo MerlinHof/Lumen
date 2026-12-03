@@ -1047,6 +1047,18 @@ static void package_call_app(int id,const char *operation,const char *data,int r
     package_reply_end(out,&message);
     if(request_id>0)package_calls[package_call_count++]=(PackageCall){route,id,request_id,history_count};
 }
+static void selection_open_app(const char *key,const char *operation,const char *text) {
+    package_call_app(app_package_find(key),operation,text,0);
+}
+static void selection_send_intent(const char *operation,const char *text,int lookup) {
+    char *message=NULL;size_t length=0;
+    FILE *out=open_memstream(&message,&length);
+    if(!out)return;
+    fprintf(out,"{\"event\":\"intent\",\"lookup\":%d",lookup);
+    package_field(out,"operation",operation);
+    package_field(out,"text",text);
+    package_reply_end(out,&message);
+}
 #include "../../../tools/sdk/lumen_storage.h"
 #include "../../../tools/sdk/lumen_wire.h"
 #include "book_import.h"

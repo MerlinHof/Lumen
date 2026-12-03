@@ -82,6 +82,7 @@ spec=importlib.util.spec_from_file_location('lumen_package',Path('tools/package.
 package_rules=importlib.util.module_from_spec(spec);spec.loader.exec_module(package_rules)
 assert package_rules.validate_version('2.9')=='2.9'
 assert package_rules.validate_version('3.0')=='3.0'
+assert package_rules.validate_version('3.0.2')=='3.0.2'
 try:package_rules.validate_version('2.10')
 except RuntimeError:pass
 else:raise AssertionError('Multi-digit minor release accepted')

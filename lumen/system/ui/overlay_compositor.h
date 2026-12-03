@@ -161,9 +161,9 @@ static uint64_t overlay_priority(const PackageOverlay *overlay) {
 static void status_sheet_state(int process) {
     int airplane=settings_airplane_enabled();
     DeviceCapabilities caps=device_capabilities();
-    char event[176];
-    snprintf(event,sizeof(event),"{\"event\":\"controls\",\"dark\":%d,\"brightness\":%d,\"bluetooth\":%d,\"airplane\":%d}",
-             options[OPT_INVERT],caps.brightness,caps.bluetooth,airplane);
+    char event[192];
+    snprintf(event,sizeof(event),"{\"event\":\"controls\",\"dark\":%d,\"brightness\":%d,\"bluetooth\":%d,\"airplane\":%d,\"wifi\":%d}",
+             options[OPT_INVERT],caps.brightness,caps.bluetooth,airplane,device_wifi_enabled());
     app_overlay_event(process,event);
 }
 static int status_sheet_toggle(const char *key) {
@@ -213,6 +213,12 @@ static int status_sheet_input(int index,const Input *in) {
         } else if(!strcmp(command,"airplane")) {
             if(!settings_airplane_set(!settings_airplane_enabled()))
                 ui_message("Flugmodus konnte nicht geändert werden.");
+        } else if(!strcmp(command,"wifi") && !settings_airplane_enabled()) {
+            int enable=!device_wifi_enabled();
+            if(device_wifi(enable)) {
+                if(!enable){connect_stop();if(!device_emulated())network_disconnect();}
+                status_ui.status_time=0;
+            }
         } else if(!strcmp(command,"bluetooth") && caps.bluetooth>=0 && !settings_airplane_enabled())
             device_bluetooth(!caps.bluetooth);
         else if(!strcmp(command,"brightness-wide") && caps.brightness>=0) {
@@ -247,7 +253,17 @@ static void package_overlays_draw(void) {
     while(count) {
         int i=stack[--count];
         const char *frame=app_overlay_frame(package_overlays[i].process);
-        if(*frame)overlay_paint(frame,package_overlays[i].bounds,NULL);
+        if(*frame) {
+            PackageOverlay *layer=&package_overlays[i];
+            if(layer->owner==-1) {
+                for(int y=layer->bounds.y+layer->bounds.h;y<HEIGHT;y++)
+                    for(int x=(y&1);x<WIDTH;x+=2) {
+                        unsigned char *pixel=ui_pixels+y*WIDTH+x;
+                        *pixel=(unsigned char)(*pixel*3/4);
+                    }
+            }
+            overlay_paint(frame,layer->bounds,NULL);
+        }
     }
 }
 static int package_overlays_input(const Input *input) {

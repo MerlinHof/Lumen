@@ -687,10 +687,10 @@ static const char *mention_right(const char *start,int *remaining) {
     }
     return start;
 }
-static int mention_side(char out[640],const char *first,const char *last,int page,int step,
-                        const char *adjacent) {
-    int remaining=25,used=0;
-    for(int distance=0;distance<=8 && remaining;distance++) {
+static int excerpt_side(char *out,size_t cap,int remaining,int limit,const char *first,
+                        const char *last,int page,int step,const char *adjacent) {
+    int used=0;
+    for(int distance=0;distance<=limit && remaining && (size_t)used+1<cap;distance++) {
         char *extra=distance>1 ? mention_page_text(page+distance*step) : NULL;
         if(distance) {
             first=distance==1 ? adjacent : extra;
@@ -701,7 +701,7 @@ static int mention_side(char out[640],const char *first,const char *last,int pag
         else last=mention_right(first,&remaining);
         size_t bytes=(size_t)(last-first);
         if(bytes) {
-            size_t room=639-used-(distance!=0);
+            size_t room=cap-1-(size_t)used-(distance!=0);
             if(bytes>room) {
                 if(step<0) {
                     first=last-room;
@@ -728,7 +728,7 @@ static int mention_side(char out[640],const char *first,const char *last,int pag
             }
         }
         free(extra);
-        if(used>=638)break;
+        if((size_t)used+2>=cap)break;
     }
     out[used]=0;
     return used;
@@ -736,8 +736,8 @@ static int mention_side(char out[640],const char *first,const char *last,int pag
 static void mention_context(DocumentMention *result,int page,const char *match,const char *last,
                             const char *text,const char *previous,const char *next) {
     char left[640],right[640];
-    int before=mention_side(left,text,match,page,-1,previous);
-    mention_side(right,last,last,page,1,next);
+    int before=excerpt_side(left,sizeof(left),25,8,text,match,page,-1,previous);
+    excerpt_side(right,sizeof(right),25,8,last,last,page,1,next);
     result->page=page;
     result->offset=4+before;
     result->length=(int)(last-match);
@@ -838,6 +838,48 @@ int engine_select(int number, float x0, float y0, float x1, float y1, int width,
     }
     fz_catch(ctx) { seterr(); }
     return ok;
+}
+/* Extract around the actual snapped selection, including repeated phrases on
+ * the same page. Only the pages needed for the word window are loaded. */
+void engine_selection_context(int number,float x0,float y0,float x1,float y1,float zoom,
+                              float panx,float pany,char *before,char *after,size_t cap) {
+    if(cap<2)return;
+    before[0]=after[0]=0;
+    if(!doc || number<0 || number>=count)return;
+    fz_page *p=NULL;
+    char *left=NULL,*right=NULL,*previous=NULL,*next=NULL;
+    fz_var(p);fz_var(left);fz_var(right);fz_var(previous);fz_var(next);
+    fz_try(ctx) {
+        p=fz_load_page(ctx,doc,number);
+        fz_stext_page *text=selection_get(number,p);
+        fz_matrix inverse=fz_invert_matrix(text_transform(p,544,728,zoom,panx,pany));
+        fz_point a=fz_transform_point(fz_make_point(x0,y0),inverse);
+        fz_point b=fz_transform_point(fz_make_point(x1,y1),inverse);
+        fz_snap_selection(ctx,text,&a,&b,FZ_SELECT_WORDS);
+        fz_stext_char *first=NULL,*last=NULL;
+        for(fz_stext_block *block=text->first_block;block;block=block->next)
+            if(block->type==FZ_STEXT_BLOCK_TEXT)
+                for(fz_stext_line *line=block->u.t.first_line;line;line=line->next)
+                    for(fz_stext_char *c=line->first_char;c;c=c->next) {
+                        if(!first)first=c;
+                        last=c;
+                    }
+        if(first && last) {
+            left=fz_copy_selection(ctx,text,first->origin,a,0);
+            right=fz_copy_selection(ctx,text,b,last->quad.lr,0);
+            for(char *at=left;*at;at++)if(isspace((unsigned char)*at))*at=' ';
+            for(char *at=right;*at;at++)if(isspace((unsigned char)*at))*at=' ';
+            previous=mention_page_text(number-1);next=mention_page_text(number+1);
+            excerpt_side(before,cap,500,24,left,left+strlen(left),number,-1,previous);
+            excerpt_side(after,cap,500,24,right,right,number,1,next);
+        }
+    }
+    fz_always(ctx) {
+        fz_drop_page(ctx,p);
+        fz_free(ctx,left);fz_free(ctx,right);
+        free(previous);free(next);
+    }
+    fz_catch(ctx) {seterr();}
 }
 int engine_find_text(int number, const char *needle, int width, int height, float zoom, float px,
                      float py, TextSelection *out) {
