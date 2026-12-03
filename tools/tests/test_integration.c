@@ -221,7 +221,12 @@ int main(int argc, char **argv) {
     assert(editor_ui.keyboard && editor_ui.keyboard_target==2000);
     strcpy(editor_ui.edit,"Task\nA second line");
     commit_keyboard();
-    settle_app();
+    /* The isolated app acknowledges a write with a new frame asynchronously.
+       Wait for the updated content, not merely the already-present empty frame. */
+    for(int i=0;i<400 && !strstr(app_process_frame(),"A second line");i++) {
+        usleep(5000);
+        package_ui_poll();
+    }
     ui_draw();
     assert(strstr(app_process_frame(),"A second line"));
     tap17(160,165);
