@@ -99,7 +99,7 @@ static void status(void) {
         meter(right,battery,lumen_number("charging"));
     }
     if(lumen_number("show_percent")) {
-        if(right<581)right-=8;
+        if(right<581)right-=6;
         snprintf(percent,sizeof(percent),"%d%%",battery);
         int width=(int)strlen(percent)*13;
         right-=width;battery_left=right;
@@ -107,24 +107,26 @@ static void status(void) {
     }
     if(battery_left>=0)action(battery_left-6,587-battery_left,"battery","","");
     if(lumen_number("show_wifi")) {
-        if(right<581)right-=16;
+        if(right<581)right-=11;
         right-=30;
         lumen_cmd("wifi_symbol",right,6,30,44);
         printf(",\"offline\":%d}",lumen_number("offline"));
         action(right-5,44,"open","lumen.settings","wifi");
     }
     if(lumen_number("show_clock")) {
-        if(right<581)right-=13;
+        if(right<581)right-=9;
         right-=65;
         label(right,65,clock,1,0,0);
         action(right,65,"open","lumen.clock","clock-face");
     }
-    if(lumen_number("show_date")) {
-        if(right<581)right-=12;
-        right-=72;
-        label(right,72,date,1,0,0);
-        action(right,72,"open","lumen.calendar","");
+    if(lumen_number("show_date") && right>=373) {
+        int date_width=right-332;
+        if(date_width>72)date_width=72;
+        right-=date_width;
+        label(right,date_width,date,1,0,0);
+        action(right,date_width,"open","lumen.calendar","");
     }
+    if(right>270)right=270;
     int timer_width=*timer ? 29+10*(int)strlen(timer) : 0;
     if(timer_width>right-left-76)timer_width=0;
     int name_width=right-left-12-timer_width;
@@ -136,6 +138,8 @@ static void status(void) {
         label(left+29,timer_width-29,timer,0,0,1);
         action(left,timer_width,"open","lumen.clock","clock-timer");
     }
+    symbol(286,14,28,IC_DOWN);
+    action(271,58,"sheet","lumen.quick-actions","");
     lumen_end();
 }
 int main(void) {

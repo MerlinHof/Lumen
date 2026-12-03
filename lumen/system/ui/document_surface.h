@@ -1,7 +1,109 @@
+/* Keep the current miniature and its neighbors across status/slider redraws. */
+enum { PREVIEW_W=302, PREVIEW_H=414 };
+static struct { int page,valid,image; unsigned char pixels[PREVIEW_W*PREVIEW_H]; } preview_tiles[3];
+static unsigned preview_epoch;
+static void document_previews(void) {
+    if(preview_epoch!=reader_ui.layout_epoch){
+        memset(preview_tiles,0,sizeof(preview_tiles));preview_epoch=reader_ui.layout_epoch;
+    }
+    for(int delta=-1;delta<=1;delta++) {
+        int number=page+delta;
+        if(number<0 || number>=engine_count())continue;
+        int id=number%3;
+        unsigned char *pixels=preview_tiles[id].pixels;
+        if(!preview_tiles[id].valid || preview_tiles[id].page!=number) {
+            preview_tiles[id].page=number;
+            preview_tiles[id].image=engine_full_image(number,pixels,PREVIEW_W,PREVIEW_H);
+            preview_tiles[id].valid=preview_tiles[id].image ||
+                engine_render(number,pixels,PREVIEW_W,PREVIEW_W,PREVIEW_H,1,0,0);
+        }
+        if(!preview_tiles[id].valid)continue;
+        int x=(WIDTH-PREVIEW_W)/2+delta*(PREVIEW_W+14),y=198;
+        int start=x<0 ? -x : 0,end=x+PREVIEW_W>WIDTH ? WIDTH-x : PREVIEW_W;
+        for(int row=0;row<PREVIEW_H;row++)
+            for(int col=start;col<end;col++) {
+                int shade=pixels[row*PREVIEW_W+col];
+                ui_pixels[(y+row)*WIDTH+x+col]=delta ? 72+shade*183/255 : shade;
+            }
+        if(delta==0)outline_surface(x-1,y-1,PREVIEW_W+2,PREVIEW_H+2,4,125);
+    }
+}
 /* App-owned module; assembled by apps/host/compose.h. */
-static void document_surface(void) {
+static struct {
+    int epoch,page,words,density,samples,wpm,learned;
+    int64_t shown;
+} reading_pace={.epoch=-1,.page=-1};
+static int reading_pace_words(void) {
+    if(reading_pace.epoch!=reader_ui.layout_epoch){
+        reading_pace.epoch=reader_ui.layout_epoch;
+        reading_pace.page=-1;reading_pace.samples=0;reading_pace.density=0;reading_pace.shown=0;
+    }
+    if(reading_pace.page!=page){
+        reading_pace.page=page;
+        reading_pace.words=engine_page_words(page);
+    }
+    return reading_pace.words;
+}
+static void reading_pace_path(char path[2048]) {
+    snprintf(path,2048,"%s/reading-pace.txt",data_root);
+}
+static int reading_pace_rate(void) {
+    if(!reading_pace.wpm){
+        char path[2048];reading_pace_path(path);
+        FILE *in=fopen(path,"r");
+        if(in){if(fscanf(in,"%d",&reading_pace.wpm)!=1)reading_pace.wpm=0;fclose(in);}
+        if(reading_pace.wpm<70 || reading_pace.wpm>650)reading_pace.wpm=220;
+    }
+    return reading_pace.wpm;
+}
+static void reading_pace_sample(int delta) {
+    int words=reading_pace_words();
+    int64_t elapsed=extra_millis()-reading_pace.shown;
+    if(delta==1 && reading_pace.shown && !reader_ui.reader_chrome && package_document_visible &&
+       elapsed>=5000 && elapsed<=180000 && words>=30) {
+        int measured=(int)(60000LL*words/elapsed);
+        if(measured>=70 && measured<=650) {
+            reading_pace.wpm=(reading_pace_rate()*7+measured)/8;
+            reading_pace.density=reading_pace.samples ? (reading_pace.density*7+words)/8 : words;
+            reading_pace.samples++;
+            if(++reading_pace.learned%6==0) {
+                char path[2048],value[16];reading_pace_path(path);
+                int n=snprintf(value,sizeof(value),"%d\n",reading_pace.wpm);
+                atomic_write(path,value,(size_t)n);
+            }
+        }
+    }
+    reading_pace.shown=0;
+}
+static int reading_minutes(int end) {
+    int remaining=end-page;
+    if(remaining<=0)return 0;
+    int words=reading_pace_words();
+    int density=reading_pace.samples ? reading_pace.density : words>=45 && words<=350 ? words : 160;
+    int wpm=reading_pace_rate();
+    long long estimate=(long long)(remaining-1)*density+(words>0 ? words : density);
+    return (int)((estimate+wpm-1)/wpm);
+}
+static int document_full_art;
+static int document_surface(void) {
+    document_full_art=0;
     if (selected < 0)
-        return;
+        return 0;
+    if(reader_ui.reader_chrome){reading_pace.shown=0;document_previews();return 0;}
+    reading_pace_words();
+    if(!reading_pace.shown)reading_pace.shown=extra_millis();
+    static unsigned epoch;
+    static int image_page=-1,standalone;
+    static unsigned char full_image[WIDTH*HEIGHT];
+    if(epoch!=reader_ui.layout_epoch || image_page!=page) {
+        epoch=reader_ui.layout_epoch;image_page=page;
+        standalone=engine_full_image(page,full_image,WIDTH,HEIGHT);
+    }
+    if(standalone) {
+        document_full_art=1;
+        memcpy(ui_pixels,full_image,sizeof(full_image));
+        return 1;
+    }
     if (!engine_render(page, ui_pixels + 12 * WIDTH + 28, WIDTH, 544, 728, zoom, panx, pany))
         ui_message("Dieses Buch konnte nicht geöffnet oder dargestellt werden.");
     annotations_draw();
@@ -16,4 +118,5 @@ static void document_surface(void) {
         }
     }
     rect(0, 744, 600, 56, 255);
+    return 0;
 }

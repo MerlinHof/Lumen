@@ -125,10 +125,19 @@ static int package_document(const char *operation,const char *data,int action) {
     } else if(strcmp(operation,"state") && strcmp(operation,"contents")) {
         if(selected<0 || current<0 || !engine_count())return package_acknowledge(action,0);
         if(!strcmp(operation,"bookmark"))toggle_bookmark();
+        else if(!strcmp(operation,"tap")) {
+            int x,y,delta;char tail;
+            if(sscanf(data,"%d %d %d %c",&x,&y,&delta,&tail)!=3 || x<0 || x>=WIDTH ||
+               y<0 || y>=HEIGHT || (delta!=-1 && delta!=1))return package_acknowledge(action,0);
+            int linked=document_full_art ? -1 : engine_link_page(page,x-28,y-12);
+            turn(linked>=0 ? linked-page : delta);
+        }
         else {
             char *end;long value=strtol(data,&end,10);
             if(!*data || *end)return package_acknowledge(action,0);
             if(!strcmp(operation,"turn") && (value==-1 || value==1))turn((int)value);
+            else if(!strcmp(operation,"chapter") && value>=0 && value<reader_ui.chapter_count)
+                turn(reader_ui.chapters[value].page-page);
             else if(!strcmp(operation,"goto") && value>=0 && value<engine_count())turn((int)value-page);
             else if(!strcmp(operation,"annotation") && value>=0 && value<reader_ui.annotation_count)
                 turn(engine_restore(&reader_ui.annotations[value].position)-page);
@@ -152,6 +161,14 @@ static int package_document(const char *operation,const char *data,int action) {
     int total=selected>=0 && current>=0 ? engine_count() : 0;
     package_field(out,"title",total>0 ? library[selected].title : "");
     fprintf(out,",\"page\":%d,\"total\":%d",page,total);
+    if(total && strcmp(operation,"contents")) {
+        int end=total;
+        for(int i=0;i<reader_ui.chapter_count;i++)
+            if(reader_ui.chapters[i].depth==0 && reader_ui.chapters[i].page>page &&
+               reader_ui.chapters[i].page<end)end=reader_ui.chapters[i].page;
+        fprintf(out,",\"book_minutes\":%d,\"chapter_minutes\":%d",
+                reading_minutes(total),reading_minutes(end));
+    }
     for(int i=0;i<10;i++)fprintf(out,",\"setting%d\":%d",i,reader_value(i));
     if(!strcmp(operation,"contents") && total>0) {
         int category,list_page;char tail;

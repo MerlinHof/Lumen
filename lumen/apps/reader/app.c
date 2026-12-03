@@ -7,6 +7,7 @@ static char selected_text[2048];
 static char context_term[129],wiki_title[180],wiki_extract[2600];
 static struct {char quote[1440];int offset,length;} mentions[24];
 static int private_preferences=1,preferences_loaded;
+static int book_minutes,chapter_minutes;
 static int view,chrome,page,total,preferences[10],settings_page,category,list_page,count,confirm=-1;
 static char title[384],labels[8][768];
 static int positions[8];
@@ -26,7 +27,7 @@ static void number(const char *operation,int value,int action) {
 }
 static int valid_preferences(const int values[3]) {
     return values[0]>=0 && values[0]<=1 && values[1]>=0 && values[1]<=1 &&
-           values[2]>=0 && values[2]<=6;
+           values[2]>=0 && values[2]<=7;
 }
 static void setting(int id,int value) {
     if(private_preferences && id>=7 && id<=9) {
@@ -51,7 +52,7 @@ static void import_controls(void) {
             text[length]=0;
             char *end;
             long value=strtol(text,&end,10);
-            if(end!=text && value>=0 && value<=6)preferences[9]=(int)value;
+            if(end!=text && value>=0 && value<=7)preferences[9]=(int)value;
         }
     }
     preferences_loaded=1;
@@ -72,20 +73,26 @@ static const char *setting_label(int i) {
 }
 static const char **choices(int id,int *count) {
     static const char *fonts[]={"Charis","Sans Serif","Monospace","Times","Noto Serif"};
-    static const char *values[7];
+    static const char *values[19];
+    static char sizes[19][4];
     if(id==0){*count=5;return fonts;}
-    if(id==4) {
+    if(id==1){
+        *count=19;
+        for(int i=0;i<19;i++){snprintf(sizes[i],sizeof(sizes[i]),"%d",i+16);values[i]=sizes[i];}
+    }
+    else if(id==4) {
         *count=2;values[0]=word("Linksbündig","Left aligned","Aligné à gauche");
         values[1]=word("Blocksatz","Justified","Justifié");
     } else if(id==8) {
         *count=2;values[0]=word("Links / rechts","Left / right","Gauche / droite");
         values[1]=word("Mehr Platz vorwärts","More room forward","Plus d’espace pour avancer");
     } else if(id==9) {
-        *count=7;
+        *count=8;
         values[0]=word("Standard","Default","Par défaut");values[1]=word("Seitenpfeile","Page arrows","Flèches");
         values[2]=word("Prozent","Percentage","Pourcentage");values[3]=word("Seitenzahl","Page number","Numéro de page");
-        values[4]=word("Restzeit","Time remaining","Temps restant");values[5]=word("Keine Anzeige","Hidden","Masqué");
+        values[4]=word("Restzeit im Buch","Time left in book","Temps restant dans le livre");values[5]=word("Keine Anzeige","Hidden","Masqué");
         values[6]=word("Fortschrittsbalken","Progress bar","Barre de progression");
+        values[7]=word("Restzeit im Kapitel","Time left in chapter","Temps restant dans le chapitre");
     } else return NULL;
     return values;
 }
@@ -97,10 +104,9 @@ static void draw_settings(void) {
         int id=settings_page*8+row,y=155+row*68,n=0;
         const char **options=choices(id,&n);
         char key[16];snprintf(key,sizeof(key),"setting-%d",id);
-        if(options)lumen_select_action(key,y,setting_label(id),options[preferences[id]>=0 && preferences[id]<n ? preferences[id] : 0]);
-        else if(id==1) {
-            lumen_slider("font-size",28,y,544,48,setting_label(id),16,34,2,preferences[id],1,"","");
-            lumen_list_divider(28,y+62,572);
+        if(options) {
+            int selected=preferences[id]-(id==1 ? 16 : 0);
+            lumen_select_action(key,y,setting_label(id),options[selected>=0 && selected<n ? selected : 0]);
         } else {
             lumen_text(30,y,351,48,setting_label(id),PAINT_BODY,0,1);
             if(id==7) {
@@ -114,8 +120,8 @@ static void draw_settings(void) {
                 snprintf(key,sizeof(key),"increase-%d",id);lumen_button_action(key,524,y,48,44,"+",0);
                 ui_paint_text(443,y,81,44,value,PAINT_BODY);
             }
-            lumen_list_divider(28,y+62,572);
         }
+        lumen_list_divider(28,y+58,572);
     }
     lumen_pager(745,settings_page,2);
 }
@@ -213,17 +219,15 @@ static void draw(void) {
             word("Markierungen","Highlights","Surlignages")};
         if(confirm<0)lumen_segments("contents",28,145,544,48,tabs,3,category);
         for(int row=0;row<8 && list_page*8+row<count;row++) {
-            int y=213+row*62;
-            lumen_wrapped(30,y+5,category==2 ? 480 : 535,49,labels[row],PAINT_BODY,2);
-            if(confirm<0) {
-                char id[16];snprintf(id,sizeof(id),"entry-%d",row);
-                lumen_custom_action(id,28,y,category==2 ? 494 : 544,61);
-                if(category==2) {
-                    snprintf(id,sizeof(id),"delete-%d",row);
-                    lumen_icon_action(id,522,y+8,IC_TRASH);
-                }
+            int y=215+row*55;
+            if(confirm>=0)continue;
+            char id[16];
+            if(category==2) {
+                snprintf(id,sizeof(id),"delete-%d",row);
+                lumen_icon_action(id,522,y+6,IC_TRASH);
             }
-            lumen_list_divider(28,y+61,572);
+            snprintf(id,sizeof(id),"entry-%d",row);
+            lumen_compact_list_action(id,y,55,labels[row],category==2 ? -1 : IC_NEXT);
         }
         if(!count)ui_paint_text(28,264,544,70,word("Noch keine Einträge.","No entries yet.","Aucune entrée."),PAINT_BODY);
         lumen_pager(745,list_page,(count+7)/8);
@@ -244,18 +248,28 @@ static void draw(void) {
     }
     lumen_document_page(chrome);
     if(chrome) {
-        ui_paint_surface(0,56,600,77,0,255,-1);
+
         lumen_text(28,74,420,44,title,PAINT_HEADING,0,1);
         lumen_icon_action("contents",468,74,IC_CONTENTS);
         lumen_icon_action("settings",528,74,IC_SETTINGS);
-        ui_paint_line(0,130,599,130,1,174);
+        lumen_list_divider(28,134,572);
+        if(page>0)lumen_custom_action("previous",0,198,144,414);
+        lumen_custom_action("return-page",149,198,302,414);
+        if(page+1<total)lumen_custom_action("next",456,198,144,414);
+        lumen_list_divider(28,657,572);
+        char location[40];
+        snprintf(location,sizeof(location),"%d / %d",page+1,total);
+        lumen_slider("book-position",28,671,544,56,location,1,total>1 ? total : 2,1,page+1,total>1,"","");
+        lumen_button_action("jump",181,744,238,44,word("Zu Seite …","Go to page…","Aller à la page…"),0);
         return;
     }
-    int mode=preferences[9];char indicator[36];
+    int mode=preferences[9];char indicator[80];
     if(mode==1)lumen_pager(746,page,total);
     else if(mode!=5) {
         if(mode==2)snprintf(indicator,sizeof(indicator),"%d%%",total>1 ? page*100/(total-1) : 100);
-        else if(mode==4)snprintf(indicator,sizeof(indicator),"~ %d min",(total-page-1)*2);
+        else if(mode==4 || mode==7)
+            snprintf(indicator,sizeof(indicator),"~ %d min · %s",mode==4 ? book_minutes : chapter_minutes,
+                     mode==4 ? word("Buch","book","livre") : word("Kapitel","chapter","chapitre"));
         else snprintf(indicator,sizeof(indicator),"%d / %d",page+1,total);
         if(mode!=6)lumen_text(mode==3 ? 392 : 180,746,mode==3 ? 180 : 240,35,indicator,PAINT_SECONDARY,mode==3 ? 130 : 0,0);
         if(mode==0 || mode==6) {
@@ -281,7 +295,7 @@ static int activate(const char *id) {
         int index=index_for(id,"setting-");
         if(index>=0) {
             int count=0;const char **options=choices(index,&count);
-            if(options)lumen_select(options,count,preferences[index],10+index);
+            if(options)lumen_select_anchored(options,count,preferences[index]-(index==1 ? 16 : 0),10+index,id);
             else if(index==7)setting(index,!preferences[index]);
         } else {
             static const int step[]={0,2,5,3,0,4,2},low[]={0,16,110,0,0,0,0},
@@ -305,7 +319,8 @@ static int activate(const char *id) {
             if(category==2 && remove>=0 && remove<8 && list_page*8+remove<count)confirm=positions[remove];
             else if(row>=0 && row<8 && list_page*8+row<count) {
                 view=BOOK;chrome=lumen_back=0;
-                number(category==2 ? "annotation" : "goto",positions[row],1);
+                if(category==0)number("chapter",list_page*8+row,1);
+                else number(category==2 ? "annotation" : "goto",positions[row],1);
             }
         }
     } else if(!total) {
@@ -317,6 +332,13 @@ static int activate(const char *id) {
     } else if(chrome) {
         if(!strcmp(id,"settings")){settings_page=0;show(SETTINGS);}
         else if(!strcmp(id,"contents"))show(CONTENTS);
+        else if(!strcmp(id,"previous") && page>0)number("goto",page-1,1);
+        else if(!strcmp(id,"next") && page+1<total)number("goto",page+1,1);
+        else if(!strcmp(id,"return-page"))chrome=0;
+        else if(!strcmp(id,"jump")){
+            char value[24];snprintf(value,sizeof(value),"%d",page+1);
+            lumen_request("input",word("Seite","Page","Page"),value,90);
+        }
     }
     return 1;
 }
@@ -356,7 +378,15 @@ static int input(const Input *in) {
         return 1;
     }
     if(in->kind==INPUT_SELECT && view==SETTINGS && in->x>=10 && in->x<20 && in->y>=0)
-        setting(in->x-10,in->y);
+        setting(in->x-10,in->y+(in->x==11 ? 16 : 0));
+    if(in->kind==INPUT_TEXT && in->x==90 && view==BOOK && chrome) {
+        char value[24],*end;
+        if(lumen_string("text",value,sizeof(value))) {
+            long target=strtol(value,&end,10);
+            if(!*end && target>=1 && target<=total)number("goto",(int)target-1,1);
+        }
+        return 1;
+    }
     if(in->kind==INPUT_SERVICE) {
         if(in->x==0)return 1;
         if(in->x==4 || in->x==5) {
@@ -405,6 +435,7 @@ static int input(const Input *in) {
         if(in->x==1)lumen_ready=1;
         if(in->y) {
             page=lumen_number("page");total=lumen_number("total");
+            book_minutes=lumen_number("book_minutes");chapter_minutes=lumen_number("chapter_minutes");
             lumen_string("title",title,sizeof(title));
             int fields=private_preferences && preferences_loaded ? 7 : 10;
             for(int i=0;i<fields;i++){char key[24];snprintf(key,sizeof(key),"setting%d",i);preferences[i]=lumen_number(key);}
@@ -422,10 +453,10 @@ static int input(const Input *in) {
     if(in->kind==INPUT_COMPONENT) {
         char id[24],gesture[24],value[8];
         if(!lumen_string("id",id,sizeof(id)) || !lumen_string("gesture",gesture,sizeof(gesture)))return 0;
-        if(view==SETTINGS && !strcmp(id,"font-size") && !strcmp(gesture,"selected") &&
+        if(view==BOOK && chrome && !strcmp(id,"book-position") && !strcmp(gesture,"selected") &&
            lumen_string("text",value,sizeof(value))) {
-            char *end;long size=strtol(value,&end,10);
-            if(!*end && size>=16 && size<=34)setting(1,(int)size);
+            char *end;long target=strtol(value,&end,10);
+            if(!*end && target>=1 && target<=total)number("goto",(int)target-1,1);
             return 1;
         }
         if(!strcmp(gesture,"clicked"))return view==SELECTION ? selection_action(id) : activate(id);
@@ -442,7 +473,11 @@ static int input(const Input *in) {
     if(in->kind!=INPUT_TAP || view!=BOOK || !total)return 0;
     if(chrome)chrome=0;
     else if(in->y<78 || in->y>=722)chrome=1;
-    else number("turn",in->x<(preferences[8] ? 80 : 200) ? -1 : 1,1);
+    else {
+        char tap[48];snprintf(tap,sizeof(tap),"%d %d %d",in->x,in->y,
+                             in->x<(preferences[8] ? 80 : 200) ? -1 : 1);
+        request("tap",tap,1);
+    }
     return 1;
 }
 int main(void){lumen_run(draw,input,NULL);return 0;}

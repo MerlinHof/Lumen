@@ -174,6 +174,7 @@ int main(int argc, char **argv) {
     Input input;
     device_poll_interval(ui_poll_interval());
     int redraw_pending = 0, feedback_pending = 0, feedback_shown = 0;
+    ui_defer_document_loads();
     while (device_wait(&input)) {
         double began = stamp();
         int action = ui_input(&input);

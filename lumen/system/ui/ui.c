@@ -156,6 +156,7 @@ static void overlays(void);
 static void sleep_surface_draw(void);
 void ui_feedback_draw(void);
 static void modal_input(const Input *in);
+static int status_open_sheet(void);
 static int library_dirty;
 static void refresh_library(void);
 static void wifi_open(void);
@@ -165,7 +166,7 @@ static void apps_checkpoint(void);
 static void apps_save(void);
 static void apps_page_turned(void);
 static void turn(int);
-static void system_loading(void);
+
 static void extra_init(void);
 static int extra_poll(void);
 static int extra_tick(void);
@@ -280,8 +281,6 @@ static unsigned glyph(const char **s) {
         c = '\'';
     if (c == 0x201c || c == 0x201d || c == 0x201e)
         c = '"';
-    if (c == 0x2026)
-        c = '.';
     if (c == 0x2022)
         c = '*';
     if (c < 256)
@@ -304,25 +303,25 @@ static unsigned glyph(const char **s) {
 static int glyph_advance(const Font *f, unsigned c) {
     return c < 0x200000 ? f->advance[c]
                         : ui_unicode_glyph(c - 0x200000, f->h - 12, f == &editorial || f == &title,
-                                           f->w, f->h)
+                                           f->w, f->h, f->bottom['H']+1)
                               ->advance;
 }
 static const unsigned char *glyph_pixels(const Font *f, unsigned c) {
     return c < 0x200000 ? f->pixels + c * f->w * f->h
                         : ui_unicode_glyph(c - 0x200000, f->h - 12, f == &editorial || f == &title,
-                                           f->w, f->h)
+                                           f->w, f->h, f->bottom['H']+1)
                               ->pixels;
 }
 static int glyph_top(const Font *f, unsigned c) {
     return c < 0x200000 ? f->top[c]
                         : ui_unicode_glyph(c - 0x200000, f->h - 12, f == &editorial || f == &title,
-                                           f->w, f->h)
+                                           f->w, f->h, f->bottom['H']+1)
                               ->top;
 }
 static int glyph_bottom(const Font *f, unsigned c) {
     return c < 0x200000 ? f->bottom[c]
                         : ui_unicode_glyph(c - 0x200000, f->h - 12, f == &editorial || f == &title,
-                                           f->w, f->h)
+                                           f->w, f->h, f->bottom['H']+1)
                               ->bottom;
 }
 /* Exact non-white bounds, cached once per built-in glyph. Font metrics used
@@ -703,10 +702,10 @@ static void disc(int x, int y, int r, int color) {
 static void toggle(int x, int y, int on) {
     region(x - 10, y - 8, 90, 48);
     widget_shape(x-10,y-8,90,48,RADIUS_MEDIUM,3,1);
-    control_surface(x + 2, y + 1, 64, 30, 15, 0);
+    control_surface(x + 18, y + 1, 48, 30, 15, 0);
     if (!on)
-        control_surface(x + 4, y + 3, 60, 26, 13, 255);
-    control_surface(x + (on ? 40 : 8), y + 6, 20, 20, 10, on ? 255 : 0);
+        control_surface(x + 20, y + 3, 44, 26, 13, 255);
+    control_surface(x + (on ? 41 : 23), y + 6, 20, 20, 10, on ? 255 : 0);
 }
 static void key_outline(int x, int y, int w, int h) {
     if (w < 4 || h < 4) return;
@@ -920,18 +919,6 @@ static void pager_draw(int x, int y, int w, int page, int pages) {
     snprintf(text,sizeof(text),"%d / %d",page+1,pages);
     centered(x+44,y,w-88,44,text,&caption);
 }
-static void system_loading(void) {
-#ifndef LUMEN_HOST
-    /* Keep the previous page intact while a synchronous load runs. Only the
-       small busy indicator reaches the panel until content is ready. */
-    rect(258,336,84,68,255);
-    aa_arc(300,370,15,35,310,3);
-    if(options[OPT_INVERT])
-        for(int y=336;y<404;y++)for(int x=258;x<342;x++)
-            ui_pixels[y*WIDTH+x]=255-ui_pixels[y*WIDTH+x];
-    device_present_async(ui_pixels,0);
-#endif
-}
 #include "widgets.h"
 #include "typography.h"
 #include "selection_menu.h"
@@ -1055,7 +1042,15 @@ static void apply_reading_settings(void) {
     reader_ui.chapter_count = engine_outline(reader_ui.chapters, 256);
     library_progress(&library[current], page, engine_count());
 }
-int ui_open(int index) {
+static int pending_document=-1, pending_visible, defer_documents;
+static int pending_has_position;
+static uint64_t opening_frame;
+static int64_t opening_until;
+static ReaderPosition pending_position;
+
+void ui_defer_document_loads(void) { defer_documents=1; }
+
+static int open_document_now(int index) {
     reader_ui.layout_epoch++;
     if (index < 0 || (index >= library_count && !(index == BOOK_LIMIT && reader_ui.reader_document_active)))
         return 0;
@@ -1073,7 +1068,6 @@ int ui_open(int index) {
         library_progress(&library[current], page, engine_count());
         save_anchor(&library[current], page, -1);
     }
-    if (b->size > 128*1024 || (index != BOOK_LIMIT && strcmp(b->format,"txt") && strcmp(b->format,"html"))) system_loading();
     engine_close();
     if (index != BOOK_LIMIT)
         reader_ui.reader_document_active = 0;
@@ -1131,6 +1125,33 @@ int ui_open(int index) {
     reader_ui.selecting = 0;
     if(app_process_open(document_provider()))
         app_process_send("{\"event\":\"intent\",\"operation\":\"document-opened\"}");
+    return 1;
+}
+int ui_open(int index) {
+    if(!defer_documents || index<0 ||
+       (index>=library_count && !(index==BOOK_LIMIT && reader_ui.reader_document_active)) ||
+       !library_supported(&library[index]))return open_document_now(index);
+    if(!activate_app(document_provider()))return 0;
+    pending_document=index;opening_until=0;
+    pending_visible=pending_has_position=0;
+    app_process_open(document_provider());
+    return 1;
+}
+static int finish_document_open(void) {
+    if(pending_document<0 || !pending_visible || device_refresh_busy())return 0;
+    int index=pending_document,restore=pending_has_position;
+    pending_document=-1;pending_has_position=0;
+    opening_frame=app_process_frame_serial();
+    if(open_document_now(index)) {
+        opening_until=extra_millis()+2000;
+        if(restore) {
+            page=engine_restore(&pending_position);
+            library_progress(&library[index],page,engine_count());
+        }
+    } else if(active_app()==document_provider()) {
+        AppId target=history_count ? history[--history_count] : books_provider();
+        activate_app(target);
+    }
     return 1;
 }
 static int refresh_status(int force) {
@@ -1200,8 +1221,8 @@ void ui_update_progress(int step,int percent,const char *version,const char *err
     widget_count=0;ui_y_offset=0;ink_color=0;
     type_label(40,104,520,62,"LUMEN Update",UI_TITLE);
     if(version && *version)type_label(40,175,520,36,version,UI_SECONDARY);
-    static const char *steps[]={"Download vorbereiten","Update herunterladen",
-        "Prüfsumme prüfen","Installation vorbereiten","Update installieren","LUMEN starten"};
+    static const char *steps[]={"Download wird vorbereitet …","Update wird heruntergeladen …",
+        "Prüfsumme wird geprüft …","Installation wird vorbereitet …","Update wird installiert …","LUMEN wird gestartet …"};
     for(int i=0;i<6;i++) {
         char label[128];
         snprintf(label,sizeof(label),"%02d   %s",i+1,tr(steps[i]));
@@ -1225,6 +1246,7 @@ int ui_defer_app_frame(void) {
     static AppId waiting=-1;
     static int64_t until;
     AppId owner=active_app();
+    if(pending_document>=0)return 0;
     if(updating || sleeping || editor_ui.keyboard || dropdown || !app_package_installed(owner) ||
        (app_process_owner()==(int)owner && *app_process_error()) || !app_process_open(owner) || !app_process_frame_loading()) {
         waiting=-1;
@@ -1240,6 +1262,14 @@ int ui_defer_app_frame(void) {
     /* A ready frame wakes the event loop immediately. Only the fallback
        loading screen has a threshold, so Back does not clear the old page. */
     return extra_millis()<until;
+}
+static void book_loading_frame(int index) {
+    widget_count=0;
+    memset(ui_pixels,255,sizeof(ui_pixels));
+    header();
+    heading("Lesen");
+    centered(34,326,532,46,library[index].title,ui_font(UI_HEADING));
+    centered(34,390,532,42,tr("Buch wird geöffnet …"),ui_font(UI_BODY));
 }
 void ui_draw(void) {
     package_caret_visible=0;
@@ -1261,8 +1291,21 @@ void ui_draw(void) {
         sleep_surface_draw();
         return;
     }
+    if(pending_document>=0 && active_app()==document_provider()) {
+        book_loading_frame(pending_document);
+        pending_visible=1;
+        goto input_overlays18;
+    }
     if(app_package_installed(active_app())) {
         package_ui_draw();
+        if(opening_until && active_app()==document_provider()) {
+            if(current>=0 && extra_millis()<opening_until && !*app_process_error() &&
+               (app_process_frame_serial()<=opening_frame || !package_document_visible)) {
+                book_loading_frame(current);
+                goto input_overlays18;
+            }
+            opening_until=0;
+        }
         if(!package_fullscreen)header();
         if(editor_ui.keyboard){memcpy(editor_ui.keyboard_background18,ui_pixels,sizeof(ui_pixels));editor_ui.keyboard_background_valid18=1;}
         goto input_overlays18;
@@ -1308,8 +1351,7 @@ static void turn(int delta) {
     int next = page + delta;
     if (next < 0 || next >= engine_count())
         return;
-    if (delta > 0)
-        apps_page_turned();
+    if(delta){reading_pace_sample(delta);if(delta==1)apps_page_turned();}
     page = next;
     panx = pany = 0;
     library_progress(&library[selected], page, engine_count());
@@ -1348,6 +1390,8 @@ static void toggle_bookmark(void) {
 static int ui_dispatch_input(const Input *in) {
     if(in->kind==INPUT_APP_SERVICE || in->kind==INPUT_STATUS)app_service_poll();
     if(in->kind==INPUT_STATUS) {
+        if(!sleeping && !updating && finish_document_open())return 1;
+        if(opening_until && extra_millis()>=opening_until){opening_until=0;return 1;}
         document_excerpt_poll();
         app_periodic_poll(!sleeping && !updating);
         app_system_query_poll();
@@ -1385,12 +1429,18 @@ static int ui_dispatch_input(const Input *in) {
             } else if(release_state()!=1) {
                 update_error=*release_error() ? release_error() : "Update nicht verfügbar.";
             }
-            if(update_error){device_hold_awake(0);return 1;}
+            if(update_error) {
+                device_hold_awake(0);updating=0;
+                ui_message(tr(update_error));update_error=NULL;
+                app_process_send("{\"event\":\"refresh\"}");
+                return 1;
+            }
             return changed ? 1 : 2;
         }
         return 2;
     }
     if (in->kind == INPUT_SLEEP) {
+        reading_pace.shown=0;
         if(sleeping)return 2;
         int handled=polish_power(in);
         if(handled)return 1;
@@ -1438,10 +1488,22 @@ static int ui_dispatch_input(const Input *in) {
         editor_ui.pressed_key = -1;
         return 1;
     }
+    if(pending_document>=0 && !sleeping) {
+        if(in->kind==INPUT_TAP && in->x<62 && in->y<STATUS_HEIGHT) {
+            pending_document=-1;
+            activate_app(history_count ? history[--history_count] : books_provider());
+            return 1;
+        }
+        if(in->kind==INPUT_TAP || in->kind==INPUT_SWIPE || in->kind==INPUT_DOWN ||
+           in->kind==INPUT_MOVE || in->kind==INPUT_HOLD)return 2;
+    }
     int visible=notification_visible();
     if(notification_input(in,visible)) { pressed=-1; return 1; }
-    if(package_overlays_allowed() &&
-       package_overlays_input(in)){pressed=-1;return 2;}
+    if(package_overlays_allowed()) {
+        if(in->kind==INPUT_SWIPE && in->dy>=65 && in->dy>abs(in->dx) &&
+           in->y-in->dy<36 && status_open_sheet()){pressed=-1;return 1;}
+        if(package_overlays_input(in)){pressed=-1;return 1;}
+    }
     int pm = polish_power(in);
     if (pm)
         return pm == 2 ? 0 : pm == 3 ? 3 : 1;
@@ -1843,6 +1905,7 @@ int ui_poll_interval(void) {
     if(updating)return update_error ? -1 : 400;
     if (sleeping)
         return v1_sleep_poll();
+    if(pending_document>=0 || opening_until)return 24;
     int wait=-1,other=extra_poll();
     int tick=package_clock_wait();
     if(tick>=0 && (other<0 || tick<other))other=tick;
@@ -1930,6 +1993,8 @@ static void app_leave(AppId app, void *ctx) {
     app_process_pause();
     (void)ctx;
     if (app == document_provider()) {
+        reading_pace.shown=0;
+        pending_document=-1;pending_has_position=0;opening_until=0;
         reader_ui.selecting=0;
         document_excerpt_close();
         apps_checkpoint();
@@ -1984,8 +2049,10 @@ static int app_send(const AppIntent *intent) {
                     return 0;
                 if (old != document_provider() && history_count < 64)
                     history[history_count++] = old;
-                if (intent->has_position)
-                    page = engine_restore(&intent->position);
+                if(intent->has_position) {
+                    if(pending_document>=0){pending_position=intent->position;pending_has_position=1;}
+                    else page=engine_restore(&intent->position);
+                }
                 runtime.intent = *intent;
                 runtime.intent.text[sizeof(runtime.intent.text) - 1] = 0;
                 return 1;

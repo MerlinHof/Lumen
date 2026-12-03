@@ -11,9 +11,10 @@ static ListLayout list_layout(int x, int y, int w, int h, int leading, int trail
                               int detail, const Font *font) {
     int line_height;
     ink_top("Ag", font, &line_height);
-    int primary = (lines - 1) * 25 + line_height, secondary = detail ? 16 : 0;
+    int line_gap=line_height+4;
+    int primary = (lines - 1) * line_gap + line_height, secondary = detail ? 16 : 0;
     int group = primary + (detail ? 6 + secondary : 0);
-    int top = y + (h - 1 - group) / 2;
+    int top = y + (h > group ? (h-group)/2 : 0);
     return (ListLayout){
         x + (leading ? 56 : 2),
         top,
@@ -37,7 +38,7 @@ static int list_text(int x, int y, int width, const char *text, const Font *font
         const char *rest = text + lines[i].end;
         while (*rest == ' ' || *rest == '\n')
             rest++;
-        label_ellipsis(x, y + i * 25, width, line_height, b, font, i == n - 1 && *rest);
+        label_ellipsis(x, y + i * (line_height+4), width, line_height, b, font, i == n - 1 && *rest);
     }
     return n;
 }
@@ -47,7 +48,7 @@ static ListLayout list_row(int x, int y, int w, int h, int leading, int trailing
     int available = w - (leading != -1 ? 56 : 2) - trailing - 10;
     FlowLine flow[4];
     int count = text_flow(title_text, font, available, flow, lines > 4 ? 4 : lines);
-    ListLayout l = list_layout(x, y, w, h, leading != -1, trailing, count, detail && *detail, font);
+    ListLayout l = list_layout(x, y, w, h, leading != -1, trailing, count ? count : 1, detail && *detail, font);
     region(x, y, w, h - 1);
     list_text(l.x, l.title_y, l.width, title_text, font, count);
     if (detail && *detail) {

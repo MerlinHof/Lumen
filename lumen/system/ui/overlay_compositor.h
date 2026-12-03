@@ -156,6 +156,69 @@ static void package_overlay_request(Json *json,const char *kind,int action) {
 static uint64_t overlay_priority(const PackageOverlay *overlay) {
     return ((uint64_t)overlay->policy<<32)|overlay->sequence;
 }
+/* A status-owned sheet may use a small allowlist of host controls. Other
+ * overlays still receive input only through their normal process surface. */
+static void status_sheet_state(int process) {
+    DeviceCapabilities caps=device_capabilities();
+    char event[160];
+    snprintf(event,sizeof(event),"{\"event\":\"controls\",\"dark\":%d,\"brightness\":%d,\"bluetooth\":%d}",
+             options[OPT_INVERT],caps.brightness,caps.bluetooth);
+    app_overlay_event(process,event);
+}
+static int status_sheet_toggle(const char *key) {
+    int free_slot=-1;
+    for(int i=0;i<MAX_PACKAGE_OVERLAYS;i++) {
+        if(package_overlays[i].sequence && package_overlays[i].owner==-1) {
+            package_overlay_close(i);return 1;
+        }
+        if(!package_overlays[i].sequence && free_slot<0)free_slot=i;
+    }
+    if(free_slot<0 || !*key)return 0;
+    int process=app_overlay_open(key,"{\"event\":\"overlay_open\"}");
+    if(process<0)return 0;
+    if(++overlay_sequence==0)++overlay_sequence;
+    package_overlays[free_slot]=(PackageOverlay){{0,STATUS_HEIGHT,WIDTH,392},OVERLAY_MODAL,
+                                                overlay_sequence,-1,0,process};
+    status_sheet_state(process);
+    return 1;
+}
+static int status_sheet_input(int index,const Input *in) {
+    PackageOverlay *layer=&package_overlays[index];
+    if(in->kind!=INPUT_TAP && in->kind!=INPUT_SWIPE)return 1;
+    const OverlayAction *action=overlay_hit_action(layer->process,layer->bounds,in->x,in->y,NULL);
+    if(!action) {
+        if(!overlay_contains(layer->bounds,in->x,in->y))package_overlay_close(index);
+        return 1;
+    }
+    const char *command=action->command;
+    if(!strcmp(command,"close"))package_overlay_close(index);
+    else if(!strcmp(command,"home")) {
+        package_overlay_close(index);
+        if(activate_app(startup_app()))history_count=0;
+    } else if(!strcmp(command,"open")) {
+        int id=app_package_find(action->app);
+        if(app_package_foreground(id)) {
+            AppIntent request={.app=id,.kind=INTENT_OPEN};
+            snprintf(request.text,sizeof(request.text),"%s",action->intent);
+            package_overlay_close(index);
+            app_send(&request);
+        }
+    } else {
+        DeviceCapabilities caps=device_capabilities();
+        if(!strcmp(command,"dark")) {
+            int before=options[OPT_INVERT];options[OPT_INVERT]=!before;
+            if(!library_options_save())options[OPT_INVERT]=before;
+            full=1;
+        } else if(!strcmp(command,"bluetooth") && caps.bluetooth>=0)device_bluetooth(!caps.bluetooth);
+        else if(!strcmp(command,"brightness") && caps.brightness>=0) {
+            OverlayBounds b=action->bounds;
+            PackageComponent slider={.left=b.x,.width=b.w,.minimum=0,.maximum=100,.step=5};
+            if(in->x>=slider_track_start(b.x,b.w)-10)device_brightness(slider_value_at(&slider,in->x));
+        }
+        status_sheet_state(layer->process);
+    }
+    return 1;
+}
 static int package_overlay_front(uint64_t before) {
     int front=-1;
     uint64_t highest=0;
@@ -191,6 +254,7 @@ static int package_overlays_input(const Input *input) {
         int index=overlay_capture>=0 ? overlay_capture : package_overlay_front(before);
         if(index<0)return 0;
         PackageOverlay *layer=&package_overlays[index];
+        if(layer->owner==-1)return status_sheet_input(index,input);
         OverlayBounds box=layer->bounds;
         int inside=overlay_contains(box,input->x,input->y);
         if(overlay_capture>=0 || inside || layer->policy>=OVERLAY_MODAL) {

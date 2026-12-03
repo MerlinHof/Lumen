@@ -99,6 +99,12 @@ static void lumen_list_action(const char *id,int y,int height,const char *title,
  fputs(",\"detail\":",stdout);lumen_json(detail);
  printf(",\"icon\":%d}",icon);
 }
+static inline void lumen_compact_list_action(const char *id,int y,int height,const char *label,int icon) {
+ lumen_cmd("list_action",28,y,544,height);
+ fputs(",\"id\":",stdout);lumen_json(id);
+ fputs(",\"text\":",stdout);lumen_json(label);
+ printf(",\"icon\":%d,\"lines\":2}",icon);
+}
 static void lumen_icon_action(const char *id,int x,int y,int icon) {
  lumen_cmd("icon_action",x,y,44,44);fputs(",\"id\":",stdout);lumen_json(id);
  printf(",\"icon\":%d}",icon);
@@ -456,6 +462,12 @@ static inline void lumen_multiline_at(const char *title,const char *text,int act
  fputs("{\"request\":\"multiline\",\"title\":",stdout);lumen_json(title);
  fputs(",\"text\":",stdout);lumen_json(text);
  printf(",\"action\":%d,\"cursor\":%d,\"numbered\":%d,\"autosave\":%d}\n",action,cursor,!!numbered,!!autosave);
+ fflush(stdout);
+}
+static inline void lumen_multiline_ruled(const char *title,const char *text,int action,int cursor) {
+ fputs("{\"request\":\"multiline\",\"title\":",stdout);lumen_json(title);
+ fputs(",\"text\":",stdout);lumen_json(text);
+ printf(",\"action\":%d,\"cursor\":%d,\"numbered\":1,\"autosave\":1,\"ruled\":1}\n",action,cursor);
  fflush(stdout);
 }
 static void lumen_multiline(const char *title,const char *text,int action) {

@@ -1,5 +1,7 @@
 # Changelog
 
+- [8.2 beta](releases/8.2.md) · Reader page previews and reading time, Quick Actions, and refined shared controls.
+
 - [8.1](releases/8.1.md) · Wireless update integrity, smoother ARM emulation, shared sliders, and beta opt-in.
 
 - [8.0](releases/8.0.md) · Adaptive Kindle display mapping, relative SDK geometry, hardware controls, and ARM emulation.

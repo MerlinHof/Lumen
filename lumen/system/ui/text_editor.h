@@ -49,6 +49,7 @@ static void editor_layout18(void) {
 static void editor_draw18(void) {
     editor_layout18();
     int left = 28 + (editor_ui.line_numbers ? 20 : 0);
+    if(editor_ui.ruled)for(int r=0;r<14;r++)rect(left,54+r*29+26,572-left,1,249);
     for (int r = 0; r < 14 && editor_first18 + r < editor_count18; r++) {
         int i = editor_first18 + r;
         FlowLine line = editor_lines18[i];

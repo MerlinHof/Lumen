@@ -20,6 +20,9 @@ int engine_reflowable(void);
 int engine_relayout(int size, int leading, int margin, int oldpage);
 int engine_render(int page, unsigned char *pixels, int stride, int width, int height, float zoom,
                   float panx, float pany);
+int engine_full_image(int page,unsigned char *pixels,int width,int height);
+int engine_page_words(int page);
+int engine_link_page(int page,int x,int y);
 int engine_outline(Chapter *items, int max);
 int engine_thumbnail(const char *path, const char *output);
 int engine_cover_fill(const char *, unsigned char *, int, int);

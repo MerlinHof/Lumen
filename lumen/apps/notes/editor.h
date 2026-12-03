@@ -58,7 +58,7 @@ static void editor_error(void) {
         "Could not save note.","Impossible d’enregistrer la note."),0);
 }
 static void editor_keyboard(int cursor) {
-    lumen_multiline_at(word("Notiz","Note","Note"),editor_text,NOTE_TEXT_ACTION,cursor,1,1);
+    lumen_multiline_ruled(word("Notiz","Note","Note"),editor_text,NOTE_TEXT_ACTION,cursor);
 }
 static void show_editor(int id) {
     if(view==EDITOR && !ink_save()){editor_error();return;}
@@ -76,7 +76,7 @@ static void editor_draw(void) {
     int first=editor_page*NOTE_ROWS;
     for(int r=0;r<NOTE_ROWS;r++) {
         int i=first+r,y=56+r*29,w=r<2 ? 420 : 528;
-        ui_paint_line(48,y+22,571,y+22,1,244);
+        ui_paint_line(48,y+25,571,y+25,1,249);
         if(i>=editor_rows || layout_pending) {
             if(!ink)lumen_editor_action("end",48,y,w,29,"",-1);
             continue;

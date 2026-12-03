@@ -8,14 +8,14 @@ static fz_context *unicode_ctx;
 static fz_font *base_font[2];
 static UiUnicodeGlyph glyphs[96];
 static unsigned slot;
-const UiUnicodeGlyph *ui_unicode_glyph(unsigned code, int size, int serif, int w, int h) {
+const UiUnicodeGlyph *ui_unicode_glyph(unsigned code, int size, int serif, int w, int h, int baseline) {
     serif = !!serif;
     if (w > 50)
         w = 50;
     if (h > 56)
         h = 56;
     for (unsigned i = 0; i < 96; i++)
-        if (glyphs[i].code == code && glyphs[i].size == size && glyphs[i].serif == serif)
+        if (glyphs[i].code == code && glyphs[i].size == size && glyphs[i].serif == serif && glyphs[i].w==w && glyphs[i].h==h && glyphs[i].baseline==baseline)
             return &glyphs[i];
     UiUnicodeGlyph *g = &glyphs[slot++ % 96];
     memset(g, 0, sizeof(*g));
@@ -24,6 +24,7 @@ const UiUnicodeGlyph *ui_unicode_glyph(unsigned code, int size, int serif, int w
     g->serif = serif;
     g->w = w;
     g->h = h;
+    g->baseline=baseline;
     g->advance = size;
     g->top = h;
     memset(g->pixels, 255, sizeof(g->pixels));
@@ -53,7 +54,7 @@ const UiUnicodeGlyph *ui_unicode_glyph(unsigned code, int size, int serif, int w
         pix = fz_new_pixmap_with_data(ctx, fz_device_gray(ctx), w, h, NULL, 0, w, g->pixels);
         dev = fz_new_draw_device(ctx, fz_identity, pix);
         text = fz_new_text(ctx);
-        fz_matrix matrix = {size, 0, 0, -size, 1, size + 2};
+        fz_matrix matrix = {size, 0, 0, -size, 1, baseline};
         fz_show_glyph(ctx, text, font, matrix, gid, code, 0, 0, FZ_BIDI_NEUTRAL, FZ_LANG_zh_Hans);
         float black = 0;
         fz_fill_text(ctx, dev, text, fz_identity, fz_device_gray(ctx), &black, 1,

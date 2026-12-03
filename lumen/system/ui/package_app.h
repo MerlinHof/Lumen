@@ -198,7 +198,7 @@ static int overlay_title_x,overlay_title_width;
 static void (*overlay_image)(const char *source,int x,int y,int w,int h);
 static int package_overlay_primitive(const char *type) {
     static const char *const types[]={
-        "arc","button","checkbox","device_image","display_text","dropdown","ellipse","hud_text","icon",
+        "arc","button","checkbox","component_slider","device_image","display_text","dropdown","ellipse","hud_text","icon",
         "line","mono","raised","ring","surface","symbol","text","toggle","wrap","wifi_symbol"
     };
     for(size_t i=0;i<sizeof(types)/sizeof(*types);i++)
@@ -295,8 +295,8 @@ static void package_paint_frame_mode(const char *text,int mode) {
         if(!strcmp(type,"flow_list")){package_flow_list(&j,item);continue;}
         if(!strcmp(type,"list_action")) {
             int icon_id=package_value(&j,item,"icon");
-            if(y<STATUS_HEIGHT || h<54 || h>100 || y+h>HEIGHT ||
-               icon_id<0 || icon_id>IC_LAST || package_component_count>=PACKAGE_COMPONENT_LIMIT)continue;
+            if(y<STATUS_HEIGHT || h<44 || h>100 || y+h>HEIGHT ||
+               icon_id< -1 || icon_id>IC_LAST || package_component_count>=PACKAGE_COMPONENT_LIMIT)continue;
             PackageComponent *component=&package_components[package_component_count];
             json_string(&j,json_get(&j,item,"id"),component->id,sizeof(component->id));
             if(!*component->id)continue;
@@ -304,8 +304,9 @@ static void package_paint_frame_mode(const char *text,int mode) {
             component->kind=COMPONENT_BUTTON;
             char detail[256];
             json_string(&j,json_get(&j,item,"detail"),detail,sizeof(detail));
-            ListLayout row=list_row(28,y,544,h,-1,62,label,detail,ui_font(UI_PRIMARY),1);
-            icon(526,row.action_y,icon_id);
+            int lines=package_value(&j,item,"lines")==2 && h>=52 ? 2 : 1;
+            ListLayout row=list_row(28,y,544,h,-1,icon_id>=0 ? 62 : 54,label,detail,ui_font(UI_PRIMARY),lines);
+            if(icon_id>=0)icon(526,row.action_y,icon_id);
             package_component_count++;
             continue;
         }
@@ -385,8 +386,8 @@ static void package_paint_frame_mode(const char *text,int mode) {
             int step=package_value(&j,item,"step"),value=package_value(&j,item,"value");
             int enabled=!!package_value(&j,item,"enabled");
             if(x<0 || y<STATUS_HEIGHT || w<360 || w>WIDTH-x || h<44 || h>HEIGHT-y ||
-               min < -10000 || max>10000 || min>=max || step<1 || (max-min)%step ||
-               package_component_count>=PACKAGE_COMPONENT_LIMIT)continue;
+               min < -100000 || max>100000 || min>=max || step<1 || (max-min)%step ||
+               (mode==PACKAGE_PAINT_FOREGROUND && package_component_count>=PACKAGE_COMPONENT_LIMIT))continue;
             char id[64],suffix[18],display[64];
             json_string(&j,json_get(&j,item,"id"),id,sizeof(id));
             json_string(&j,json_get(&j,item,"suffix"),suffix,sizeof(suffix));
@@ -401,10 +402,12 @@ static void package_paint_frame_mode(const char *text,int mode) {
                 if(knob>start)ui_paint_surface(start,middle-2,knob-start,4,2,0,-1);
                 aa_disc(knob,middle,8,0);
                 snprintf(display,sizeof(display),"%d%s",value,suffix);
-                PackageComponent *c=&package_components[package_component_count++];
-                *c=(PackageComponent){.left=x,.top=y,.width=w,.height=h,.kind=COMPONENT_SLIDER,
-                    .minimum=min,.maximum=max,.step=step,.slider_value=value};
-                snprintf(c->id,sizeof(c->id),"%s",id);
+                if(mode==PACKAGE_PAINT_FOREGROUND) {
+                    PackageComponent *c=&package_components[package_component_count++];
+                    *c=(PackageComponent){.left=x,.top=y,.width=w,.height=h,.kind=COMPONENT_SLIDER,
+                        .minimum=min,.maximum=max,.step=step,.slider_value=value};
+                    snprintf(c->id,sizeof(c->id),"%s",id);
+                }
             } else {
                 ui_paint_surface(start,middle-2,end-start,4,2,215,-1);
                 json_string(&j,json_get(&j,item,"unavailable"),display,sizeof(display));
@@ -563,7 +566,7 @@ static void package_paint_frame_mode(const char *text,int mode) {
         else if(!strcmp(type,"document_page") && active_app()==document_provider()) {
             package_document_visible=1;
             reader_ui.reader_chrome=!!package_value(&j,item,"chrome");
-            document_surface();
+            if(document_surface())break;
         }
         else if(!strcmp(type,"photo")) {
             int photo=package_photo_index(label);
@@ -1160,6 +1163,7 @@ static void package_dispatch_request(const char *message) {
             editor_ui.note_cursor=text_boundary(editor_ui.edit,cursor<0 ? 0 : (size_t)cursor);
         }
         editor_ui.line_numbers=!!package_value(&j,0,"numbered");
+        editor_ui.ruled=!!package_value(&j,0,"ruled");
         editor_ui.autosave=editor_ui.keyboard_target==2002 && package_value(&j,0,"autosave");
         if(editor_ui.autosave)memcpy(checkpoint_text,editor_ui.edit,sizeof(checkpoint_text));
     }

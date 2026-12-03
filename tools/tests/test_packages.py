@@ -119,7 +119,7 @@ def app_session(key,events,legacy=None):
 
 # Launch every package from its own executable with fresh private storage.
 manifests=sorted((ROOT/'lumen/apps').glob('*/package.json'))
-assert len(manifests)==53
+assert len(manifests)==54
 default_launcher=sorted((definition['launcher']['order'],definition['id'])
                         for path in manifests for definition in [json.loads(path.read_text())]
                         if definition.get('launcher',{}).get('visible'))
@@ -131,10 +131,14 @@ for manifest in manifests:
  key=definition['id']
  assert key not in ids and definition['api']==2 and definition['format']=='lumen-app-2',key
  ids.add(key)
- assert 'assets/icon.pgm' in definition['assets'],key
+ if 'foreground' in definition['surfaces']:
+    assert 'assets/icon.pgm' in definition['assets'],key
  for source in definition['sources']:
   assert (manifest.parent/source).is_file() and (manifest.parent/source).resolve().is_relative_to(ROOT/'lumen/apps'),key
- frames,_=app_session(key,[])
+ if key=='lumen.quick-actions':
+    frames,_=app_session(key,[dict(event='controls',brightness=50,bluetooth=-1,dark=0)])
+ else:
+    frames,_=app_session(key,[])
  assert any(isinstance(frame.get('ui'),list) for frame in frames),key
 print(f'PASS startup frames and manifests from all {len(manifests)} standalone apps.')
 
@@ -724,8 +728,9 @@ first_frame=next(f for f in frames if 'ui' in f)
 assert not first_frame['ready'] and not first_frame['ui']
 assert not any(c.get('id') in ('resume','library') for f in frames for c in f.get('ui',[]))
 assert any(c.get('type')=='document_page' for f in frames for c in f.get('ui',[]))
-assert any(f.get('operation')=='turn' and f.get('text')=='1' for f in frames)
-assert any(f.get('operation')=='goto' and f.get('text')=='2' for f in frames)
+assert any(f.get('operation')=='tap' and f.get('text')=='400 380 1' for f in frames)
+assert any(f.get('operation')=='chapter' and f.get('text')=='0' for f in frames)
+assert any(c.get('id')=='book-position' for f in frames for c in f.get('ui',[]))
 assert struct.unpack('=iii',(reader_state/'reader-controls').read_bytes())==(1,0,2)
 selection,_=app_session('lumen.reader',[
     dict(event='service',action=1,ok=1,title='Sample',total=7),

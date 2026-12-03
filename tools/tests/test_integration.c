@@ -480,6 +480,16 @@ int main(int argc, char **argv) {
     for(int i=0;i<100 && action_x("lumen.calendar","")<0;i++){usleep(3000);status_overlay_poll();ui_draw();}
     assert(action_x("lumen.calendar","") < action_x("lumen.clock","clock-face") &&
            action_x("lumen.clock","clock-face") < action_x("lumen.settings","wifi"));
+    int quick_x=action_x("lumen.quick-actions","");
+    assert(quick_x>=0);
+    tap17(quick_x,25);
+    int quick_slot=package_overlay_front(0);
+    assert(quick_slot>=0 && package_overlays[quick_slot].owner==-1);
+    int quick_process=package_overlays[quick_slot].process;
+    for(int i=0;i<200 && !*app_overlay_frame(quick_process);i++){usleep(3000);package_overlay_poll(quick_process);}
+    assert(strstr(app_overlay_frame(quick_process),"Schnellzugriff"));
+    ui_draw();tap17(535,100);
+    assert(package_overlay_front(0)<0);
     assert(package_pager.count>1 && package_pager.page==0);
     int home_dots = pager_dot_start(PAGER_X,PAGER_W,package_pager.count);
     tap17(home_dots+45, 764);

@@ -46,6 +46,7 @@ static const char *runtime_files[]={
 "lumen/app-packages/lumen.periodic-table.lumen-app",
 "lumen/app-packages/lumen.photos.lumen-app",
 "lumen/app-packages/lumen.planetarium.lumen-app",
+"lumen/app-packages/lumen.quick-actions.lumen-app",
 "lumen/app-packages/lumen.quotes.lumen-app",
 "lumen/app-packages/lumen.reader.lumen-app",
 "lumen/app-packages/lumen.recipes.lumen-app",

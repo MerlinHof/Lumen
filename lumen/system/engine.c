@@ -1,3 +1,4 @@
+#include <mupdf/ucdn.h>
 #include "image.h"
 #include "engine.h"
 #include "fonts.h"
@@ -229,14 +230,105 @@ int engine_render(int page, unsigned char *pixels, int stride, int width, int he
     }
     return ok;
 }
+/* A standalone illustration may use the whole viewport. Inline images
+ * retain their layout, and their text remains selectable in normal view. */
+int engine_full_image(int number,unsigned char *pixels,int width,int height) {
+    if(!doc || number<0 || number>=count)return 0;
+    fz_page *p=NULL;
+    fz_stext_page *text=NULL;
+    fz_pixmap *pix=NULL;
+    fz_device *dev=NULL;
+    int ok=0;
+    fz_var(p);fz_var(text);fz_var(pix);fz_var(dev);fz_var(ok);
+    fz_try(ctx) {
+        p=fz_load_page(ctx,doc,number);
+        fz_stext_options opts={.flags=FZ_STEXT_PRESERVE_IMAGES};
+        text=fz_new_stext_page_from_page(ctx,p,&opts);
+        fz_stext_block *image=NULL;
+        int other=0;
+        for(fz_stext_block *b=text->first_block;b;b=b->next) {
+            if(b->type==FZ_STEXT_BLOCK_IMAGE && !image)image=b;
+            else {other=1;break;}
+        }
+        fz_rect bounds=fz_bound_page(ctx,p);
+        if(image && !other && fabsf(image->u.i.transform.b)<.01f &&
+           fabsf(image->u.i.transform.c)<.01f &&
+           image->u.i.transform.a>0 && image->u.i.transform.d>0 &&
+           (image->bbox.x1-image->bbox.x0)*(image->bbox.y1-image->bbox.y0)>=
+               (bounds.x1-bounds.x0)*(bounds.y1-bounds.y0)*.25f) {
+            float iw=image->bbox.x1-image->bbox.x0,ih=image->bbox.y1-image->bbox.y0;
+            float scale=fminf(width/iw,height/ih);
+            pix=fz_new_pixmap_with_data(ctx,fz_device_gray(ctx),width,height,NULL,0,width,pixels);
+            fz_clear_pixmap_with_value(ctx,pix,255);
+            dev=fz_new_draw_device(ctx,fz_identity,pix);
+            fz_fill_image(ctx,dev,image->u.i.image,
+                fz_make_matrix(iw*scale,0,0,ih*scale,(width-iw*scale)*.5f,(height-ih*scale)*.5f),
+                1,fz_default_color_params);
+            fz_close_device(ctx,dev);
+            image_contrast_pixels(pixels,(size_t)width*height);
+            ok=1;
+        }
+    }
+    fz_always(ctx){fz_drop_device(ctx,dev);fz_drop_pixmap(ctx,pix);fz_drop_stext_page(ctx,text);fz_drop_page(ctx,p);}
+    fz_catch(ctx){ok=0;}
+    return ok;
+}
+int engine_page_words(int number) {
+    if(!doc || number<0 || number>=count)return 0;
+    fz_page *p=NULL;fz_stext_page *text=NULL;int words=0;
+    fz_var(p);fz_var(text);fz_var(words);
+    fz_try(ctx) {
+        p=fz_load_page(ctx,doc,number);
+        text=fz_new_stext_page_from_page(ctx,p,NULL);
+        for(fz_stext_block *b=text->first_block;b;b=b->next)if(b->type==FZ_STEXT_BLOCK_TEXT)
+            for(fz_stext_line *line=b->u.t.first_line;line;line=line->next) {
+                int inside=0;
+                for(fz_stext_char *c=line->first_char;c;c=c->next) {
+                    int word=ucdn_get_general_category(c->c);
+                    int letter=(word>=UCDN_GENERAL_CATEGORY_LL && word<=UCDN_GENERAL_CATEGORY_LU) ||
+                               word==UCDN_GENERAL_CATEGORY_ND;
+                    if(letter && !inside)words++;
+                    inside=letter;
+                }
+            }
+    }
+    fz_always(ctx){fz_drop_stext_page(ctx,text);fz_drop_page(ctx,p);}
+    fz_catch(ctx){words=0;}
+    return words;
+}
+int engine_link_page(int number,int x,int y) {
+    if(!doc || cached_page!=number || cached_w!=544 || cached_h!=728 ||
+       x<0 || x>=cached_w || y<0 || y>=cached_h)return -1;
+    fz_page *p=NULL;
+    fz_link *links=NULL;
+    int target=-1;
+    fz_var(p);fz_var(links);fz_var(target);
+    fz_try(ctx) {
+        fz_point point=fz_transform_point(fz_make_point(x,y),fz_invert_matrix(cached_transform));
+        p=fz_load_page(ctx,doc,number);
+        links=fz_load_links(ctx,p);
+        for(fz_link *link=links;link;link=link->next) {
+            fz_rect r=link->rect;
+            if(point.x<r.x0 || point.x>=r.x1 || point.y<r.y0 || point.y>=r.y1 ||
+               !link->uri || fz_is_external_link(ctx,link->uri))continue;
+            fz_location loc=fz_resolve_link(ctx,doc,link->uri,NULL,NULL);
+            target=fz_page_number_from_location(ctx,doc,loc);
+            break;
+        }
+    }
+    fz_always(ctx){fz_drop_link(ctx,links);fz_drop_page(ctx,p);}
+    fz_catch(ctx){target=-1;}
+    return target>=0 && target<count ? target : -1;
+}
 static int flatten(fz_outline *o, Chapter *items, int n, int max, int depth) {
     for (; o && n < max; o = o->next) {
         int page = fz_page_number_from_location(ctx, doc, o->page);
-        if (page < 0 && o->uri) {
+        if (o->uri && *o->uri && !fz_is_external_link(ctx,o->uri)) {
             fz_location loc = fz_resolve_link(ctx, doc, o->uri, NULL, NULL);
-            page = fz_page_number_from_location(ctx, doc, loc);
+            int resolved = fz_page_number_from_location(ctx, doc, loc);
+            if(resolved>=0 && resolved<count)page=resolved;
         }
-        if (page >= 0) {
+        if (page >= 0 && page<count) {
             snprintf(items[n].title, sizeof(items[n].title), "%s", o->title ? o->title : "Kapitel");
             items[n].page = page;
             items[n].depth = depth;

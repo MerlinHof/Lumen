@@ -73,12 +73,18 @@ static void header(void) {
         icon_sized(9,6,IC_BACK,44);
     }
 }
+static int status_open_sheet(void) {
+    for(int i=0;i<status_action_count;i++)
+        if(!strcmp(status_actions[i].command,"sheet"))return status_sheet_toggle(status_actions[i].app);
+    return 0;
+}
 static int status_action(const Input *input) {
     for(int i=status_action_count-1;i>=0;i--) {
         const OverlayAction *action=&status_actions[i];
         OverlayBounds box=action->bounds;
         if(box.y+box.h>STATUS_HEIGHT || input->x<box.x || input->x>=box.x+box.w ||
            input->y<box.y || input->y>=box.y+box.h)continue;
+        if(!strcmp(action->command,"sheet"))return status_sheet_toggle(action->app);
         if(!strcmp(action->command,"battery")) {
             battery_popup=1;
             return 1;

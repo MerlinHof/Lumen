@@ -11,7 +11,8 @@ static int brightness=-1,bluetooth=-1,beta_updates;
 static int bluetooth_discovery=-1,bluetooth_connected,bluetooth_remote;
 static int remove_row=-1,reset,joining;
 static char joining_name[129],wifi_error[192];
-static char version[24],new_version[24],checked[48],error[160],network_name[129],total[40],sizes[5][40];
+static int update_check_requested;
+static char version[24],new_version[24],network_name[129],total[40],sizes[5][40];
 static int ratios[5];
 static struct {char id[64],name[129],version[24];int saved,locked,connected,visible,remove;} rows[8];
 static const char *word(const char *de,const char *en,const char *fr) {
@@ -55,7 +56,7 @@ static void preference(int key,int value) {
 static const char *label(int i) {
     const char *labels[][3]={
         {"Sprache","Language","Langue"},{"Tastatursprache","Keyboard language","Langue du clavier"},
-        {"Invertierte Darstellung","Invert display","Inverser l’affichage"},{"Abgerundete Ecken","Rounded corners","Coins arrondis"},
+        {"Dunkelmodus","Dark mode","Mode sombre"},{"Abgerundete Ecken","Rounded corners","Coins arrondis"},
         {"Datum anzeigen","Show date","Afficher la date"},{"Uhrzeit anzeigen","Show time","Afficher l’heure"},
         {"WLAN-Status anzeigen","Show Wi-Fi status","Afficher le Wi-Fi"},{"Akkusymbol","Battery icon","Icône de batterie"},
         {"Akku-Prozentzahl","Battery percentage","Pourcentage de batterie"},{"Sperrbild","Lock screen","Écran de veille"},
@@ -211,22 +212,15 @@ static void draw_system(void) {
             "Diese Software wurde Ende 2026 von GPT-6.1 Sol entwickelt unter Aufsicht und Prompting und Lizenz von Merlin Hof.",
             "Developed in late 2026 by GPT-6.1 Sol under Merlin Hof’s supervision, prompting and license.",
             "Développé fin 2026 par GPT-6.1 Sol, sous la supervision, les instructions et la licence de Merlin Hof."),PAINT_BODY,4);
-        if(*checked) {
-            lumen_text(30,416,540,30,word("Zuletzt geprüft","Last checked","Dernière vérification"),PAINT_SECONDARY,-1,1);
-            lumen_text(30,450,540,38,checked,PAINT_BODY,0,1);
-        }
-        lumen_text(30,508,540,40,release_state==1 ? word("Wird geprüft …","Checking…","Vérification…") :
-            release_state==2 ? word("LUMEN ist aktuell.","LUMEN is up to date.","LUMEN est à jour.") :
-            release_state>=3 ? word("Neue Version verfügbar","Update available","Mise à jour disponible") :
-            "GitHub",PAINT_BODY,0,1);
-        if(release_state>=3) {
-            lumen_text(30,553,540,36,new_version,PAINT_SECONDARY,-1,1);
-            lumen_button_action("install",28,598,544,54,word("Update installieren","Install update","Installer la mise à jour"),1);
-        } else if(release_state<0)lumen_wrapped(30,553,540,100,error,PAINT_SECONDARY,3);
-        lumen_button_action("check",28,672,544,54,word("Nach Updates suchen","Check for updates","Rechercher une mise à jour"),0);
-        if(release_state!=1)
-            toggle_row("beta",732,word("Beta-Updates","Beta updates","Mises à jour bêta"),beta_updates);
-        if(release_state==1)lumen_schedule(750);
+        toggle_row("beta",426,word("Beta-Updates","Beta updates","Mises à jour bêta"),beta_updates);
+        if(release_state==1) {
+            lumen_button(28,509,544,56,word("Wird geprüft …","Checking…","Vérification…"),0);
+            lumen_schedule(500);
+        } else if(release_state>=3) {
+            snprintf(value,sizeof(value),"%s %s",word("Jetzt aktualisieren auf","Update now to","Mettre à jour vers"),new_version);
+            lumen_button_action("install",28,509,544,56,value,1);
+        } else lumen_button_action("check",28,509,544,56,
+            word("Nach Updates suchen","Check for updates","Rechercher une mise à jour"),0);
     } else if(tab==1) {
         lumen_text(30,270,540,48,total,PAINT_TITLE,0,1);
         ui_paint_surface(28,370,544,28,10,255,110);
@@ -417,7 +411,11 @@ static int component_input(void) {
         }
     } else if(screen==SYSTEM) {
         if(!tab && changed && !strcmp(id,"beta"))request("beta",value,5);
-        else if(!tab && clicked && !strcmp(id,"check") && release_state!=1)request("check","",5);
+        else if(!tab && clicked && !strcmp(id,"check") && release_state!=1) {
+            update_check_requested=1;
+            release_state=1;
+            request("check","",5);
+        }
         else if(!tab && clicked && !strcmp(id,"install") && release_state>=3)request("install","",5);
         else if(tab==2 && changed && !strcmp(id,"autostart"))request("autostart",value,5);
         else if(tab==2 && clicked) {
@@ -473,7 +471,16 @@ static int input(const Input *in) {
             brightness=lumen_number("hardware_controls") ? lumen_number("brightness") : -1;
             bluetooth=lumen_number("hardware_controls") ? lumen_number("bluetooth") : -1;
             lumen_string("version",version,sizeof(version));lumen_string("release_version",new_version,sizeof(new_version));
-            lumen_string("checked",checked,sizeof(checked));lumen_string("error",error,sizeof(error));
+            if(update_check_requested && release_state!=1) {
+                update_check_requested=0;
+                if(release_state<0) {
+                    char error[192];
+                    if(!lumen_string("error",error,sizeof(error)) || !*error)
+                        snprintf(error,sizeof(error),"%s",word("Update-Prüfung fehlgeschlagen.","Update check failed.","La vérification a échoué."));
+                    lumen_request("notify","",error,0);
+                } else if(release_state==2)lumen_request("notify","",
+                    word("LUMEN ist aktuell.","LUMEN is up to date.","LUMEN est à jour."),0);
+            }
         } else if((in->x==2 || in->x==3) && in->y) {
             count=lumen_number("count");page=lumen_number("page");read_rows();
             if(in->x==2) {
