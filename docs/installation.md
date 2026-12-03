@@ -39,14 +39,14 @@ be disabled under **Settings → System → Management**.
 | Setting | Default |
 |---|---|
 | Reader text | 24 px, Charis, left aligned |
-| Library | Progress list with Continue Reading first |
+| Library | Cover grid; List view is available in Library settings |
 | System / keyboard | German / independent German QWERTZ |
 | Home | Illustrated first page, then a full app grid; engraved icons |
 | Time | Automatic network sync; Berlin time zone |
 | Status bar | Time, Wi-Fi and battery icon; date and percentage hidden |
 | Covers | Cropped and rounded |
 | Auto sleep | 10 minutes |
-| Transfer server | Off; port 8080 when started |
+| Web Interface | Off; port 8080 and a 30-minute timeout when enabled |
 
 Defaults come from `lumen/system/defaults.h`; first boot and Reset use the same values.
 Existing settings are preserved during updates. The timer is visual and does not wake

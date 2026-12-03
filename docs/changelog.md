@@ -1,5 +1,9 @@
 # Changelog
 
+## 9.0
+
+- [Reading, everyday tools and wireless updates](releases/9.0.md): in-book search and Page Flip, cover grid, Control Center, and Settings polish.
+
 ## 8.9
 
 - [Kindle startup recovery and interface fixes](releases/8.9.md).
