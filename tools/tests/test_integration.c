@@ -662,7 +662,7 @@ int main(int argc, char **argv) {
     strcpy(editor_ui.edit,"7");commit_keyboard();settle_app();ui_draw();
     assert(options[OPT_TIMEOUT]==7);
     tap17(20,20);
-    assert(active_app()==settings_app && strstr(app_process_frame(),"Transfer-Server"));
+    assert(active_app()==settings_app && strstr(app_process_frame(),"Aktivieren"));
     tap_component17("server");
     if(connect_running()) {
         assert(strlen(connect_code())==4);
@@ -681,7 +681,7 @@ int main(int argc, char **argv) {
     assert(active_app()==startup_app());
     activate_app(app_package_find("lumen.photos"));settle_app();ui_draw();
     tap_component17("transfer");
-    assert(active_app()==settings_app && strstr(app_process_frame(),"Transfer-Server"));
+    assert(active_app()==settings_app && strstr(app_process_frame(),"Aktivieren"));
     tap17(20,20);
     tap17(20,20);
     assert(active_app()==app_package_find("lumen.photos"));

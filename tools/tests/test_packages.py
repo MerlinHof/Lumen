@@ -946,6 +946,8 @@ web,_=app_session('lumen.settings',[
     component('settings'),component('port','submitted','8181'),
     component('timeout','submitted','11'),dict(event='back'),
     component('server','changed','0'),dict(event='back')])
+assert any(c.get('id')=='server' and c.get('type')=='switch_row' and c.get('text')=='Enable'
+           for f in web for c in f.get('ui',[]))
 assert any(c.get('type')=='qr' and c.get('text')=='http://127.0.0.1:8080/#TEST'
            for f in web for c in f.get('ui',[]))
 assert [(f.get('operation'),f.get('text')) for f in web if f.get('service')=='transfer' and f.get('operation')!='status'] == [

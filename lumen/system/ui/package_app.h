@@ -249,15 +249,17 @@ static int package_position(Json *j,int item,const char *key,int extent,int rela
     return token<0 ? 0 : package_position_value(json_number(j,token),extent);
 }
 static void package_labeled_switch(int x,int y,int w,int h,const char *label,int on) {
-    int sx=x+3,sy=y+(h-32)/2,before=widget_count;
-    toggle(sx,sy,on);
+    int sy=y+(h-SWITCH_HEIGHT)/2,before=widget_count;
+    region(x,y,w,h);
     if(widget_count>before) {
         Widget *target=&widgets[widget_count-1];
-        target->x=x;target->y=y+ui_y_offset;target->w=w;target->h=h;target->quiet=0;
-        target->paint_x=sx+18;target->paint_y=sy+1+ui_y_offset;
-        target->paint_w=48;target->paint_h=30;
+        target->radius=RADIUS_MEDIUM;
+        target->paint_x=x;target->paint_y=sy+ui_y_offset;
+        target->paint_w=SWITCH_WIDTH;target->paint_h=SWITCH_HEIGHT;
     }
-    type_label(x+78,y,w-78,h,label,UI_BODY);
+    switch_track(x,sy,on);
+    int offset=SWITCH_WIDTH+SWITCH_LABEL_GAP;
+    type_label(x+offset,y,w-offset,h,label,UI_BODY);
 }
 static void package_paint_frame_mode(const char *text,int mode) {
     Json j;if(!json_parse(&j,text,package_tokens,32768))return;

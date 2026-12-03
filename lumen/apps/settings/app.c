@@ -30,6 +30,7 @@ static const char *name(int target) {
     if(target==WEB_OPTIONS)target=WEB;
     return word(names[target][0],names[target][1],names[target][2]);
 }
+static const char *enable_label(void) {return word("Aktivieren","Enable","Activer");}
 #include "web_interface.h"
 static const char *const section_ids[]={"wifi","appearance","date-time","manage","battery","web-interface","system"};
 static const int section_screens[]={WIFI,APPEARANCE,TIME,APPS,BATTERY,WEB,SYSTEM};
@@ -106,7 +107,6 @@ static void toggle_row(const char *id,int y,const char *title,int selected) {
     toggle_row_plain(id,y,title,selected);
     lumen_list_divider(28,y+55,572);
 }
-static const char *enable_label(void) {return word("Aktivieren","Enable","Activer");}
 static void draw_wifi(void) {
     toggle_row_plain("wifi-power",244,enable_label(),enabled);
     if(!enabled) {

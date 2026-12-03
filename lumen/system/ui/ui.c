@@ -715,13 +715,18 @@ static void disc(int x, int y, int r, int color) {
     aa_disc(x, y, r, color);
 }
 #include "corners.h"
+enum { SWITCH_WIDTH=48, SWITCH_HEIGHT=30, SWITCH_LABEL_GAP=24 };
+/* The track is positioned by its visible edge. Legacy standalone switches
+   retain their padded origin and hit area, independent of labelled rows. */
+static void switch_track(int x,int y,int on) {
+    control_surface(x,y,SWITCH_WIDTH,SWITCH_HEIGHT,15,0);
+    if(!on)control_surface(x+2,y+2,SWITCH_WIDTH-4,SWITCH_HEIGHT-4,13,255);
+    control_surface(x+(on ? 23 : 5),y+5,20,20,10,on ? 255 : 0);
+}
 static void toggle(int x, int y, int on) {
     region(x - 10, y - 8, 90, 48);
     widget_shape(x-10,y-8,90,48,RADIUS_MEDIUM,3,1);
-    control_surface(x + 18, y + 1, 48, 30, 15, 0);
-    if (!on)
-        control_surface(x + 20, y + 3, 44, 26, 13, 255);
-    control_surface(x + (on ? 41 : 23), y + 6, 20, 20, 10, on ? 255 : 0);
+    switch_track(x+18,y+1,on);
 }
 static void key_outline(int x, int y, int w, int h) {
     if (w < 4 || h < 4) return;
