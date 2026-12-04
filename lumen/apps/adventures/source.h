@@ -9,7 +9,10 @@
 enum { INK_URL_MAX=1024, ITCH_RESULTS=24, ITCH_EXPORTS=5 };
 typedef struct { char title[144],url[INK_URL_MAX]; } ItchProject;
 typedef struct { int count; ItchProject items[ITCH_RESULTS]; } ItchProjects;
-typedef struct { int count; char url[ITCH_EXPORTS][INK_URL_MAX]; } ItchExports;
+typedef struct {
+    int count,has_art;
+    char summary[512],image[INK_URL_MAX],url[ITCH_EXPORTS][INK_URL_MAX];
+} ItchExports;
 
 static int name_char(unsigned char c) {
     return (c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9');
@@ -107,8 +110,8 @@ static MarkupNode *itch_markup(const char *url) {
     if(fd<0)return NULL;
     int ok=lumen_http_download((LumenHttpRequest){.url=url,.timeout=12,.connect_timeout=4,.compressed=1},fd,420*1024);
     close(fd);
-    static const char *const attributes[]={"href","class"};
-    MarkupNode *tree=ok ? markup_load(path,1,attributes,2) : NULL;
+    static const char *const attributes[]={"href","class","property","name","content"};
+    MarkupNode *tree=ok ? markup_load(path,1,attributes,5) : NULL;
     unlink(path);
     return tree;
 }
@@ -124,9 +127,26 @@ static int itch_search(const char *query,ItchProjects *projects) {
     return 1;
 }
 static void itch_export_walk(MarkupNode *node,const char *project,size_t origin,ItchExports *list,int depth) {
-    for(;node && list->count<ITCH_EXPORTS && depth<60;node=node->next) {
+    for(;node && depth<60;node=node->next) {
+        const int is_meta=node->tag && !strcasecmp(node->tag,"meta");
+        const char *property=is_meta ? node->attribute[2] : NULL;
+        const char *name=is_meta ? node->attribute[3] : NULL;
+        const char *content=is_meta ? node->attribute[4] : NULL;
+        if(content && property && !strcmp(property,"og:image") && !*list->image &&
+           !strncmp(content,"https://img.itch.zone/",22) && itch_path(content,0))
+            snprintf(list->image,sizeof(list->image),"%s",content);
+        if(content && !*list->summary && ((property && !strcmp(property,"og:description")) ||
+                                         (name && !strcmp(name,"description")))) {
+            size_t length=strlen(content);
+            if(length>=sizeof(list->summary)) {
+                length=sizeof(list->summary)-1;
+                while(length && ((unsigned char)content[length]&0xc0)==0x80)length--;
+            }
+            memcpy(list->summary,content,length);list->summary[length]=0;
+            for(size_t i=0;i<length;i++)if((unsigned char)list->summary[i]<32)list->summary[i]=' ';
+        }
         const char *href=node->tag && !strcmp(node->tag,"a") ? node->attribute[0] : NULL;
-        if(href && *href) {
+        if(href && *href && list->count<ITCH_EXPORTS) {
             char full[INK_URL_MAX],slug[65];
             int n=0;
             if(href[0]=='/' && href[1]!='/')n=snprintf(full,sizeof(full),"%.*s%s",(int)origin,project,href);

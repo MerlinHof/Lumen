@@ -1,100 +1,32 @@
 #include "lumen_app.h"
 
-enum { SIDE=8, CELLS=SIDE*SIDE, ROAD_GATE=4*SIDE, GOAL=60, CASH_LIMIT=999999, MONTH_LIMIT=99999 };
-enum { EMPTY, ROAD, HOME, SHOP, PARK, REMOVE };
-enum { MAP_LEFT=28, MAP_TOP=187, CELL_W=68, CELL_H=64 };
-typedef struct {
-    uint32_t version, month, cash;
-    unsigned char tile[CELLS], people[CELLS];
-} City;
-typedef struct {int residents,homes,shops,parks,roads;} Totals;
+#include "sim.h"
 
+enum { MAP_LEFT=28, MAP_TOP=202, CELL_W=68, CELL_H=58 };
+enum { MAP, BUDGET, DISTRICT, RESET };
+enum { NOTE_NONE, NOTE_FUNDS, NOTE_PROTECTED, NOTE_ADVANCED, NOTE_UNDO, NOTE_CONNECTION, NOTE_POWER, NOTE_LOCKED };
+static const int tools[]={ROAD,HOME,SHOP,FACTORY,POWER,PARK,CLINIC,REMOVE};
 static City city, before_build;
-static int dirty, tool=ROAD, reset_open, notice, last_balance, can_undo, inspected=-1;
-enum { NOTE_NONE, NOTE_OCCUPIED, NOTE_FUNDS, NOTE_PROTECTED, NOTE_ADVANCED, NOTE_UNDO, NOTE_CONNECTION };
-static const int prices[]={0,12,60,85,45};
+static int dirty, tool=ROAD, view, return_view, notice, can_undo, inspected=-1;
 
 static const char *word(const char *de,const char *en,const char *fr) {
     return lumen_language==1 ? en : lumen_language==2 ? fr : de;
 }
+static void open_view(int screen) {
+    view=screen;
+    lumen_back=screen!=MAP;
+}
 static void new_city(void) {
-    city=(City){.version=1,.month=1,.cash=600};
-    city.tile[ROAD_GATE]=city.tile[ROAD_GATE+1]=city.tile[ROAD_GATE+2]=ROAD;
-    city.tile[ROAD_GATE+SIDE+1]=HOME;
-    city.people[ROAD_GATE+SIDE+1]=4;
+    city=city_new();
     tool=ROAD;
     can_undo=0;
+    inspected=-1;
     notice=NOTE_NONE;
     dirty=1;
 }
-static int valid_city(const City *s) {
-    if(s->version!=1 || !s->month || s->month>MONTH_LIMIT || s->cash>CASH_LIMIT ||
-       s->tile[ROAD_GATE]!=ROAD)return 0;
-    for(int i=0;i<CELLS;i++)
-        if(s->tile[i]>PARK || s->people[i]>(s->tile[i]==HOME ? 8 : 0))return 0;
-    return 1;
-}
-static int neighbor(int i,int direction) {
-    switch(direction) {
-    case 0:return i>=SIDE ? i-SIDE : -1;
-    case 1:return i%SIDE<SIDE-1 ? i+1 : -1;
-    case 2:return i<CELLS-SIDE ? i+SIDE : -1;
-    default:return i%SIDE>0 ? i-1 : -1;
-    }
-}
-static Totals measure(unsigned char served[CELLS]) {
-    int queue[CELLS], read=0, end=0;
-    memset(served,0,CELLS);
-    served[ROAD_GATE]=1;
-    queue[end++]=ROAD_GATE;
-    while(read<end) {
-        int i=queue[read++];
-        for(int d=0;d<4;d++) {
-            int n=neighbor(i,d);
-            if(n<0 || served[n])continue;
-            served[n]=1;
-            if(city.tile[n]==ROAD)queue[end++]=n;
-        }
-    }
-    Totals t={0};
-    for(int i=0;i<CELLS;i++) {
-        t.residents+=city.people[i];
-        if(city.tile[i]==ROAD)t.roads++;
-        if(city.tile[i]==PARK)t.parks++;
-        if(!served[i])continue;
-        if(city.tile[i]==HOME)t.homes++;
-        if(city.tile[i]==SHOP)t.shops++;
-    }
-    return t;
-}
-static int near_park(int at,const unsigned char served[CELLS]) {
-    for(int i=0;i<CELLS;i++)
-        if(served[i] && city.tile[i]==PARK &&
-           abs(at/SIDE-i/SIDE)+abs(at%SIDE-i%SIDE)<=2)return 1;
-    return 0;
-}
 static void advance(void) {
-    unsigned char served[CELLS];
-    Totals t=measure(served);
-    int target=8+12*t.shops;
-    for(int i=0;i<CELLS;i++)if(city.tile[i]==HOME && !served[i]) {
-        t.residents-=city.people[i];
-        city.people[i]=0;
-    }
-    /* Distribute jobs-driven growth over the whole town, not just the first house. */
-    int start=(int)(city.month%CELLS);
-    for(int pass=0;pass<2 && t.residents<target;pass++)
-        for(int n=0;n<CELLS && t.residents<target;n++) {
-            int i=(n+start)%CELLS;
-            if(city.tile[i]==HOME && served[i] && city.people[i]<8 && (!pass || near_park(i,served))) {
-                city.people[i]++;
-                t.residents++;
-            }
-        }
-    last_balance=12+3*t.residents+8*t.shops-t.roads-2*t.parks;
-    int cash=(int)city.cash+last_balance;
-    city.cash=cash<0 ? 0 : cash>CASH_LIMIT ? CASH_LIMIT : cash;
-    if(city.month<MONTH_LIMIT)city.month++;
+    Totals ledger;
+    city_advance(&city,&ledger);
     notice=NOTE_ADVANCED;
     can_undo=0;
     dirty=1;
@@ -106,7 +38,8 @@ static void place(int at) {
         if(at==ROAD_GATE){notice=NOTE_PROTECTED;return;}
         if(old==EMPTY)return;
     } else {
-        if(old!=EMPTY){notice=NOTE_OCCUPIED;inspected=at;return;}
+        if(old!=EMPTY){inspected=at;open_view(DISTRICT);return;}
+        if(tool==CLINIC && !city.stage){notice=NOTE_LOCKED;return;}
         if(city.cash<(uint32_t)prices[tool]){notice=NOTE_FUNDS;return;}
     }
     before_build=city;
@@ -117,15 +50,18 @@ static void place(int at) {
     } else {
         city.cash-=prices[tool];
         city.tile[at]=tool;
-        unsigned char served[CELLS];
-        measure(served);
-        if(!served[at])notice=NOTE_CONNECTION;
+        Totals t=measure(&city);
+        if(!t.road[at])notice=NOTE_CONNECTION;
+        else if(loads[tool] && !t.powered[at])notice=NOTE_POWER;
     }
     dirty=1;
 }
 static void undo_build(void) {
     if(!can_undo)return;
+    /* Undo restores construction spending, never a later finance choice. */
+    unsigned char taxes=city.taxes;
     city=before_build;
+    city.taxes=taxes;
     can_undo=0;
     notice=NOTE_UNDO;
     dirty=1;
@@ -163,6 +99,21 @@ static void draw_tile(int i,int x,int y,int served,int type) {
         box(cx-12,cy+3,12,9,ink,-1);
         line(cx+7,cy+3,cx+7,cy+17,2,ink);
         for(int s=-1;s<=1;s++)box(cx+s*10-1,cy-12,3,7,255,-1);
+    } else if(type==FACTORY) {
+        box(cx-18,cy-2,36,19,255,ink);
+        box(cx+11,cy-17,7,16,ink,-1);
+        for(int s=0;s<3;s++) {
+            int x=cx-17+s*10;
+            line(x,cy-3,x+8,cy-11,2,ink);line(x+8,cy-11,x+8,cy-3,2,ink);
+            box(x+2,cy+4,5,5,ink,-1);
+        }
+    } else if(type==POWER) {
+        box(cx-17,cy-15,34,32,255,ink);
+        line(cx+2,cy-10,cx-7,cy+1,4,ink);line(cx-7,cy+1,cx+6,cy+1,4,ink);
+        line(cx+6,cy+1,cx-2,cy+12,4,ink);
+    } else if(type==CLINIC) {
+        box(cx-17,cy-15,34,32,255,ink);
+        box(cx-3,cy-9,6,20,ink,-1);box(cx-10,cy-2,20,6,ink,-1);
     } else if(type==PARK) {
         line(cx-11,cy+2,cx-11,cy+16,3,ink);
         line(cx+10,cy,cx+10,cy+16,3,ink);
@@ -180,45 +131,131 @@ static void draw_gate(void) {
 static void help(void) {
     const char *title=word("Stadtbau","City Builder","Ma ville");
     lumen_app_open_with("lumen.reader","open_document","",title,word(
-        "Baue Straßen ab dem westlichen Stadttor. Häuser, Läden und Parks müssen direkt an einer verbundenen Straße liegen. Läden schaffen Arbeit für mehr Einwohner, und Parks in der Nähe lassen Häuser schneller wachsen. Tippe auf „Nächster Monat“ für Wachstum und Steuern. Erreiche 60 Einwohner oder baue in Ruhe weiter. Abreißen ist kostenlos. Rückgängig stellt die letzte Änderung und ihre Kosten vor dem nächsten Monat wieder her. Deine Stadt wird lokal gespeichert.",
-        "Build roads from the western city gate. Homes, shops and parks need a connected road directly next to them. Shops let more residents move in, and nearby parks make homes fill faster. Tap Next month for growth and taxes. Aim for 60 residents or keep building at your own pace. Demolition is free. Undo restores the last edit and its cost before the next month. Your city is saved locally.",
-        "Construisez des routes depuis la porte à l’ouest. Maisons, commerces et parcs doivent toucher une route reliée. Les commerces attirent des habitants et les parcs proches accélèrent leur arrivée. Touchez « Mois suivant » pour la croissance et les impôts. Visez 60 habitants ou continuez à votre rythme. Démolir est gratuit. Avant le mois suivant, annulez la dernière modification et récupérez son coût. Votre ville est sauvegardée localement."));
+        "Baue ab dem westlichen Tor. Zonen brauchen eine benachbarte Straße, die zum Tor führt. Der Anschluss am Tor versorgt nahe Gebäude. Kraftwerke mit Straßenanbindung erweitern das Netz um 18 Einheiten im Umkreis von drei Feldern. Häuser brauchen 1 Einheit, Läden und Kliniken 2, Industrie 3.\n\nLäden bieten bei mehr Einwohnern mehr Arbeit. Industrie schafft mehr Stellen, belastet aber Häuser bis zwei Felder entfernt. Parks gleichen einen Teil der Belastung aus; Kliniken helfen im Umkreis von drei Feldern. Tippe auf ein Gebäude für seine Daten.\n\nIm Haushalt änderst du die Steuern. Niedrige Steuern fördern Zuzug; hohe finanzieren Dienste, bremsen aber Wachstum. Der nächste Monat berechnet Zuzug und den Haushalt. Stadtziele schalten die Klinik frei und bringen Zuschüsse. Abriss ist kostenlos; Rückgängig wirkt bis zum nächsten Monat.",
+        "Build out from the western gate. Districts need a road next to them that connects to the gate. The gate supplies nearby buildings. Road-connected power stations add 18 units and reach three tiles. Housing uses 1 unit, shops and clinics use 2, and industry uses 3.\n\nShops add jobs as the town grows. Industry creates more jobs but pollutes homes within two tiles. Parks offset some pollution; powered clinics serve a three-tile radius. Tap an existing building to inspect it.\n\nUse Budget to set tax. Low taxes attract residents; high taxes fund services but slow growth. Next month advances residents and finances. Milestones award grants and unlock clinics. Demolition is free; you can undo your last build until the next month.",
+        "Construisez depuis la porte à l’ouest. Chaque quartier doit toucher une route reliée à la porte. La porte alimente les bâtiments proches. Les centrales accessibles ajoutent 18 unités et couvrent trois cases. Les logements utilisent une unité, les commerces et cliniques deux, l’industrie trois.\n\nLes commerces créent des emplois avec la croissance. L’industrie en crée davantage mais pollue les logements à deux cases. Les parcs atténuent la pollution et les cliniques alimentées couvrent trois cases. Touchez un bâtiment pour le voir en détail.\n\nRéglez l’impôt dans Budget. Un impôt faible attire les habitants ; un impôt élevé finance les services mais ralentit la croissance. Le mois suivant calcule le budget et la croissance. Les objectifs débloquent les cliniques et rapportent des aides. La démolition est gratuite. Vous pouvez annuler la dernière construction avant le mois suivant."));
 }
+
 static const char *label(int type) {
     switch(type) {
     case ROAD:return word("Straße","Road","Route");
-    case HOME:return word("Haus","Home","Maison");
-    case SHOP:return word("Laden","Shop","Boutique");
+    case HOME:return word("Wohnen","Housing","Logement");
+    case SHOP:return word("Handel","Shops","Commerce");
+    case FACTORY:return word("Industrie","Industry","Industrie");
+    case POWER:return word("Stromwerk","Power","Centrale");
     case PARK:return word("Park","Park","Parc");
-    default:return word("Abriss","Remove","Retirer");
+    case CLINIC:return word("Klinik","Clinic","Clinique");
+    default:return word("Abriss","Remove","Démolir");
     }
 }
-static void draw(void) {
-    const char *title=word("Stadtbau","City Builder","Ma ville");
-    lumen_view_title(title);
-    ui_paint_heading(title,2);
-    if(reset_open) {
-        ui_paint_text(28,220,544,56,word("Neue Stadt beginnen?","Start a new city?","Créer une nouvelle ville ?"),PAINT_HEADING);
-        ui_paint_text(28,277,544,45,word("Die aktuelle Stadt wird ersetzt.","This replaces your current city.","Votre ville actuelle sera remplacée."),PAINT_BODY);
-        lumen_button_action("cancel",28,339,259,55,word("Abbrechen","Cancel","Annuler"),0);
-        lumen_button_action("confirm",313,339,259,55,word("Neu beginnen","Start over","Recommencer"),1);
-        return;
-    }
-    if(can_undo)lumen_icon_action("undo-build",410,74,IC_UNDO);
-    lumen_button_action("help",468,74,44,44,"?",0);
+static const char *budget_label(void){return word("Haushalt","Budget","Budget");}
+static const char *map_label(void){return word("Stadtplan","City map","Plan de ville");}
+static const char *tax_label(void){return word("Steuersatz","Tax rate","Taux d’imposition");}
+
+static void pair(int y,const char *name,int amount,int signed_number) {
+    char value[24];
+    snprintf(value,sizeof(value),signed_number ? "%+d" : "%d",amount);
+    lumen_text(28,y,410,48,name,PAINT_BODY,-1,1);
+    lumen_text_right(432,y,140,48,value,PAINT_HEADING);
+    line(28,y+47,572,y+47,1,190);
+}
+static void draw_budget(Totals t) {
+    int actual=city.ledger_income>=12;
+    int income=actual ? city.ledger_income : t.income;
+    int expense=actual ? city.ledger_upkeep : t.upkeep;
+    char line_text[130];
+    ui_paint_heading(budget_label(),1);
     lumen_icon_action("restart",528,74,IC_RESTART);
-    unsigned char served[CELLS];
-    Totals t=measure(served);
-    char summary[112],hint[128];
-    snprintf(summary,sizeof(summary),word("Monat %u  ·  Kasse %u","Month %u  ·  Funds %u","Mois %u  ·  Fonds %u"),city.month,city.cash);
-    lumen_text(28,119,330,32,summary,PAINT_BODY,-1,1);
-    snprintf(summary,sizeof(summary),word("%d / %d Einwohner","%d / %d residents","%d / %d habitants"),t.residents,GOAL);
-    lumen_text(28,147,310,27,summary,PAINT_SECONDARY,-1,1);
-    /* A real population-to-goal meter; the number remains readable in low contrast. */
-    box(28,176,310,4,210,-1);
-    int progress=t.residents>GOAL ? GOAL : t.residents;
-    if(progress>0)box(28,176,310*progress/GOAL,4,0,-1);
-    lumen_button_action("advance",371,127,201,45,word("Nächster Monat","Next month","Mois suivant"),1);
+    lumen_text(28,124,544,42,actual ?
+        word("Letzter Monatsabschluss","Last month’s accounts","Comptes du mois dernier") :
+        word("Vorschau","Current forecast","Prévision actuelle"),PAINT_HEADING,-1,1);
+    pair(172,word("Grundförderung","Base grant","Aide de base"),12,0);
+    pair(220,word("Steuereinnahmen","Tax revenue","Recettes fiscales"),income-12,0);
+    pair(268,word("Unterhalt","Maintenance","Entretien"),-expense,1);
+    pair(316,word("Monatssaldo","Monthly balance","Solde mensuel"),income-expense,1);
+    if(city.ledger_grant)pair(364,word("Stadtförderung","Milestone grant","Aide d’objectif"),city.ledger_grant,1);
+    lumen_text(28,423,544,34,tax_label(),PAINT_HEADING,-1,1);
+    const char *choices[]={"5%","10%","15%"};
+    lumen_segments("tax",28,463,544,49,choices,3,city.taxes);
+    lumen_wrapped(28,524,544,62,word("Niedrige Steuern ziehen Einwohner an. Hohe Steuern bremsen den Zuzug.",
+        "Low taxes attract residents. High taxes slow growth.","Un impôt faible attire les habitants. Un impôt élevé freine la croissance."),PAINT_BODY,2);
+    snprintf(line_text,sizeof(line_text),word("Aktuelle Prognose: %+d","Current forecast: %+d","Prévision actuelle : %+d"),t.balance);
+    lumen_text(28,570,544,25,line_text,PAINT_SECONDARY,-1,1);
+    lumen_text(28,600,544,35,word("Stadtziele","Town milestones","Objectifs de la ville"),PAINT_HEADING,-1,1);
+    if(city.stage==3)snprintf(line_text,sizeof(line_text),"%s",word("Alle Stadtziele erreicht.","All milestones reached.","Tous les objectifs sont atteints."));
+    else snprintf(line_text,sizeof(line_text),word("Stufe %d: %d Einwohner · Zuschuss %d",
+        "Tier %d: %d residents · Grant %d","Palier %d : %d habitants · Aide %d"),city.stage+1,targets[city.stage],grants[city.stage]);
+    lumen_text(28,640,544,35,line_text,PAINT_BODY,-1,1);
+    if(city.stage==0)
+        snprintf(line_text,sizeof(line_text),"%s",word("Schaltet Kliniken frei.","Unlocks clinics.","Débloque les cliniques."));
+    else if(city.stage==1)
+        snprintf(line_text,sizeof(line_text),"%s",word("Dazu 12 besetzte Stellen.","Also needs 12 filled jobs.","Il faut aussi 12 emplois occupés."));
+    else if(city.stage==2)
+        snprintf(line_text,sizeof(line_text),"%s",word("Dazu 24 besetzte Stellen und Strom für alle.","Also needs 24 filled jobs and power for all.","Il faut 24 emplois occupés et alimenter chaque bâtiment."));
+    else line_text[0]=0;
+    lumen_wrapped(28,677,544,55,line_text,PAINT_SECONDARY,2);
+}
+
+static const char *yesno(int value){return value ? word("Ja","Yes","Oui") : word("Nein","No","Non");}
+static void district_row(int y,const char *name,const char *value) {
+    lumen_text(28,y,350,48,name,PAINT_BODY,-1,1);
+    lumen_text_right(372,y,200,48,value,PAINT_BODY);
+    line(28,y+47,572,y+47,1,190);
+}
+static void draw_district(Totals t) {
+    const int at=inspected,type=city.tile[at];
+    char facts[60];
+    ui_paint_heading(label(type),0);
+    snprintf(facts,sizeof(facts),word("Bezirk %c%d","District %c%d","Quartier %c%d"),'A'+at%SIDE,1+at/SIDE);
+    lumen_text(28,130,320,36,facts,PAINT_BODY,-1,1);
+    draw_tile(at,476,124,t.road[at],type);
+    district_row(214,word("Straße zum Tor","Road access","Accès routier"),yesno(t.road[at]));
+    if(loads[type]) {
+        district_row(262,word("Stromversorgung","Power supplied","Alimentation"),yesno(t.powered[at]));
+        pair(310,word("Strombedarf","Power required","Énergie requise"),loads[type],0);
+    }
+    if(type==HOME) {
+        snprintf(facts,sizeof(facts),"%u / %u",city.people[at],t.housing[at]);
+        district_row(358,word("Einwohner / Kapazität","Residents / capacity","Habitants / capacité"),facts);
+        district_row(406,word("Park in der Nähe","Park nearby","Parc à proximité"),yesno(t.parks[at]));
+        district_row(454,word("Klinik erreichbar","Clinic coverage","Accès à une clinique"),yesno(t.clinics[at]));
+        district_row(502,word("Industrielle Belastung","Industrial pollution","Pollution industrielle"),
+                     yesno(t.pollution[at]>t.parks[at]));
+    } else if(type==SHOP || type==FACTORY) {
+        pair(358,word("Stellen","Job capacity","Postes disponibles"),t.jobs[at],0);
+        lumen_wrapped(28,421,544,100,type==FACTORY ?
+            word("Versorgte Industrie belastet Wohngebiete bis zu zwei Felder entfernt.",
+                 "Powered industry pollutes housing within two tiles.",
+                 "L’industrie alimentée pollue les logements à deux cases.") :
+            word("Mehr Einwohner bedeuten mehr Stellen im Handel.",
+                 "More residents create more jobs in shops.",
+                 "Plus d’habitants créent plus d’emplois dans les commerces."),PAINT_BODY,3);
+    } else if(type==POWER) {
+        pair(262,word("Netzleistung","Grid capacity added","Puissance ajoutée"),t.road[at] ? 18 : 0,0);
+        pair(310,word("Reichweite in Feldern","Coverage in tiles","Portée en cases"),3,0);
+    } else if(type==PARK || type==CLINIC) {
+        pair(type==PARK ? 262 : 358,word("Reichweite in Feldern","Coverage in tiles","Portée en cases"),type==PARK ? 2 : 3,0);
+    }
+    pair(588,word("Monatlicher Unterhalt","Monthly upkeep","Entretien mensuel"),upkeep[type],0);
+    lumen_button_action("close-district",28,656,544,53,map_label(),0);
+}
+
+static void draw_map(Totals t) {
+    char text[165],hint[128];
+    ui_paint_heading(word("Stadtbau","City Builder","Ma ville"),can_undo ? 2 : 1);
+    if(can_undo)lumen_icon_action("undo-build",468,74,IC_UNDO);
+    lumen_button_action("help",528,74,44,44,"?",0);
+    snprintf(text,sizeof(text),word("Monat %u  ·  Kasse %u","Month %u  ·  Funds %u","Mois %u  ·  Fonds %u"),city.month,city.cash);
+    lumen_text(28,117,300,30,text,PAINT_BODY,-1,1);
+    snprintf(text,sizeof(text),word("%d Einwohner · %d/%d Stellen","%d people · %d/%d jobs","%d habitants · %d/%d emplois"),
+             t.residents,t.employed,t.jobs_total);
+    lumen_text(28,147,300,25,text,PAINT_SECONDARY,-1,1);
+    lumen_button_action("budget",343,123,98,45,budget_label(),0);
+    lumen_button_action("advance",450,123,122,45,word("Monat +1","Next month","Mois +1"),1);
+    snprintf(text,sizeof(text),word("Bedarf W %d · H %d · I %d    |    Strom %d/%d",
+        "Demand R %d · C %d · I %d    |    Power %d/%d","Demande R %d · C %d · I %d    |    Énergie %d/%d"),
+        t.demand[0],t.demand[1],t.demand[2],t.power_used,t.power_supply);
+    lumen_text(28,173,544,25,text,PAINT_SECONDARY,-1,1);
     int bottom=MAP_TOP+CELL_H*SIDE;
     for(int i=0;i<=SIDE;i++) {
         int x=MAP_LEFT+i*CELL_W,y=MAP_TOP+i*CELL_H;
@@ -226,67 +263,97 @@ static void draw(void) {
         line(MAP_LEFT,y,MAP_LEFT+CELL_W*SIDE,y,i==0 || i==SIDE ? 2 : 1,160);
     }
     for(int i=0;i<CELLS;i++) {
-        int x=MAP_LEFT+(i%SIDE)*CELL_W,y=MAP_TOP+(i/SIDE)*CELL_H;
-        draw_tile(i,x,y,served[i],city.tile[i]);
-        /* Empty cells and map pieces share the same generous tap target. */
+        int x=MAP_LEFT+(i%SIDE)*CELL_W,y=MAP_TOP+(i/SIDE)*CELL_H,type=city.tile[i];
+        draw_tile(i,x,y,t.road[i] && (!loads[type] || t.powered[i]),type);
+        if(type!=EMPTY && !t.road[i]) {
+            line(x+6,y+6,x+12,y+12,1,84);line(x+6,y+12,x+12,y+6,1,84);
+        } else if(loads[type] && !t.powered[i]) {
+            line(x+11,y+5,x+6,y+11,2,70);line(x+6,y+11,x+12,y+11,2,70);line(x+12,y+11,x+7,y+16,2,70);
+        }
         lumen_index_action("cell",i,x+1,y+1,CELL_W-2,CELL_H-2);
     }
     draw_gate();
-    for(int i=0;i<5;i++) {
-        static const int ids[]={ROAD,HOME,SHOP,PARK,REMOVE};
-        int type=ids[i],x=28+i*110;
+    for(int i=0;i<8;i++) {
+        int type=tools[i],x=28+i%4*138,y=676+i/4*48;
         char id[16];
         snprintf(id,sizeof(id),"tool:%d",i);
-        lumen_button_action(id,x,710,104,46,label(type),tool==type);
+        if(type==CLINIC && !city.stage) {
+            ui_paint_surface(x,y,130,43,6,255,172);
+            lumen_text(x,y,130,43,label(type),PAINT_SECONDARY,110,0);
+            lumen_custom_action(id,x,y,130,43);
+        } else lumen_button_action(id,x,y,130,43,label(type),tool==type);
     }
-    const char *status=hint;
+    const char *message=hint;
     switch(notice) {
-    case NOTE_OCCUPIED:
-        if(inspected>=0 && inspected<CELLS) {
-            const int type=city.tile[inspected];
-            const char *service=served[inspected] ? word("Verbunden","Connected","Relié") :
-                word("Straße zum Tor fehlt","Needs a road to the gate","Route vers la porte requise");
-            if(type==HOME)
-                snprintf(hint,sizeof(hint),word("Haus · %u/8 Einwohner · %s","Home · %u/8 residents · %s","Maison · %u/8 habitants · %s"),(unsigned)city.people[inspected],service);
-            else snprintf(hint,sizeof(hint),"%s · %s",label(type),service);
-        } else status=word("Feld schon bebaut.","Tile already built.","Cette case est occupée.");
-        break;
-    case NOTE_UNDO:status=word("Letzten Bau rückgängig gemacht.","Last build undone.","Dernière construction annulée.");break;
-    case NOTE_CONNECTION:status=word("Hier fehlt eine Straße zum Stadttor.","Connect this tile to the city gate.","Reliez cette case à la porte de la ville.");break;
-    case NOTE_FUNDS:status=word("Nicht genug Geld.","Not enough funds.","Fonds insuffisants.");break;
-    case NOTE_PROTECTED:status=word("Das Stadttor bleibt bestehen.","The city gate cannot be removed.","La porte ne peut pas être retirée.");break;
+    case NOTE_FUNDS:message=word("Nicht genug Geld.","Not enough funds.","Fonds insuffisants.");break;
+    case NOTE_PROTECTED:message=word("Das Stadttor bleibt bestehen.","The gate cannot be removed.","La porte ne peut pas être retirée.");break;
+    case NOTE_UNDO:message=word("Letzten Bau rückgängig gemacht.","Last build undone.","Dernière construction annulée.");break;
+    case NOTE_CONNECTION:message=word("Straße zum Stadttor fehlt.","Connect this tile to the city gate.","Reliez cette case à la porte.");break;
+    case NOTE_POWER:message=word("Dieses Gebäude hat keinen Strom.","This building needs power.","Ce bâtiment manque d’électricité.");break;
+    case NOTE_LOCKED:message=word("Klinik ab 16 Einwohnern und positivem Haushalt.","Clinic unlocks at 16 people with a balanced budget.","Clinique : 16 habitants et un budget équilibré.");break;
     case NOTE_ADVANCED:
-        if(t.residents>=GOAL)status=word("Stadtziel erreicht! Baue gerne weiter.","Town goal reached! Keep building if you like.","Objectif atteint ! Vous pouvez continuer.");
-        else snprintf(hint,sizeof(hint),word("Monatsbilanz: %+d","Monthly balance: %+d","Bilan du mois : %+d"),last_balance);
+        if(city.ledger_grant)snprintf(hint,sizeof(hint),word("Stufe %u erreicht! Förderung +%d","Tier %u reached! Grant +%d","Palier %u atteint ! Aide +%d"),(unsigned)city.stage,city.ledger_grant);
+        else snprintf(hint,sizeof(hint),word("Monatssaldo: %+d","Monthly balance: %+d","Solde mensuel : %+d"),city.ledger_income-city.ledger_upkeep);
         break;
     default:
-        if(tool==REMOVE)status=word("Tippe ein Feld an, um es zu räumen.","Tap a tile to clear it.","Touchez une case pour la dégager.");
-        else if(city.month==1 && t.roads==3 && tool==ROAD)
-            snprintf(hint,sizeof(hint),word("Straße: %d · Vom Tor aus weiterbauen","Road: %d · Build from the gate","Route : %d · Construisez depuis la porte"),prices[tool]);
-        else snprintf(hint,sizeof(hint),word("Baukosten: %d pro Feld","Build cost: %d per tile","Coût : %d par case"),prices[tool]);
+        if(tool==REMOVE)message=word("Tippe ein Feld an, um es zu räumen.","Tap a tile to clear it.","Touchez une case pour la dégager.");
+        else snprintf(hint,sizeof(hint),word("%s · %d pro Feld","%s · %d per tile","%s · %d par case"),label(tool),prices[tool]);
         break;
     }
-    ui_paint_text(28,761,544,29,status,PAINT_SECONDARY);
+    ui_paint_text(28,772,544,25,message,PAINT_SECONDARY);
 }
+
+static void draw(void) {
+    lumen_view_title(word("Stadtbau","City Builder","Ma ville"));
+    if(view!=MAP)lumen_set_back_title(view==RESET ? budget_label() : map_label());
+    if(view==RESET) {
+        ui_paint_heading(word("Neustart","Start over","Recommencer"),0);
+        ui_paint_text(28,220,544,56,word("Neue Stadt beginnen?","Start a new city?","Créer une nouvelle ville ?"),PAINT_HEADING);
+        ui_paint_text(28,277,544,45,word("Die aktuelle Stadt wird ersetzt.","This replaces your current city.","Votre ville actuelle sera remplacée."),PAINT_BODY);
+        lumen_button_action("cancel",28,339,259,55,word("Abbrechen","Cancel","Annuler"),0);
+        lumen_button_action("confirm",313,339,259,55,word("Neu beginnen","Start over","Recommencer"),1);
+        return;
+    }
+    Totals t=measure(&city);
+    if(view==BUDGET)draw_budget(t);
+    else if(view==DISTRICT && inspected>=0)draw_district(t);
+    else draw_map(t);
+}
+
 static int input(const Input *in) {
     char id[64];
-    if(in->kind==INPUT_BACK && reset_open){reset_open=lumen_back=0;return 1;}
+    if(in->kind==INPUT_BACK && view!=MAP){open_view(view==RESET ? return_view : MAP);return 1;}
+    if(view==BUDGET && lumen_action(in,id,"selected") && !strcmp(id,"tax")) {
+        char value[8];
+        if(lumen_string("text",value,sizeof(value)) && value[0]>='0' && value[0]<='2' && !value[1]) {
+            city.taxes=(unsigned char)(value[0]-'0');
+            dirty=1;
+        }
+        return 1;
+    }
     if(!lumen_action(in,id,"clicked"))return 0;
-    if(reset_open) {
-        if(!strcmp(id,"cancel"))reset_open=lumen_back=0;
-        else if(!strcmp(id,"confirm")){new_city();reset_open=lumen_back=0;}
+    if(view==RESET) {
+        if(!strcmp(id,"cancel"))open_view(return_view);
+        else if(!strcmp(id,"confirm")){new_city();open_view(MAP);}
+        return 1;
+    }
+    if(view==BUDGET) {
+        if(!strcmp(id,"restart")){return_view=BUDGET;open_view(RESET);}
+        return 1;
+    }
+    if(view==DISTRICT) {
+        if(!strcmp(id,"close-district"))open_view(MAP);
         return 1;
     }
     if(!strcmp(id,"help"))help();
-    else if(!strcmp(id,"restart"))reset_open=lumen_back=1;
+    else if(!strcmp(id,"budget"))open_view(BUDGET);
     else if(!strcmp(id,"advance"))advance();
     else if(!strcmp(id,"undo-build"))undo_build();
     else {
-        int item=lumen_action_index(id,"tool",5);
+        int item=lumen_action_index(id,"tool",(int)(sizeof(tools)/sizeof(*tools)));
         if(item>=0) {
-            static const int ids[]={ROAD,HOME,SHOP,PARK,REMOVE};
-            tool=ids[item];
-            notice=NOTE_NONE;
+            if(tools[item]==CLINIC && !city.stage)notice=NOTE_LOCKED;
+            else {tool=tools[item];notice=NOTE_NONE;}
         } else {
             int cell=lumen_action_index(id,"cell",CELLS);
             if(cell>=0)place(cell);
@@ -295,10 +362,16 @@ static int input(const Input *in) {
     return 1;
 }
 static void save(void) {
-    if(dirty && lumen_state_queue("city-v1.bin",&city,sizeof(city)))dirty=0;
+    if(dirty && lumen_state_queue("city-v2.bin",&city,sizeof(city)))dirty=0;
 }
 int main(void) {
-    if(lumen_state_register("city-v1.bin",0,&city,sizeof(city))!=1 || !valid_city(&city))new_city();
+    int present=lumen_state_register("city-v2.bin",0,&city,sizeof(city));
+    if(present!=1 || !city_valid(&city)) {
+        CityV1 original;
+        if(present!=1 && app_state_load("city-v1.bin",&original,sizeof(original)) && city_import(&city,&original))
+            dirty=1;
+        else new_city();
+    }
     lumen_run(draw,input,save);
     return 0;
 }

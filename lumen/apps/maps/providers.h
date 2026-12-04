@@ -4,26 +4,29 @@
 #define LUMEN_JSON_IMPLEMENTATION
 #include "lumen_json.h"
 
-static const char agent[]="LUMEN Maps/1.1 (https://github.com/MerlinHof/Lumen)";
+static const char agent[]="LUMEN Maps/1.1.1 (https://github.com/MerlinHof/Lumen)";
 static const char *profiles[]={"car","bike","foot"};
 int map_decode_tile(const unsigned char *png,int size,unsigned char *gray);
 
 typedef struct {int z,x,y;int64_t saved;unsigned char pixels[TILE*TILE];} CachedTile;
 enum { CACHE_TILES=128, TILE_MAX=256*1024, CACHE_TTL=7*24*60*60 };
 enum { TILE_NONE, TILE_STALE, TILE_FRESH };
+enum { MAP_PROBLEM_NONE, MAP_PROBLEM_TRANSPORT, MAP_PROBLEM_TIMEOUT, MAP_PROBLEM_FORMAT,
+       MAP_PROBLEM_DNS, MAP_PROBLEM_TLS, MAP_PROBLEM_SERVER,
+       MAP_PROBLEM_MEMORY, MAP_PROBLEM_SURFACE };
 static int64_t map_millis(void) {
     struct timespec time;
     if(clock_gettime(CLOCK_MONOTONIC,&time))return 0;
     return (int64_t)time.tv_sec*1000+time.tv_nsec/1000000;
 }
-static int tile(int x,int y,int z,unsigned char *out,int network) {
+static int tile(int x,int y,int z,unsigned char *out,int network,int *problem) {
     int bound=1<<z;
     if(y<0 || y>=bound)return 0;
     x=(x%bound+bound)%bound;
     unsigned slot=((unsigned)x*2654435761u^(unsigned)y*2246822519u^(unsigned)z*3266489917u)%CACHE_TILES;
     char name[40];snprintf(name,sizeof(name),"tiles-v1/%u.bin",slot);
     CachedTile *entry=malloc(sizeof(*entry));
-    if(!entry)return 0;
+    if(!entry){if(network)*problem=MAP_PROBLEM_MEMORY;return TILE_NONE;}
     size_t n=0;
     int hit=lumen_storage_read(name,entry,sizeof(*entry),&n) && n==sizeof(*entry) &&
             entry->z==z && entry->x==x && entry->y==y;
@@ -35,37 +38,31 @@ static int tile(int x,int y,int z,unsigned char *out,int network) {
     }
     int ok=0;
     if(network) {
-        char url[160],path[2048];
+        char url[160];
         snprintf(url,sizeof(url),"https://tile.openstreetmap.org/%d/%d/%d.png",z,x,y);
-        const char *root=getenv("LUMEN_APP_DATA");
-        int len=root ? snprintf(path,sizeof(path),"%s/.tile-XXXXXX",root) : -1;
-        if(len>0 && len<(int)sizeof(path)) {
-            int fd=mkstemp(path);
-            if(fd>=0) {
-                if(unlink(path)==0) {
-                    unsigned char *buffer=malloc(TILE_MAX);
-                    if(buffer && lumen_http_download((LumenHttpRequest){.url=url,.timeout=4,
-                             .connect_timeout=2,.user_agent=agent},fd,TILE_MAX)) {
-                        size_t used=0;ssize_t got=0;
-                        while(used<TILE_MAX) {
-                            got=read(fd,buffer+used,TILE_MAX-used);
-                            if(got<0 && errno==EINTR)continue;
-                            if(got<=0)break;
-                            used+=(size_t)got;
-                        }
-                        if(got>=0 && used && map_decode_tile(buffer,(int)used,out)) {
-                            memset(entry,0,sizeof(*entry));
-                            entry->z=z;entry->x=x;entry->y=y;entry->saved=now;
-                            memcpy(entry->pixels,out,TILE*TILE);
-                            lumen_storage_write(name,entry,sizeof(*entry));
-                            ok=TILE_FRESH;
-                        }
-                    }
-                    free(buffer);
-                }
-                close(fd);
-            }
+        unsigned char *buffer=malloc(TILE_MAX);
+        size_t used=0;
+        if(!buffer)*problem=MAP_PROBLEM_MEMORY;
+        else {
+            // Kindle's userstore may not permit unlink of an open file.
+            // Stream the bounded PNG through the SDK; transport and decoding
+            // do not depend on either the disk cache or temporary filesystem.
+            LumenHttpResult transfer=lumen_http_bytes_result((LumenHttpRequest){
+                .url=url,.timeout=7,.connect_timeout=4,.user_agent=agent},buffer,TILE_MAX,&used);
+            if(transfer==LUMEN_HTTP_OK && map_decode_tile(buffer,(int)used,out)) {
+                memset(entry,0,sizeof(*entry));
+                entry->z=z;entry->x=x;entry->y=y;entry->saved=now;
+                memcpy(entry->pixels,out,TILE*TILE);
+                lumen_storage_write(name,entry,sizeof(*entry)); // optional cache, never a render prerequisite
+                ok=TILE_FRESH;
+            } else *problem=transfer==LUMEN_HTTP_TIMEOUT ? MAP_PROBLEM_TIMEOUT :
+                            transfer==LUMEN_HTTP_OK || transfer==LUMEN_HTTP_TOO_LARGE ? MAP_PROBLEM_FORMAT :
+                            transfer==LUMEN_HTTP_DNS ? MAP_PROBLEM_DNS :
+                            transfer==LUMEN_HTTP_TLS ? MAP_PROBLEM_TLS :
+                            transfer==LUMEN_HTTP_SERVER ? MAP_PROBLEM_SERVER :
+                            transfer==LUMEN_HTTP_IO ? MAP_PROBLEM_MEMORY : MAP_PROBLEM_TRANSPORT;
         }
+        free(buffer);
     }
     if(!ok && hit){memcpy(out,entry->pixels,TILE*TILE);ok=TILE_STALE;}
     free(entry);
@@ -83,7 +80,7 @@ static void compose_tile(unsigned char *frame,const unsigned char *bytes,
     for(int y=top;y<bottom;y++)
         memcpy(frame+y*MAP_W+left,bytes+(y-dy)*TILE+(left-dx),(size_t)(right-left));
 }
-typedef int (*RasterPublish)(const unsigned char *,int);
+typedef int (*RasterPublish)(const unsigned char *,int,int);
 static int raster(unsigned char *frame,const Camera *c,RasterPublish publish,int overlay) {
     Bounds b=visible(c);double s=scale(c);
     int x0=lround(b.west*s),y0=lround(b.north*s);
@@ -100,11 +97,12 @@ static int raster(unsigned char *frame,const Camera *c,RasterPublish publish,int
     }
     qsort(tiles,(size_t)count,sizeof(*tiles),compare_tiles);
     unsigned char *bytes=malloc(TILE*TILE);
-    if(!bytes)return 0;
+    if(!bytes)return publish(NULL,count,MAP_PROBLEM_MEMORY);
+    int problem=MAP_PROBLEM_NONE;
     // The local pass is cheap and makes pans in cached areas feel immediate.
     for(int i=0;i<count;i++) {
         VisibleTile *t=&tiles[i];
-        t->status=tile(t->x,t->y,c->zoom,bytes,0);
+        t->status=tile(t->x,t->y,c->zoom,bytes,0,&problem);
         if(t->status)compose_tile(frame,bytes,t->x*TILE-x0,t->y*TILE-y0);
         else missing++;
     }
@@ -113,24 +111,29 @@ static int raster(unsigned char *frame,const Camera *c,RasterPublish publish,int
     int64_t last_paint=0;
     int painted=0,ok=0;
     if(count && missing<count && refresh) {
-        ok=publish(frame,missing); painted=ok;last_paint=map_millis();
+        ok=publish(frame,missing,MAP_PROBLEM_NONE); painted=ok;last_paint=map_millis();
     }
     // Only tiles intersecting this viewport are fetched; cancellation follows
     // the app's camera/view lifecycle. For E Ink, coalesce quick arrivals.
     for(int i=0;i<count && failed<2;i++) {
         VisibleTile *t=&tiles[i];
         if(t->status==TILE_FRESH)continue;
-        int result=tile(t->x,t->y,c->zoom,bytes,1);
-        if(result!=TILE_FRESH){failed++;continue;}
+        int result=tile(t->x,t->y,c->zoom,bytes,1,&problem);
+        if(result!=TILE_FRESH){
+            if(problem==MAP_PROBLEM_DNS || problem==MAP_PROBLEM_TLS || problem==MAP_PROBLEM_MEMORY)break;
+            failed++;continue;
+        }
         missing-=t->status==TILE_NONE;
         compose_tile(frame,bytes,t->x*TILE-x0,t->y*TILE-y0);
         changes++;
         int64_t now=map_millis();
         if(missing && (!painted || now-last_paint>=480)) {
-            if(publish(frame,missing)){painted=1;ok=1;changes=0;last_paint=now;}
+            if(publish(frame,missing,MAP_PROBLEM_NONE)){painted=1;ok=1;changes=0;last_paint=now;}
         }
     }
-    if((missing<count || overlay) && (!painted || changes))ok=publish(frame,missing) || ok;
+    const unsigned char *visible=(missing<count || overlay) ? frame : NULL;
+    if(!painted || changes || problem)
+        ok=publish(visible,missing,problem) || ok;
     free(bytes);
     return ok;
 }

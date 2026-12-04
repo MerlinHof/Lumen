@@ -236,7 +236,7 @@ the root of the current package's data directory.
 Reader using a typed document reference. The runtime resolves the path under
 the calling package's private data directory. Inline Markdown and book-ID
 intents remain supported. `lumen_list_action` and `lumen_icon_action` route
-ordinary taps by component ID. The frame registers up to 64 semantic controls.
+ordinary taps by component ID. The frame registers up to 144 semantic controls on the current runtime.
 Incoming events are parsed as JSON and limited to 65,535 bytes. Keyboard,
 Notifications and Status Bar have independent overlay processes. Core handles
 compositing and routes keyboard output through the shared text editor.
@@ -445,3 +445,11 @@ and an unavailable label. The range must be divisible by the step.
 The system previews movement locally and sends one component event with
 gesture `selected` and the committed number in `text`. Disabled sliders
 stay visible and send no event.
+
+
+A worker can fetch a small binary resource with
+`lumen_http_bytes_result(request, buffer, capacity, &written)`. It places
+an exact bounded response in the caller's buffer, accepts embedded NUL,
+and sets `written` to zero on failures. Use this for tiles and thumbnails
+that don't need a scratch file. Check success, byte count and image geometry
+before decoding. Use `lumen_http_download_result` for larger private files.

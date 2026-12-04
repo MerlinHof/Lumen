@@ -22,6 +22,9 @@ d = Path(os.environ["LUMEN_MAP_TEST_DIR"])
 with (d/"requests").open("a") as out:
     print(url, file=out)
 if "tile.openstreetmap.org/" in url:
+    reason=d/"tile-error"
+    if reason.exists():
+        raise SystemExit(int(reason.read_text()))
     time.sleep(.13)
     print("", end="")
     sys.stdout.buffer.write((d/"tile.png").read_bytes())
@@ -52,11 +55,18 @@ def make_png():
 
 
 class Maps:
-    def __init__(self, base):
+    def __init__(self, base, surface=True):
+        self.raster_dir = base/('surfaces' if surface else 'appdata')
+        self.raster_dir.mkdir(exist_ok=True)
+        env=dict(os.environ, PATH=f"{base}:{os.environ['PATH']}",
+                 LUMEN_MAP_TEST_DIR=str(base), LUMEN_APP_DATA=str(base/'appdata'))
+        if surface:
+            env['LUMEN_APP_SURFACES']=str(self.raster_dir)
+        else:
+            env.pop('LUMEN_APP_SURFACES',None)
         self.messages = queue.Queue()
         self.process = subprocess.Popen([APP], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            text=True, env=dict(os.environ, PATH=f"{base}:{os.environ['PATH']}",
-                                LUMEN_MAP_TEST_DIR=str(base), LUMEN_APP_DATA=str(base/'appdata')))
+            text=True, env=env)
         def reader():
             for line in self.process.stdout:
                 self.messages.put(json.loads(line))
@@ -110,7 +120,7 @@ with tempfile.TemporaryDirectory() as tmp:
         # A bitmap must be visible while the viewport is still downloading.
         partial=app.wait(lambda m:m.get('tick',0)>0 and
                          any(c.get('type')=='bitmap' for c in m.get('ui',[])))
-        assert any('Loading map' in c.get('text','') for c in partial['ui'])
+        assert any('Loading streets' in c.get('text','') for c in partial['ui'])
         app.wait(lambda m:not m.get('tick',0) and
                  any(c.get('type')=='bitmap' for c in m.get('ui',[])))
         first_urls=(base/'requests').read_text().splitlines()
@@ -132,7 +142,7 @@ with tempfile.TemporaryDirectory() as tmp:
         app.label('Offline · Saved streets and paths')
         app.label('Fixture Street')
         frame=app.bitmap()
-        pixels=(base/'appdata'/next(c['text'] for c in frame['ui'] if c['type']=='bitmap')).read_bytes()
+        pixels=(app.raster_dir/next(c['text'] for c in frame['ui'] if c['type']=='bitmap')).read_bytes()
         assert len(pixels)==540*470 and min(pixels)==35
         app.click('zoom-in')
         app.send('input',kind=7,x=305,y=335)
@@ -173,7 +183,7 @@ with tempfile.TemporaryDirectory() as tmp:
         app.click('plan')
         app.label('2.0 km · 8 min · Bike')
         frame=app.bitmap()
-        pixels=(base/'appdata'/next(c['text'] for c in frame['ui'] if c['type']=='bitmap')).read_bytes()
+        pixels=(app.raster_dir/next(c['text'] for c in frame['ui'] if c['type']=='bitmap')).read_bytes()
         assert min(pixels) < 70 # route or endpoint marker painted on the test tile
         app.click('info')
         app.label('Map services')
@@ -182,4 +192,33 @@ with tempfile.TemporaryDirectory() as tmp:
                  m.get('text','').startswith('https://www.openstreetmap.org/'))
     finally:
         app.close()
-print('Maps fixtures: center-first progressive tiles, place search, route & swap, download, offline zoom/pan, delete, attribution')
+with tempfile.TemporaryDirectory() as tmp:
+    base=Path(tmp)
+    # Model a userstore where the app cannot create scratch files at all.
+    (base/'appdata').write_text('unavailable userstore')
+    (base/'curl').write_text(CURL)
+    (base/'curl').chmod(0o755)
+    (base/'tile.png').write_bytes(make_png())
+    (base/'tile-error').write_text('60')
+    app=Maps(base)
+    try:
+        # The very first frame works before receiving any ticks or network data.
+        initial=app.messages.get(timeout=3)
+        overview=lambda m:any(c.get('type')=='asset' and c.get('text')=='assets/world-overview.pgm'
+                              for c in m.get('ui',[]))
+        assert overview(initial) and not (base/'requests').exists()
+        failure=app.label('Secure connection failed. Check device date and time.')
+        assert overview(failure)
+        assert any(c.get('id')=='retry' for c in failure['ui'])
+        assert len((base/'requests').read_text().splitlines())==1
+        (base/'tile-error').unlink()
+        app.click('retry')
+        loaded=app.bitmap()
+        cmd=next(c for c in loaded['ui'] if c.get('type')=='bitmap')
+        assert cmd.get('transient')==1
+        assert (app.raster_dir/cmd['text']).stat().st_size==540*470
+        assert (base/'appdata').read_text()=='unavailable userstore'
+    finally:
+        app.close()
+
+print('Maps fixtures: center-first progressive tiles, place search, route & swap, download, offline zoom/pan, delete, attribution, TLS fallback and retry without userstore')

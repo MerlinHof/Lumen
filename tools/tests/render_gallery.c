@@ -161,15 +161,20 @@ int main(void) {
     assert(strstr(app_process_frame(),"Water the herbs"));
     activate_app(app_package_find("lumen.city"));
     app_process_open(active_app());
-    const char *city_actions[]={"cell:33","cell:34","cell:35","cell:36","tool:1","cell:27","cell:43",
-        "tool:2","cell:28","tool:3","cell:42","advance","advance"};
+    const char *city_actions[]={"tool:1","cell:25","tool:2","cell:26","tool:3","cell:35",
+        "tool:4","cell:42","tool:5","cell:40","budget"};
     for(size_t i=0;i<sizeof(city_actions)/sizeof(*city_actions);i++) {
         char event[160];
         snprintf(event,sizeof(event),"{\"event\":\"component\",\"id\":\"%s\",\"gesture\":\"clicked\"}",city_actions[i]);
         assert(app_process_send(event));
     }
+    assert(app_process_send("{\"event\":\"component\",\"id\":\"tax\",\"gesture\":\"selected\",\"text\":\"0\"}"));
+    assert(app_process_send("{\"event\":\"back\"}"));
+    for(int i=0;i<2;i++)assert(app_process_send("{\"event\":\"component\",\"id\":\"advance\",\"gesture\":\"clicked\"}"));
+    assert(app_process_send("{\"event\":\"component\",\"id\":\"tool:6\",\"gesture\":\"clicked\"}"));
+    assert(app_process_send("{\"event\":\"component\",\"id\":\"cell:24\",\"gesture\":\"clicked\"}"));
     picture("city");
-    assert(strstr(app_process_frame(),"Month 3"));
+    assert(strstr(app_process_frame(),"Month 3") && strstr(app_process_frame(),"16 people"));
     activate_app(app_package_find("lumen.openai"));
     picture("chat");
     activate_app(app_package_find("lumen.settings"));

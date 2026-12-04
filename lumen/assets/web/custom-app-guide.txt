@@ -83,7 +83,8 @@ for it. Report what you tested or could not verify.
    For necessary networking use the SDK HTTP and worker helpers with verified
    TLS, strict size/time limits, meaningful errors, cancel/pause cleanup and
    no idle polling. Send data to named providers only when the feature needs
-   it; no hidden tracking, keys in source, or recurring background work by
+   it; use lumen_http_bytes_result for small bounded binary responses.
+   No hidden tracking, keys in source, or recurring background work by
    default. Remain useful offline where the feature allows it.
 
 6. Install only the app the user requested

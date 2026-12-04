@@ -165,7 +165,8 @@ static inline pid_t lumen_http_start(LumenHttpRequest request,int output,size_t 
 typedef enum {
     LUMEN_HTTP_OK, LUMEN_HTTP_INVALID, LUMEN_HTTP_TRANSPORT,
     LUMEN_HTTP_TIMEOUT, LUMEN_HTTP_REDIRECT_LIMIT, LUMEN_HTTP_TOO_LARGE,
-    LUMEN_HTTP_INTERRUPTED, LUMEN_HTTP_BAD_TEXT, LUMEN_HTTP_IO
+    LUMEN_HTTP_INTERRUPTED, LUMEN_HTTP_BAD_TEXT, LUMEN_HTTP_IO,
+    LUMEN_HTTP_DNS, LUMEN_HTTP_TLS, LUMEN_HTTP_SERVER
 } LumenHttpResult;
 
 static inline LumenHttpResult lumen_http_finish(pid_t child) {
@@ -178,6 +179,10 @@ static inline LumenHttpResult lumen_http_finish(pid_t child) {
     if(!WIFEXITED(status))return LUMEN_HTTP_INTERRUPTED;
     switch(WEXITSTATUS(status)) {
     case 0:return LUMEN_HTTP_OK;
+    case 6:return LUMEN_HTTP_DNS; /* CURLE_COULDNT_RESOLVE_HOST */
+    case 22:return LUMEN_HTTP_SERVER; /* --fail got a non-success status */
+    case 35: case 51: case 58: case 60: case 77: case 82: case 83: case 90: case 91:
+        return LUMEN_HTTP_TLS;
     case 18:return LUMEN_HTTP_INTERRUPTED;
     case 28:return LUMEN_HTTP_TIMEOUT;
     case 47:return LUMEN_HTTP_REDIRECT_LIMIT;
@@ -185,31 +190,48 @@ static inline LumenHttpResult lumen_http_finish(pid_t child) {
     default:return LUMEN_HTTP_TRANSPORT;
     }
 }
-/* Blocking calls for app workers. Capacity includes the NUL terminator. */
-static inline LumenHttpResult lumen_http_text_result(LumenHttpRequest request,char *body,size_t capacity) {
-    if(!body || capacity<2)return LUMEN_HTTP_INVALID;
-    body[0]=0;
+/* A bounded binary response in memory. Suitable for one tile or thumbnail
+   in a worker; no scratch file or POSIX unlink semantics needed. A successful
+   response may be empty; the caller checks size before decoding it. */
+static inline LumenHttpResult lumen_http_bytes_result(LumenHttpRequest request,void *output,
+                                                      size_t capacity,size_t *written) {
+    if(written)*written=0;
+    if(!output || !capacity || !written)return LUMEN_HTTP_INVALID;
     int channel[2];
     if(pipe(channel))return LUMEN_HTTP_IO;
     if(fcntl(channel[0],F_SETFD,FD_CLOEXEC)<0) {
         close(channel[0]);close(channel[1]);
         return LUMEN_HTTP_IO;
     }
-    pid_t child=lumen_http_start(request,channel[1],capacity-1,0);
+    pid_t child=lumen_http_start(request,channel[1],capacity,0);
     close(channel[1]);
+    unsigned char *body=output,extra;
     size_t used=0;
     ssize_t got=0;
-    if(child>0)while(used<capacity) {
-        got=read(channel[0],body+used,capacity-used);
+    int over=0;
+    if(child>0)for(;;) {
+        size_t left=capacity-used;
+        size_t want=left>32768 ? 32768 : left;
+        got=read(channel[0],left ? body+used : &extra,left ? want : 1);
         if(got<0 && errno==EINTR)continue;
         if(got<=0)break;
+        if(!left){over=1;break;}
         used+=(size_t)got;
     }
     close(channel[0]);
     LumenHttpResult result=lumen_http_finish(child);
-    if(used>=capacity)result=LUMEN_HTTP_TOO_LARGE;
-    else if(got<0)result=LUMEN_HTTP_IO;
-    else if(result==LUMEN_HTTP_OK && memchr(body,0,used))result=LUMEN_HTTP_BAD_TEXT;
+    if(over)return LUMEN_HTTP_TOO_LARGE;
+    if(got<0)return LUMEN_HTTP_IO;
+    if(result==LUMEN_HTTP_OK)*written=used;
+    return result;
+}
+
+/* Blocking text calls for app workers. Capacity includes the NUL terminator. */
+static inline LumenHttpResult lumen_http_text_result(LumenHttpRequest request,char *body,size_t capacity) {
+    if(!body || capacity<2)return LUMEN_HTTP_INVALID;
+    size_t used=0;
+    LumenHttpResult result=lumen_http_bytes_result(request,body,capacity-1,&used);
+    if(result==LUMEN_HTTP_OK && memchr(body,0,used))result=LUMEN_HTTP_BAD_TEXT;
     body[result==LUMEN_HTTP_OK ? used : 0]=0;
     return result;
 }

@@ -3,7 +3,7 @@
   "api": 2,
   "id": "lumen.adventures",
   "name": "Ink Adventures",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "native_dependencies": ["quickjs", "stb_image"],
   "sources": ["app.c", "image.c"],
   "assets": ["assets/icon.pgm", "assets/ink.js", "assets/upstream.txt", "assets/inkjs-LICENSE.txt", "assets/QuickJS-LICENSE.txt", "assets/stb-LICENSE.txt"],

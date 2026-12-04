@@ -3,14 +3,14 @@
 #include "source.h"
 
 enum { SHELF, PLAY, DISCOVER, RESTART, ADD, PROJECT };
-enum { EDIT_SEARCH=11, EDIT_URL=12, MEASURE_BASE=200, ART_W=544, ART_H=188, SHELF_MAX=48 };
+enum { EDIT_SEARCH=11, EDIT_URL=12, MEASURE_BASE=200, ART_W=504, ART_H=177, CARD_W=248, CARD_H=87, PROJECT_ART_W=528, PROJECT_ART_H=130, SHELF_MAX=48 };
 enum { JOB_SEARCH=1, JOB_DOWNLOAD, JOB_IMAGE, JOB_LINKS };
 typedef struct { char slug[65],title[128]; int choices,complete,started; } Adventure;
 static Adventure shelf[SHELF_MAX];
 static int shelf_count,view,page,selection=-1,add_from,checked_links;
 static InkScene scene;
 static char active[65],remote[INK_URL_MAX],query[96],status[176];
-static int job,layout_ticket,rows,ready,image_on,revision;
+static int job,layout_ticket,rows,ready,image_on,revision,project_revision;
 static unsigned short offsets[INK_TEXT_MAX];
 static pid_t worker;
 static ItchProjects projects;
@@ -133,7 +133,7 @@ static void measure(void) {
     ready=!*scene.text;rows=0;offsets[0]=0;
     if(!ready) {
         if(++layout_ticket>=90000)layout_ticket=MEASURE_BASE;
-        lumen_text_measure(scene.text,528,528,0,15,layout_ticket);
+        lumen_text_measure(scene.text,474,474,0,14,layout_ticket);
     }
 }
 static void layout_read(void) {
@@ -150,21 +150,43 @@ static void layout_read(void) {
     if(offset!=size)return;
     offsets[n]=(unsigned short)offset;rows=n;ready=1;
 }
-static int build_art(const unsigned char *data,size_t size) {
-    unsigned char *raster=malloc(ART_W*ART_H);
+static int build_raster(const unsigned char *data,size_t size,const char *path,int width,int height) {
+    unsigned char *raster=malloc((size_t)width*height);
     if(!raster)return 0;
-    int ok=ink_image(data,size,raster,ART_W,ART_H) && lumen_storage_write("art.gray",raster,ART_W*ART_H);
+    int ok=ink_image(data,size,raster,width,height) && lumen_storage_write(path,raster,(size_t)width*height);
     free(raster);return ok;
+}
+static void story_cover(const unsigned char *data,size_t size) {
+    char path[256];
+    path_for(path,active,".cover",0);
+    if(!lumen_storage_exists(path))build_raster(data,size,path,CARD_W,CARD_H);
+}
+static void import_explicit_cover(void) {
+    char output[256];path_for(output,active,".cover",0);
+    if(lumen_storage_exists(output))return;
+    static const char *const names[]={"cover.png","cover.jpg","cover.jpeg"};
+    unsigned char *data=malloc(INK_JSON_MAX);
+    if(!data)return;
+    for(size_t i=0;i<sizeof(names)/sizeof(names[0]);i++) {
+        char path[256];size_t size;
+        snprintf(path,sizeof(path),"inbox/%s/%s",active,names[i]);
+        if(lumen_storage_read(path,data,INK_JSON_MAX,&size) &&
+           build_raster(data,size,output,CARD_W,CARD_H))break;
+    }
+    free(data);
 }
 static void stop_job(void) {if(worker>0)lumen_worker_cancel(&worker);job=0;}
 static void art_load(void) {
     stop_job();image_on=0;
+    import_explicit_cover();
     if(!art_valid(scene.art))return;
     char path[256];snprintf(path,sizeof(path),"inbox/%s/%s",active,scene.art);
     unsigned char *data=malloc(INK_JSON_MAX);
     if(!data)return;
     size_t size;
-    if(lumen_storage_read(path,data,INK_JSON_MAX,&size) && build_art(data,size)) {
+    if(lumen_storage_read(path,data,INK_JSON_MAX,&size) &&
+       build_raster(data,size,"art.gray",ART_W,ART_H)) {
+        if(!scene.decisions)story_cover(data,size);
         image_on=1;revision++;free(data);return;
     }
     free(data);
@@ -178,7 +200,9 @@ static void art_load(void) {
     if(!worker) {
         unsigned char *bytes=malloc(INK_JSON_MAX);
         size_t n=0;
-        int ok=bytes && itch_binary(url,bytes,INK_JSON_MAX,&n) && build_art(bytes,n);
+        int ok=bytes && itch_binary(url,bytes,INK_JSON_MAX,&n) &&
+            build_raster(bytes,n,"art.gray",ART_W,ART_H);
+        if(ok && !scene.decisions)story_cover(bytes,n);
         free(bytes);
         _exit(ok ? 0 : 1);
     }
@@ -202,12 +226,12 @@ static void next_passage(int choice) {
         "Impossible d’ouvrir ce passage."));
 }
 static int text_page_start(int index) {
-    int first=image_on ? 9 : 15;
-    return index<=0 ? 0 : first+(index-1)*15;
+    int first=image_on ? 8 : 14;
+    return index<=0 ? 0 : first+(index-1)*14;
 }
 static int text_pages(void) {
     int first=text_page_start(1);
-    return rows<=first ? 1 : 1+(rows-first+14)/15;
+    return rows<=first ? 1 : 1+(rows-first+13)/14;
 }
 static void start_search(void) {
     stop_job();memset(&projects,0,sizeof(projects));page=0;view=DISCOVER;set_status("");
@@ -274,8 +298,15 @@ static void start_link_check(void) {
     if(worker<0){mark_failure();return;}
     if(!worker) {
         ItchExports result={0};
-        int ok=itch_public_exports(projects.items[selection].url,&result) &&
-            lumen_storage_write("itch.exports",&result,sizeof(result));
+        int ok=itch_public_exports(projects.items[selection].url,&result);
+        if(ok && *result.image) {
+            unsigned char *bytes=malloc(INK_JSON_MAX);
+            size_t size=0;
+            result.has_art=bytes && itch_binary(result.image,bytes,INK_JSON_MAX,&size) &&
+                build_raster(bytes,size,"project.gray",PROJECT_ART_W,PROJECT_ART_H);
+            free(bytes);
+        }
+        ok=ok && lumen_storage_write("itch.exports",&result,sizeof(result));
         _exit(ok ? 0 : 1);
     }
     job=JOB_LINKS;
@@ -304,7 +335,7 @@ static void poll_job(void) {
         checked_links=1;
         if(!lumen_storage_read("itch.exports",&exports,sizeof(exports),&size) || size!=sizeof(exports) ||
             exports.count<0 || exports.count>ITCH_EXPORTS){exports.count=0;mark_failure();}
-        lumen_storage_delete("itch.exports");
+        lumen_storage_delete("itch.exports");project_revision++;
     } else if(kind==JOB_SEARCH) {
         size_t size;
         if(!lumen_storage_read("itch.results",&projects,sizeof(projects),&size) || size!=sizeof(projects) ||
@@ -317,9 +348,9 @@ static void poll_job(void) {
 }
 /* Ink branches have no fixed page count. Discrete milestones avoid promising
    a percentage of endings seen. The decision count is always factual. */
-static void meter(int y,const Adventure *item) {
+static void meter(int x,int y,const Adventure *item) {
     int step=item->complete ? 2 : item->started ? 1 : 0;
-    for(int i=0;i<3;i++)ui_paint_surface(31+i*62,y,56,4,2,i<=step ? 0 : 205,-1);
+    for(int i=0;i<3;i++)ui_paint_surface(x+i*29,y,24,4,2,i<=step ? 0 : 205,-1);
     char text[112];
     if(item->complete)snprintf(text,sizeof(text),"%s",word("Ein Ende erreicht","Ending reached","Fin atteinte"));
     else if(item->started) {
@@ -328,33 +359,44 @@ static void meter(int y,const Adventure *item) {
             word("%d Entscheidungen getroffen","%d choices made","%d choix effectués"),item->choices);
         else snprintf(text,sizeof(text),"%s",word("Begonnen","In progress","En cours"));
     } else snprintf(text,sizeof(text),"%s",word("Nicht begonnen","Not started","Non commencée"));
-    lumen_text(31,y-27,485,22,text,PAINT_SECONDARY,70,1);
+    lumen_text(x+92,y-10,153,23,text,PAINT_SECONDARY,70,1);
 }
 static void shelf_buttons(void) {
     lumen_icon_action("discover",467,73,IC_SEARCH);
     lumen_icon_action("add",527,73,IC_PLUS);
 }
+static void folio_mark(int x,int y,int width,int height,int icon) {
+    ui_paint_surface(x,y,width,height,8,232,-1);
+    int middle=x+width/2;
+    ui_paint_line(x+18,y+height/2,middle-35,y+height/2,1,145);
+    ui_paint_line(middle+35,y+height/2,x+width-18,y+height/2,1,145);
+    ui_paint_icon_button(middle-22,y+(height-44)/2,icon);
+}
 static void draw_shelf(void) {
     ui_paint_heading(word("Ink-Abenteuer","Ink Adventures","Aventures Ink"),2);
     shelf_buttons();
-    if(*status)lumen_wrapped(28,114,544,45,status,PAINT_SECONDARY,2);
+    if(*status)lumen_wrapped(28,114,544,42,status,PAINT_SECONDARY,2);
     if(!shelf_count) {
-        lumen_text(28,215,544,44,word("Dein Abenteuerregal","Your adventure shelf","Vos aventures"),PAINT_HEADING,0,1);
-        lumen_wrapped(28,267,544,96,
+        folio_mark(96,163,408,102,IC_BOOK);
+        lumen_text(28,289,544,48,word("Dein Abenteuerregal","Your adventure shelf","Vos aventures"),PAINT_HEADING,0,0);
+        lumen_wrapped(46,351,508,100,
             word("Entdecke interaktive Geschichten oder füge eine Ink-Datei hinzu. Deine Entscheidungen werden gespeichert.",
                  "Discover interactive stories or add an Ink file. Your choices are saved as you go.",
-                 "Découvrez des histoires ou ajoutez un fichier Ink. Vos choix sont enregistrés."),PAINT_BODY,3);
-        lumen_button_action("discover",28,397,544,48,word("Auf itch.io entdecken","Discover on itch.io","Découvrir sur itch.io"),1);
-        lumen_button_action("add",28,463,544,48,word("Ink-Datei hinzufügen","Add an Ink story","Ajouter une histoire Ink"),0);
+                 "Découvrez des histoires ou ajoutez un fichier Ink. Vos choix sont enregistrés."),PAINT_BODY,4);
+        lumen_button_action("discover",28,483,544,50,word("Auf itch.io entdecken","Discover on itch.io","Découvrir sur itch.io"),1);
+        lumen_button_action("add",28,551,544,50,word("Ink-Datei hinzufügen","Add an Ink story","Ajouter une histoire Ink"),0);
     }
     for(int i=0;i<6 && page*6+i<shelf_count;i++) {
-        Adventure *item=&shelf[page*6+i];int y=151+i*94;
-        char id[24];snprintf(id,sizeof(id),"story-%d",page*6+i);
-        lumen_rounded_action(id,28,y,544,87,9);
-        lumen_text(31,y,484,42,item->title,PAINT_BODY,0,1);
-        ui_paint_icon_button(526,y+18,item->complete ? IC_DONE : IC_NEXT);
-        meter(y+72,item);
-        lumen_list_divider(28,y+89,572);
+        Adventure *item=&shelf[page*6+i];
+        int x=28+i%2*276,y=151+i/2*188;
+        char id[24],cover[256];snprintf(id,sizeof(id),"story-%d",page*6+i);
+        ui_paint_surface(x,y,268,177,10,255,190);
+        lumen_rounded_action(id,x,y,268,177,10);
+        path_for(cover,item->slug,".cover",0);
+        if(lumen_storage_exists(cover))lumen_bitmap(cover,x+10,y+9,CARD_W,CARD_H,0);
+        else folio_mark(x+10,y+9,CARD_W,CARD_H,item->complete ? IC_FLAG : IC_BOOK);
+        lumen_wrapped(x+12,y+106,244,48,item->title,PAINT_BODY,2);
+        meter(x+12,y+162,item);
     }
     lumen_pager(746,page,(shelf_count+5)/6);
 }
@@ -378,8 +420,8 @@ static void draw_search(void) {
         if(!*status)lumen_wrapped(28,237,544,72,word("Keine Projekte gefunden.","No projects found.",
             "Aucun projet trouvé."),PAINT_BODY,3);
         lumen_button_action("search",28,315,544,48,word("Suchbegriff ändern","Change search","Modifier la recherche"),1);
-        lumen_button_action("itch-web",28,380,544,48,word("Ink-Projekte im Browser","Browse itch.io in Browser",
-            "Voir itch.io dans le navigateur"),0);
+        lumen_button_action("add",28,380,544,48,word("Ink-Datei hinzufügen","Add an Ink file",
+            "Ajouter un fichier Ink"),0);
     }
     lumen_wrapped(28,666,544,64,word("Die Autorin oder der Autor muss eine Ink-JSON-Datei anbieten.",
         "Import needs a compiled Ink JSON file offered by the author.",
@@ -393,7 +435,7 @@ static void draw_add(void) {
     lumen_text(28,204,544,32,word("Eine Datei auf deinem Gerät?","Have a file on another device?","Un fichier sur un autre appareil ?"),PAINT_HEADING,0,1);
     lumen_wrapped(28,250,544,116,word(
         "Kopple einen Browser mit der Web-Oberfläche. Unter Ink-Abenteuer kannst du die kompilierte JSON-Datei und passende PNG- oder JPEG-Bilder auswählen.",
-        "Pair a browser with the Web Interface. Under Ink Adventures, choose the compiled JSON file and any matching PNG or JPEG illustrations.",
+        "On your phone or computer, pair with the Web Interface. Upload the compiled Ink JSON file and any matching PNG or JPEG illustrations.",
         "Associez un navigateur à l’interface web. Dans Aventures Ink, choisissez le JSON compilé et ses images PNG ou JPEG."),PAINT_BODY,4);
     if(!job)lumen_button_action("pair",28,371,544,49,word("Web-Oberfläche öffnen","Open Web Interface","Ouvrir l’interface web"),1);
     lumen_list_divider(28,462,572);
@@ -408,36 +450,43 @@ static void draw_add(void) {
     }
 }
 static void draw_project(void) {
-    ui_paint_heading("itch.io",0);
+    ui_paint_heading(word("Geschichte","Story details","Fiche d’histoire"),0);
     if(selection<0 || selection>=projects.count)return;
-    lumen_wrapped(28,132,544,99,projects.items[selection].title,PAINT_HEADING,3);
-    if(!job) {
-        lumen_button_action("open-project",28,240,544,46,word("Projekt im Browser öffnen","Open project in Browser",
-            "Ouvrir le projet dans le navigateur"),1);
-        lumen_button_action("check-links",28,298,544,46,word("Nach öffentlicher Ink-Datei suchen","Check for a public Ink file",
-            "Rechercher un fichier Ink public"),0);
+    const ItchProject *item=&projects.items[selection];
+    if(exports.has_art)lumen_bitmap("project.gray",36,125,PROJECT_ART_W,PROJECT_ART_H,project_revision);
+    else folio_mark(36,125,PROJECT_ART_W,PROJECT_ART_H,IC_BOOK);
+    lumen_wrapped(36,267,528,65,item->title,PAINT_HEADING,2);
+    const char *path=itch_path(item->url,1);
+    if(path) {
+        char label[180];
+        snprintf(label,sizeof(label),"%.*s",(int)(path-item->url-8),item->url+8);
+        lumen_text(36,333,528,24,label,PAINT_SECONDARY,70,1);
     }
+    if(*exports.summary)lumen_wrapped(36,363,528,60,exports.summary,PAINT_BODY,2);
     if(worker>0 || *status)
-        lumen_wrapped(28,360,544,66,worker>0 ? (job==JOB_DOWNLOAD ?
+        lumen_wrapped(36,438,528,77,worker>0 ? (job==JOB_DOWNLOAD ?
             word("Ink-Datei wird geladen …","Downloading the Ink file…","Téléchargement du fichier Ink…") :
-            word("Projekt wird geprüft …","Checking the project…","Vérification du projet…")) : status,PAINT_BODY,2);
-    else if(checked_links && !exports.count)
-        lumen_wrapped(28,358,544,102,word(
-            "Kein öffentlicher JSON-Link auf dieser Seite. Falls der Autor eine Datei zum Download anbietet, kannst du sie über die Web-Oberfläche hinzufügen.",
-            "No public JSON link on this page. If the author offers a download, add that file through the Web Interface.",
-            "Pas de lien JSON public sur cette page. Si l’auteur propose un téléchargement, ajoutez-le via l’interface web."),PAINT_BODY,4);
-    else if(!checked_links)
-        lumen_wrapped(28,361,544,113,word("Nur verlinkte, öffentliche Ink-Dateien können direkt geladen werden.",
-            "Only public compiled Ink files linked by the author can be downloaded here.",
-            "Seuls les fichiers Ink publics liés par l’auteur peuvent être téléchargés ici."),PAINT_BODY,4);
-    for(int i=0;i<exports.count && !job;i++) {
-        char id[24],slug[65];
-        if(!itch_json_slug(exports.url[i],slug))continue;
-        snprintf(id,sizeof(id),"export-%d",i);
-        lumen_button_action(id,28,370+i*53,544,46,slug,0);
+            word("Öffentliche Ink-Dateien werden gesucht …","Looking for public Ink files…","Recherche de fichiers Ink publics…")) :
+            status,PAINT_BODY,3);
+    if(!job && !*status && checked_links && !exports.count)
+        lumen_wrapped(36,438,528,115,word(
+            "Dieses Projekt bietet keinen direkten öffentlichen Ink-Export. Wenn du eine Ink-JSON-Datei vom Autor hast, importiere sie über die Web-Oberfläche.",
+            "This project has no public Ink export I can download directly. If you have the author’s compiled Ink file, import it through the Web Interface.",
+            "Pas d’export Ink public téléchargeable ici. Si vous avez le fichier compilé de l’auteur, importez-le via l’interface web."),PAINT_BODY,4);
+    if(!job && exports.count) {
+        int base=*status ? 506 : 437;
+        for(int i=0;i<exports.count && base+i*47<=674;i++) {
+            char id[24],slug[65],label[160];
+            if(!itch_json_slug(exports.url[i],slug))continue;
+            snprintf(id,sizeof(id),"export-%d",i);
+            snprintf(label,sizeof(label),word("Ink laden: %s","Download Ink: %s","Télécharger Ink : %s"),slug);
+            lumen_button_action(id,36,base+i*47,528,43,label,i==0);
+        }
     }
-    if(!job)lumen_button_action("add",28,665,544,47,word("Andere Datei hinzufügen","Add another Ink file",
-        "Ajouter un autre fichier Ink"),0);
+    if(!job && *status && !checked_links)
+        lumen_button_action("check-links",36,566,528,48,word("Erneut versuchen","Try again","Réessayer"),1);
+    if(!job)lumen_button_action("add",36,724,528,46,word("Vorhandene Datei importieren","Import a file you have",
+        "Importer un fichier existant"),!exports.count && !*status);
 }
 static void passage_line(int index,int y) {
     size_t start=offsets[index],end=offsets[index+1];
@@ -445,21 +494,24 @@ static void passage_line(int index,int y) {
     if(end<=start)return;
     char line[INK_TEXT_MAX];
     memcpy(line,scene.text+start,end-start);line[end-start]=0;
-    lumen_text(29,y,542,26,line,PAINT_BODY,0,1);
+    lumen_text(62,y,476,29,line,PAINT_BODY,0,1);
 }
 static int inline_choice_y(void) {
     if(!ready || scene.picking || !scene.count || scene.count>3 || scene.page+1!=text_pages())return 0;
     int first=text_page_start(scene.page);
-    int top=!scene.page && image_on ? 337 : 152;
-    int y=top+(rows-first)*29+17;
+    int top=!scene.page && image_on ? 343 : 159;
+    int y=top+(rows-first)*31+16;
     return y+scene.count*70<=687 ? y : 0;
 }
 static void draw_choice(int index,int y,int height) {
     char id[24];snprintf(id,sizeof(id),"choice-%d",index);
-    lumen_rounded_action(id,28,y,544,height-3,9);
-    lumen_wrapped(36,y+6,482,height-11,scene.choices[index],PAINT_BODY,height>=78 ? 3 : 2);
-    ui_paint_icon_button(528,y+(height-44)/2,IC_NEXT);
-    lumen_list_divider(28,y+height-2,572);
+    char number[16];snprintf(number,sizeof(number),"%d",index+1);
+    ui_paint_surface(36,y,528,height-7,9,255,168);
+    lumen_rounded_action(id,36,y,528,height-7,9);
+    ui_paint_surface(48,y+(height-33)/2,29,25,5,0,-1);
+    lumen_text(47,y+(height-34)/2,31,27,number,PAINT_SECONDARY,255,0);
+    lumen_wrapped(89,y+6,420,height-13,scene.choices[index],PAINT_BODY,height>=78 ? 3 : 2);
+    ui_paint_icon_button(516,y+(height-49)/2,IC_NEXT);
 }
 static void draw_play(void) {
     ui_paint_heading(scene.title,1);
@@ -473,9 +525,10 @@ static void draw_play(void) {
     }
     if(!ready){lumen_text(30,159,540,40,word("Seite wird gesetzt …","Laying out the page…","Mise en page…"),PAINT_SECONDARY,0,1);return;}
     int pages=text_pages(),at=scene.page<pages ? scene.page : pages-1;
-    int first=text_page_start(at),end=text_page_start(at+1),top=152;
-    if(!at && image_on) {lumen_bitmap("art.gray",28,139,ART_W,ART_H,revision);top=337;}
-    for(int i=first;i<end && i<rows;i++)passage_line(i,top+(i-first)*29);
+    int first=text_page_start(at),end=text_page_start(at+1),top=159;
+    lumen_list_divider(62,133,538);
+    if(!at && image_on) {lumen_bitmap("art.gray",48,146,ART_W,ART_H,revision);top=343;}
+    for(int i=first;i<end && i<rows;i++)passage_line(i,top+(i-first)*31);
     if(at+1==pages) {
         int inline_y=inline_choice_y();
         if(inline_y) {
@@ -526,9 +579,6 @@ static int action_index(const char *id,const char *prefix,int count) {
 static void leave_to_shelf(void) {
     if(ink_ctx){save_play();ink_close();}
     stop_job();view=SHELF;page=0;set_status("");reload_shelf();
-}
-static void open_project_page(const char *title,const char *url) {
-    lumen_app_open_with("lumen.browser","open_url","",title,url);
 }
 static void show_add(int from) {
     stop_job();set_status("");add_from=from;view=ADD;
@@ -617,17 +667,15 @@ static int handle_input(const Input *in) {
     } else if(view==DISCOVER) {
         if(!strcmp(id,"search"))
             lumen_request("input",word("Ink auf itch.io suchen","Search itch.io","Rechercher sur itch.io"),query,EDIT_SEARCH);
-        else if(!strcmp(id,"itch-web"))open_project_page("itch.io","https://itch.io/games/tag-ink");
         else {
             int index=action_index(id,"project-",projects.count);
             if(index>=0 && memchr(projects.items[index].url,0,sizeof(projects.items[index].url)) &&
                itch_path(projects.items[index].url,1)) {
-                selection=index;view=PROJECT;checked_links=0;memset(&exports,0,sizeof(exports));set_status("");
+                selection=index;view=PROJECT;checked_links=0;start_link_check();
             }
         }
     } else if(view==PROJECT && !job && selection>=0 && selection<projects.count) {
-        if(!strcmp(id,"open-project"))open_project_page(projects.items[selection].title,projects.items[selection].url);
-        else if(!strcmp(id,"check-links"))start_link_check();
+        if(!strcmp(id,"check-links"))start_link_check();
         else {
             int index=action_index(id,"export-",exports.count);
             if(index>=0 && memchr(exports.url[index],0,sizeof(exports.url[index])))start_download(exports.url[index]);

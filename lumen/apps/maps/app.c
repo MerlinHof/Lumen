@@ -10,7 +10,7 @@ enum { TEXT_SEARCH=1, TEXT_FROM, TEXT_TO, TEXT_AREA, PICK_MODE };
 static int view,offline=-1,remove_slot=-1,area_page,route_mode;
 static int job,request_kind,saved_slot=-1,profile,next_pan,pending,refresh_on_resume;
 static int ready,raster_slot,raster_revision,last_error,missing;
-static int map_slot,map_sequence,map_needs_load;
+static int map_slot,map_sequence,map_needs_load,map_problem;
 static int have_from,have_to,route_visible,pinned;
 static int64_t last_route;
 static pid_t worker;
@@ -23,15 +23,30 @@ static Place from,to;
 static Route route;
 static char label[144],query[144],place_query[3][144],area_title[96];
 static unsigned char pixels[MAP_W*MAP_H];
-static const char result_leaf[]="map-work-v1.bin";
+static const char result_leaf[]="map-work-v2.bin";
+static const char *map_surface;
 typedef struct {uint32_t version;Camera view;char name[144];} SavedCamera;
-typedef struct { int slot,sequence,missing; } MapResult;
+typedef struct { int slot,sequence,missing,problem,bitmap; } MapResult;
 static const char *pick(const char *de,const char *en,const char *fr) {
     return lumen_language==1 ? en : lumen_language==2 ? fr : de;
 }
 static const char *maps_name(void){return pick("Karten","Maps","Cartes");}
 static void area_leaf(char out[40],int slot){snprintf(out,40,"areas-v1/%d.bin",slot);}
 static void raster_leaf(char out[32],int slot){snprintf(out,32,"map-raster-v1-%d.bin",slot);}
+static const char *surface_root(void) {
+    return map_surface ? map_surface : getenv("LUMEN_APP_DATA");
+}
+static int map_write(const char *name,const void *bytes,size_t size) {
+    return lumen_storage_write_at(surface_root(),name,bytes,size);
+}
+static int map_read(const char *name,void *bytes,size_t size,size_t *actual) {
+    return lumen_storage_read_at(surface_root(),name,bytes,size,actual);
+}
+static void map_delete(const char *name) {
+    char leaf[256];
+    int fd=lumen_storage_parent_at(surface_root(),name,0,leaf);
+    if(fd>=0){unlinkat(fd,leaf,0);close(fd);}
+}
 static void update_back(void){lumen_back=view!=VIEW_MAP || offline>=0 || route_visible;}
 static void to_view(int screen){view=screen;update_back();}
 static void save_camera(void) {
@@ -91,19 +106,19 @@ static void paint_route(unsigned char *dst) {
 static void commit_raster(void) {
     char name[32];int slot=1-raster_slot;
     raster_leaf(name,slot);
-    if(lumen_storage_write(name,pixels,sizeof(pixels))) {
+    if(map_write(name,pixels,sizeof(pixels))) {
         raster_slot=slot;raster_revision++;ready=1;
-    } else { ready=0;last_error=1; }
+    } else { ready=0;last_error=WORK_MAP;map_problem=MAP_PROBLEM_SURFACE; }
 }
 static void draw_offline(void) {
     if(!area)return;
     draw_area(pixels,&camera,area);
-    missing=0;last_error=0;
+    missing=0;last_error=0;map_problem=MAP_PROBLEM_NONE;
     commit_raster();
 }
 static void stop(void) {
     lumen_worker_cancel(&worker);
-    lumen_storage_delete(result_leaf);
+    map_delete(result_leaf);
     job=WORK_NONE;pending=0;
 }
 static void set_camera(Camera c) {
@@ -119,27 +134,33 @@ static void set_camera(Camera c) {
     camera=c;
     if(offline<0)online=c;
 }
-static int publish_view(const unsigned char *frame,int absent) {
+static int publish_view(const unsigned char *frame,int absent,int problem) {
     char name[32];raster_leaf(name,map_slot);
-    // Keep route strokes out of the working canvas so later tiles don't cut
-    // through the overlay. Write the finished viewport once, without re-copy
-    // and re-writing the same raster in the parent process.
-    memcpy(pixels,frame,sizeof(pixels));
-    paint_route(pixels);
-    MapResult m={map_slot,++map_sequence,absent};
-    return lumen_storage_write(name,pixels,sizeof(pixels)) &&
-           lumen_storage_write(result_leaf,&m,sizeof(m));
+    int bitmap=0;
+    if(frame) {
+        // Keep route strokes out of the working canvas so later tiles don't
+        // cut through the overlay. Raster and IPC are transient, not writes
+        // to the Kindle's persistent userstore on each E Ink update.
+        memcpy(pixels,frame,sizeof(pixels));
+        paint_route(pixels);
+        bitmap=map_write(name,pixels,sizeof(pixels));
+        if(!bitmap)problem=MAP_PROBLEM_SURFACE;
+    }
+    MapResult m={map_slot,++map_sequence,absent,problem,bitmap};
+    return map_write(result_leaf,&m,sizeof(m));
 }
 static int poll_view(void) {
     MapResult m;size_t n=0;
-    if(lumen_storage_read(result_leaf,&m,sizeof(m),&n) && n==sizeof(m) &&
-       m.slot==map_slot && m.sequence>0 && m.missing>=0 && m.missing<=12) {
+    if(map_read(result_leaf,&m,sizeof(m),&n) && n==sizeof(m) &&
+       m.slot==map_slot && m.sequence>0 && m.missing>=0 && m.missing<=12 &&
+       m.problem>=MAP_PROBLEM_NONE && m.problem<=MAP_PROBLEM_SURFACE &&
+       (m.bitmap==0 || m.bitmap==1)) {
         if(m.sequence!=map_sequence) {
             map_sequence=m.sequence;
-            raster_slot=m.slot;
-            raster_revision++;
+            if(m.bitmap){raster_slot=m.slot;raster_revision++;}
             missing=m.missing;
-            ready=1;
+            map_problem=m.problem;
+            ready=m.bitmap;
         }
         return 1;
     }
@@ -147,9 +168,9 @@ static int poll_view(void) {
 }
 static int start(int task) {
     stop();
-    if(task==WORK_MAP){map_slot=1-raster_slot;map_sequence=0;}
+    if(task==WORK_MAP){map_slot=1-raster_slot;map_sequence=0;map_problem=MAP_PROBLEM_NONE;}
     worker=lumen_worker_start();
-    if(worker<0){worker=0;last_error=task;return 0;}
+    if(worker<0){worker=0;last_error=task;map_problem=MAP_PROBLEM_MEMORY;return 0;}
     job=task;last_error=0;
     if(!worker) {
         int ok=0;
@@ -161,12 +182,12 @@ static int start(int task) {
             }
         } else if(task==WORK_SEARCH) {
             Places result;
-            ok=search_request(query,&result) && lumen_storage_write(result_leaf,&result,sizeof(result));
+            ok=search_request(query,&result) && map_write(result_leaf,&result,sizeof(result));
         } else if(task==WORK_ROUTE) {
             Route *r=malloc(sizeof(*r));
             if(r) {
                 ok=route_request(from.point,to.point,profile,r) &&
-                    lumen_storage_write(result_leaf,r,sizeof(*r));free(r);
+                    map_write(result_leaf,r,sizeof(*r));free(r);
             }
         } else if(task==WORK_AREA) {
             Area *record=malloc(sizeof(*record));
@@ -234,23 +255,26 @@ static void poll(void) {
     size_t n=0;
     if(ok>0) {
         if(worked==WORK_MAP) {
-            ok=map_sequence>0;
+            ok=map_sequence>0 && ready;
         } else if(worked==WORK_SEARCH) {
-            ok=lumen_storage_read(result_leaf,&places,sizeof(places),&n) &&
+            ok=map_read(result_leaf,&places,sizeof(places),&n) &&
                n==sizeof(places) && places.count>=0 && places.count<=SEARCH_MAX;
             if(!ok)places.count=0;
         } else if(worked==WORK_ROUTE) {
-            ok=lumen_storage_read(result_leaf,&route,sizeof(route),&n) &&
+            ok=map_read(result_leaf,&route,sizeof(route),&n) &&
                n==sizeof(route) && route.count>=2 && route.count<=ROUTE_POINTS;
         } else if(worked==WORK_AREA) {
             scan_areas();
             ok=saved_slot>=0 && areas[saved_slot].count;
         }
     } else ok=0;
-    lumen_storage_delete(result_leaf);
+    map_delete(result_leaf);
     if(!ok) {
         last_error=worked;
-        if(worked==WORK_MAP){ready=0;missing=0;}
+        if(worked==WORK_MAP){
+            ready=0;missing=0;
+            if(!map_sequence && map_problem==MAP_PROBLEM_NONE)map_problem=MAP_PROBLEM_SURFACE;
+        }
     } else if(worked==WORK_AREA) {
         to_view(VIEW_DOWNLOADS);area_page=saved_slot/4;
     } else if(worked==WORK_ROUTE) {
@@ -262,10 +286,24 @@ static void text(int x,int y,int w,int h,const char *s,PaintText role) {
     lumen_text(x,y,w,h,s,role,-1,1);
 }
 static const char *status(void) {
-    if(pending||job==WORK_MAP)return pick("Karte wird geladen …","Loading map…","Chargement de la carte…");
+    if(pending||job==WORK_MAP)return pick("Straßenkarte wird geladen …","Loading streets…","Chargement des rues…");
     if(job==WORK_AREA)return pick("Gebiet wird geladen …","Downloading area…","Téléchargement de la zone…");
-    if(last_error==WORK_MAP)return pick("Keine Karte. WLAN prüfen oder Offline-Gebiet öffnen.",
-        "Map unavailable. Check Wi-Fi or open an offline area.","Carte indisponible. Vérifiez le Wi-Fi ou ouvrez une zone.");
+    if(last_error==WORK_MAP || (!ready && map_problem)) {
+        switch(map_problem) {
+        case MAP_PROBLEM_TIMEOUT:return pick("Kartendienst antwortet nicht.","The map service timed out.","Le service cartographique ne répond pas.");
+        case MAP_PROBLEM_FORMAT:return pick("Ungültige Kartendaten vom Server.","The map service returned unreadable tiles.","Tuiles illisibles reçues du service.");
+        case MAP_PROBLEM_DNS:return pick("Kartendienst nicht auffindbar. WLAN prüfen.",
+            "Could not find the map server. Check Wi-Fi.","Serveur introuvable. Vérifiez le Wi-Fi.");
+        case MAP_PROBLEM_TLS:return pick("Sichere Verbindung fehlgeschlagen. Prüfe Datum und Uhrzeit.",
+            "Secure connection failed. Check device date and time.","Connexion sécurisée échouée. Vérifiez la date.");
+        case MAP_PROBLEM_SERVER:return pick("Der Kartendienst hat die Anfrage abgelehnt.",
+            "The map service refused the request.","Le service cartographique a refusé la demande.");
+        case MAP_PROBLEM_MEMORY:return pick("Karte konnte nicht geladen werden.","Unable to start the map download.","Impossible de lancer le téléchargement.");
+        case MAP_PROBLEM_SURFACE:return pick("Karte konnte nicht angezeigt werden.","Unable to display the street map.","Impossible d’afficher les rues.");
+        default:return pick("Straßenkarte nicht erreichbar. WLAN prüfen.",
+            "Street maps unavailable. Check Wi-Fi.","Rues indisponibles. Vérifiez le Wi-Fi.");
+        }
+    }
     if(last_error==WORK_AREA)return pick("Download fehlgeschlagen. Näher heranzoomen und erneut versuchen.",
         "Could not save this area. Try zooming in and retry.","Échec du téléchargement. Zoomez et réessayez.");
     if(offline>=0)return pick("Offline · Gespeicherte Straßen und Wege","Offline · Saved streets and paths","Hors ligne · Routes et chemins");
@@ -314,20 +352,29 @@ static void draw_map(void) {
     ui_paint_surface(MAP_X-1,MAP_Y-1,MAP_W+2,MAP_H+2,0,255,190);
     if(ready) {
         char name[32];raster_leaf(name,raster_slot);
-        lumen_bitmap(name,MAP_X,MAP_Y,MAP_W,MAP_H,raster_revision);
+        if(map_surface)lumen_transient_bitmap(name,MAP_X,MAP_Y,MAP_W,MAP_H,0,raster_revision);
+        else lumen_bitmap(name,MAP_X,MAP_Y,MAP_W,MAP_H,raster_revision);
         if(offline>=0)draw_street_names();
     }
     if(!ready) {
+        // A genuine, bundled read-only map remains visible even if the device
+        // is offline or cannot create any temporary or persistent files.
+        lumen_asset(MAP_X,MAP_Y,MAP_W,MAP_H,"assets/world-overview.pgm");
+        ui_paint_text(55,191,490,40,pick("Weltübersicht","World overview","Carte du monde"),PAINT_HEADING);
         const char *notice=status();
-        if(*notice)lumen_wrapped(70,327,460,91,notice,PAINT_BODY,4);
+        if(*notice)ui_paint_text(52,226,496,40,notice,PAINT_SECONDARY);
+        int px=MAP_X+10+(int)lround(camera.center.x*520);
+        int py=MAP_Y+102+(int)lround((90-to_lat(camera.center.y))/180*260);
+        ui_paint_surface(px-5,py-5,11,11,6,0,255);
         if(!worker && !pending && offline<0)
-            lumen_button_action("retry",202,433,196,48,pick("Erneut versuchen","Try again","Réessayer"),0);
+            lumen_button_action("retry",182,555,236,48,pick("Erneut versuchen","Retry street map","Réessayer"),0);
     }
     if(ready) {
         const char *line=status();
         if(*line)text(30,640,540,28,line,PAINT_SECONDARY);
     }
-    text(30,676,540,28,"© OpenStreetMap contributors · ODbL",PAINT_SECONDARY);
+    text(30,676,540,28,ready ? "© OpenStreetMap contributors · ODbL" :
+        pick("Weltkarte · Natural Earth","World overview · Natural Earth","Carte du monde · Natural Earth"),PAINT_SECONDARY);
     lumen_rounded_action("info",30,670,540,39,6);
     if(job==WORK_AREA)
         lumen_button_action("cancel",30,724,240,54,pick("Abbrechen","Cancel download","Annuler"),0);
@@ -432,7 +479,9 @@ static void draw_info(void) {
     lumen_wrapped(30,415,540,155,pick("Offline kannst du Straßen und Wege ansehen. Ortsuche und Routenplanung brauchen WLAN.",
         "Browse saved streets and paths offline. Place search and route planning need Wi-Fi.",
         "Consultez les routes et chemins enregistrés hors ligne. La recherche et les itinéraires nécessitent le Wi-Fi."),PAINT_BODY,6);
-    text(30,604,540,40,"© OpenStreetMap contributors · ODbL",PAINT_BODY);
+    text(30,584,540,32,"© OpenStreetMap contributors · ODbL",PAINT_BODY);
+    text(30,616,540,26,pick("Weltübersicht von Natural Earth","World overview by Natural Earth",
+                            "Carte du monde par Natural Earth"),PAINT_SECONDARY);
     lumen_button_action("copyright",30,650,540,47,"openstreetmap.org/copyright",0);
     lumen_button_action("fix-map",30,717,540,54,pick("OpenStreetMap korrigieren","Fix the map on OpenStreetMap","Corriger la carte sur OpenStreetMap"),0);
 }
@@ -632,6 +681,8 @@ static int input(const Input *in) {
 }
 int main(void) {
     umask(077);
+    const char *surface=getenv("LUMEN_APP_SURFACES");
+    if(surface && *surface)map_surface=surface;
     SavedCamera saved={0};size_t n=0;
     if(lumen_storage_read("camera-v1.bin",&saved,sizeof(saved),&n) && n==sizeof(saved) &&
        saved.version==1 && valid_camera(saved.view) && saved.name[sizeof(saved.name)-1]==0) {
@@ -640,6 +691,6 @@ int main(void) {
     scan_areas();
     lumen_run(draw,input,NULL);
     stop();area_close();
-    char name[32];for(int i=0;i<2;i++){raster_leaf(name,i);lumen_storage_delete(name);}
+    char name[32];for(int i=0;i<2;i++){raster_leaf(name,i);map_delete(name);}
     return 0;
 }

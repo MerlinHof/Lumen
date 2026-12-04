@@ -1,5 +1,9 @@
 # Changelog
 
+## 9.3.4 beta
+
+- [Maps no-file tile loading and offline overview, fully native Ink, and a larger city simulation](releases/9.3.4.md).
+
 ## 9.3.3 beta
 
 - [Apply the new default Home app order once on existing installs](releases/9.3.3.md).

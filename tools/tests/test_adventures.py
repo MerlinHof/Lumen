@@ -41,7 +41,9 @@ with tempfile.TemporaryDirectory() as work:
     assert {"Take path A", "Take path B", "Ending B.", "Ending reached"} <= {
         x.get("text") for x in content(frames)
     }
-    assert len((private / "art.gray").read_bytes()) == 544 * 188
+    assert len((private / "art.gray").read_bytes()) == 504 * 177
+    assert len((private / "progress/demo.cover").read_bytes()) == 248 * 87
+    assert any(x.get("type") == "bitmap" and x.get("text") == "progress/demo.cover" for x in content(frames))
     assert (private / "progress/demo.state").is_file()
     frames = wire(private, click("story-0"), measure(201, "Ending B.\n"), click("restart"),
                   click("confirm-reset"), measure(202, "Continue from the opening scene.\n"),
@@ -67,8 +69,11 @@ with tempfile.TemporaryDirectory() as work:
     (fixtures / "search").write_text(
         '<a class="title game_link" href="https://demo.itch.io/project">Author project</a>')
     (fixtures / "project").write_text(
+        '<meta property="og:image" content="https://img.itch.zone/public-cover.png">'
+        '<meta property="og:description" content="Author’s public summary.">'
         '<a href="/export.json">Compiled Ink</a><a href="https://foreign.test/unsafe.json">Skip</a>')
     (fixtures / "export").write_text(fixture)
+    (fixtures / "cover").write_bytes(png)
     curl = fixtures / "curl"
     curl.write_text("""#!/bin/sh
 for last do :; done
@@ -76,6 +81,7 @@ case "$last" in
   https://itch.io/games/tag-ink) cat "$INK_TEST_HTTP/search" ;;
   https://demo.itch.io/project) cat "$INK_TEST_HTTP/project" ;;
   https://demo.itch.io/export.json) cat "$INK_TEST_HTTP/export" ;;
+  https://img.itch.zone/public-cover.png) cat "$INK_TEST_HTTP/cover" ;;
   *) exit 22 ;;
 esac
 """)
@@ -101,15 +107,18 @@ esac
         send(click("discover"))
         until("project-0")
         send(click("project-0"))
-        until("check-links")
-        send(click("open-project"))
-        until('"operation":"open_url"')
-        send(click("check-links"))
         until("export-0")
         assert "export-1" not in log.read_text()
+        assert "Author’s public summary." in log.read_text()
+        assert '"text":"project.gray"' in log.read_text()
+        assert len((private / "project.gray").read_bytes()) == 528 * 130
+        # The old browser action has been removed; only native detail and transfer intents remain.
+        send(click("open-project"))
+        send(click("itch-web"))
+        assert '"operation":"open_url"' not in log.read_text()
         send(click("export-0"))
         until("Added to your shelf.")
         assert (private / "inbox/export.json").read_text()==fixture
         proc.stdin.close()
         assert proc.wait(timeout=4)==0
-print("PASS discover, author-only link checks, public Ink download, Web Interface handoff.")
+print("PASS native discovery, public cover, author-only download, and no Browser intent.")

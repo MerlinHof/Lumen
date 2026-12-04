@@ -26,44 +26,84 @@ def labels(frame):
     return {item.get("text") for item in frame["ui"]}
 
 
+def require(frame, *expected):
+    assert set(expected) <= labels(frame), (expected, labels(frame))
+
+
 def main():
     binary = str(pathlib.Path(sys.argv[1]).resolve())
     with tempfile.TemporaryDirectory() as temp:
         data = pathlib.Path(temp)
-        frames = session(binary, data,
-                         click("cell:35"),
-                         click("tool:1"), click("cell:43"),
-                         click("tool:2"), click("cell:27"),
-                         click("tool:3"), click("cell:42"),
-                         click("advance"))
-        assert "Month 1  ·  Funds 600" in labels(frames[0])
+        frames = session(binary, data, click("tool:6"), click("tool:1"), click("cell:25"),
+                         click("tool:2"), click("cell:26"), click("tool:3"), click("cell:35"),
+                         click("cell:35"), click("close-district"), click("tool:4"),
+                         click("cell:42"), click("cell:35"), click("close-district"),
+                         click("tool:5"), click("cell:40"), click("budget"),
+                         dict(event="component", gesture="selected", id="tax", text="0"),
+                         dict(event="back"), click("advance"), click("advance"))
         assert sum(item.get("id", "").startswith("cell:") for item in frames[0]["ui"]) == 64
-        assert {"Month 2  ·  Funds 436", "8 / 60 residents", "Monthly balance: +38"} <= labels(frames[-1])
-        save = data / "city-v1.bin"
+        require(frames[0], "Month 1  ·  Funds 920", "4 people · 0/0 jobs")
+        require(frames[1], "Clinic unlocks at 16 people with a balanced budget.")
+        require(frames[7], "This building needs power.", "Demand R 0 · C 0 · I 0    |    Power 4/6")
+        require(frames[8], "Industry", "Power supplied", "No", "Job capacity", "0")
+        assert frames[8]["back"]
+        require(frames[11], "Month 1  ·  Funds 495", "Demand R 14 · C 0 · I 0    |    Power 7/24")
+        require(frames[12], "Power supplied", "Yes", "Job capacity", "12")
+        require(frames[-2], "Month 2  ·  Funds 473", "Monthly balance: +28")
+        require(frames[-1], "Month 3  ·  Funds 697", "16 people · 11/17 jobs", "Tier 1 reached! Grant +180")
+        save = data / "city-v2.bin"
         saved = save.read_bytes()
-        assert struct.unpack_from("=III", saved) == (1, 2, 436)
-        assert [saved[12 + i] for i in [35, 43, 27, 42]] == [1, 2, 3, 4]
-        resumed = session(binary, data, click("tool:4"), click("cell:32"),
-                          click("restart"), click("cancel"))
-        assert "Month 2  ·  Funds 436" in labels(resumed[0])
-        assert "The city gate cannot be removed." in labels(resumed[2])
-        assert resumed[3]["back"] and "Start a new city?" in labels(resumed[3])
-        assert not resumed[-1]["back"] and "Month 2  ·  Funds 436" in labels(resumed[-1])
+        assert struct.unpack_from("=III", saved) == (2, 3, 697)
+        assert [saved[12 + i] for i in [25, 26, 35, 42, 40]] == [2, 3, 5, 6, 4]
+        assert saved[140:142] == bytes([0, 1])  # Low tax, first milestone.
+        resumed = session(binary, data, click("tool:6"), click("cell:24"), click("cell:41"),
+                          click("close-district"), click("undo-build"), click("budget"),
+                          click("restart"), click("cancel"), dict(event="back"), click("tool:7"), click("cell:32"))
+        require(resumed[0], "Month 3  ·  Funds 697")
+        require(resumed[2], "Month 3  ·  Funds 557")
+        require(resumed[3], "Clinic coverage", "Park nearby", "Residents / capacity", "10 / 12")
+        require(resumed[5], "Month 3  ·  Funds 697", "Last build undone.")
+        require(resumed[6], "Last month’s accounts", "Milestone grant", "+180")
+        assert resumed[7]["back"]
+        require(resumed[7], "Start a new city?")
+        require(resumed[8], "Budget", "Tier 2: 36 residents · Grant 300")
+        require(resumed[-1], "The gate cannot be removed.")
         assert save.read_bytes() == saved
-        tried = session(binary, data, click("tool:1"), click("cell:0"), click("undo-build"),
-                        click("cell:43"))
-        assert "Connect this tile to the city gate." in labels(tried[2])
-        assert "Last build undone." in labels(tried[3])
-        assert any(t.startswith("Home · ") and t.endswith(" · Connected")
-                   for t in labels(tried[4]) if t)
-        assert save.read_bytes() == saved
-        disconnected = session(binary, data, click("tool:4"), click("cell:35"), click("advance"))
-        assert "8 / 60 residents" in labels(disconnected[-1])
-        restart = session(binary, data, click("restart"), click("confirm"), language=2)
-        assert "Mois 1  ·  Fonds 600" in labels(restart[-1])
-        save.write_bytes(b"corrupt")
-        assert "Monat 1  ·  Kasse 600" in labels(session(binary, data, language=0)[0])
-    print("PASS City Builder: placement, road connection, economy, persistence and safe reset.")
+        restart = session(binary, data, click("budget"), click("restart"), click("confirm"), language=2)
+        require(restart[-1], "Mois 1  ·  Fonds 920")
+    with tempfile.TemporaryDirectory() as temp:
+        data = pathlib.Path(temp)
+        old_save = data / "city-v1.bin"
+        built, occupied = bytearray(64), bytearray(64)
+        built[32:35] = bytes([1, 1, 1])
+        built[41], occupied[41] = 2, 7
+        old = struct.pack("=III", 1, 7, 510) + built + occupied
+        old_save.write_bytes(old)
+        frames = session(binary, data)
+        require(frames[0], "Month 7  ·  Funds 510", "7 people · 0/0 jobs")
+        assert (data / "city-v2.bin").is_file() and old_save.read_bytes() == old
+        reset = session(binary, data, click("budget"), click("restart"), click("confirm"), language=0)
+        require(reset[-1], "Monat 1  ·  Kasse 920")
+        assert old_save.read_bytes() == old
+    with tempfile.TemporaryDirectory() as temp:
+        data = pathlib.Path(temp)
+        # One planned avenue with room for a clinic after the first milestone.
+        tile, people = bytearray(64), bytearray(64)
+        tile[24:32] = bytes([2] * 8)
+        tile[32:40] = bytes([1] * 8)
+        tile[40:48] = bytes([5, 6, 3, 3, 6, 0, 5, 6])
+        save = data / "city-v2.bin"
+        save.write_bytes(struct.pack("=III64s64sBBBBiii", 2, 1, 300, tile, people,
+                                     1, 0, 0, 0, 0, 0, 0))
+        first = session(binary, data, click("advance"), click("advance"))
+        require(first[-1], "Tier 1 reached! Grant +180")
+        later = session(binary, data, click("tool:6"), click("cell:45"),
+                        *([click("advance")] * 15), click("budget"))
+        assert any("Tier 2 reached! Grant +300" in labels(frame) for frame in later)
+        assert any("Tier 3 reached! Grant +450" in labels(frame) for frame in later)
+        require(later[-1], "All milestones reached.")
+        assert save.read_bytes()[141] == 3
+    print("PASS City Builder: jobs, power, taxes, growth, clinics, finances, inspection, undo and save migration.")
 
 
 if __name__ == "__main__":

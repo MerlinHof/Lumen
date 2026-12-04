@@ -21,6 +21,9 @@ static void check_http(const char *directory) {
           "case \"$url\" in\n"
           " */exact) printf %s 12345678;;\n"
           " */timeout) exit 28;;\n"
+          " */dns) exit 6;;\n"
+          " */tls) exit 60;;\n"
+          " */server) exit 22;;\n"
           " */redirect) exit 47;;\n"
           " */upgrade) printf %s https://fixture.invalid/upgrade;;\n"
           " */other-host) printf %s https://other.invalid/other-host;;\n"
@@ -38,6 +41,9 @@ static void check_http(const char *directory) {
     assert(!lumen_https_get("https://fixture.invalid/large",text,sizeof(text)) && !*text);
     assert(!lumen_https_get("https://fixture.invalid/binary",text,sizeof(text)) && !*text);
     assert(lumen_http_text_result((LumenHttpRequest){.url="https://fixture.invalid/timeout"},text,sizeof(text))==LUMEN_HTTP_TIMEOUT);
+    assert(lumen_http_text_result((LumenHttpRequest){.url="https://fixture.invalid/dns"},text,sizeof(text))==LUMEN_HTTP_DNS);
+    assert(lumen_http_text_result((LumenHttpRequest){.url="https://fixture.invalid/tls"},text,sizeof(text))==LUMEN_HTTP_TLS);
+    assert(lumen_http_text_result((LumenHttpRequest){.url="https://fixture.invalid/server"},text,sizeof(text))==LUMEN_HTTP_SERVER);
     assert(lumen_http_text_result((LumenHttpRequest){.url="https://fixture.invalid/redirect",.redirects=1},text,sizeof(text))==LUMEN_HTTP_REDIRECT_LIMIT);
     assert(lumen_http_same_host_tls("http://fixture.invalid/upgrade"));
     assert(!lumen_http_same_host_tls("http://fixture.invalid/other-host"));
@@ -54,13 +60,19 @@ static void check_http(const char *directory) {
     FILE *file=tmpfile();
     assert(file && lumen_http_download((LumenHttpRequest){.url="https://fixture.invalid/binary"},fileno(file),3));
     assert(fread(text,1,3,file)==3 && !memcmp(text,"A\0Z",3));
+    size_t written=7;
+    assert(lumen_http_bytes_result((LumenHttpRequest){.url="https://fixture.invalid/binary"},text,3,&written)==LUMEN_HTTP_OK);
+    assert(written==3 && !memcmp(text,"A\0Z",3));
+    assert(lumen_http_bytes_result((LumenHttpRequest){.url="https://fixture.invalid/large"},text,8,&written)==LUMEN_HTTP_TOO_LARGE && !written);
+    assert(lumen_http_bytes_result((LumenHttpRequest){.url="https://fixture.invalid/partial"},text,8,&written)==LUMEN_HTTP_INTERRUPTED && !written);
+
     fclose(file);
     assert(!setenv("PATH",path,1));
     free(path);
     assert(lumen_url_encode("Ä &",text,sizeof(text))==0 && !*text);
     char encoded[32];
     assert(lumen_url_encode("Ä &",encoded,sizeof(encoded)) && !strcmp(encoded,"%C3%84%20%26"));
-    puts("PASS SDK HTTP limits, binary files, URL encoding, and bearer isolation.");
+    puts("PASS SDK HTTP limits, binary pipes and files, URL encoding, and bearer isolation.");
 }
 
 static void check_registered_state(void) {
