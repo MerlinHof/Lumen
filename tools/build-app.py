@@ -76,10 +76,15 @@ def build_app(manifest,target='kindle',output=None):
     if not source or not all(isinstance(path,str) for path in source):
         raise ValueError('An app needs at least one source file')
     native=meta.pop('native_dependencies',[])
-    if not isinstance(native,list) or set(native)-{'quickjs','litehtml'}:
+    if not isinstance(native,list) or set(native)-{'quickjs','litehtml','stb_image'}:
         raise ValueError('Unknown native app dependency')
     deps=ROOT/'.local/deps'
     cflags=[]
+    if 'stb_image' in native:
+        stb=deps/'stb'
+        if not (stb/'stb_image.h').is_file():
+            raise RuntimeError('Image decoder missing. Run python3 tools/setup.py '+target)
+        flags+=['-I'+str(stb)]
     if 'quickjs' in native:
         quickjs=deps/'quickjs'
         if not (quickjs/'VERSION').is_file():

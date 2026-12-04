@@ -229,6 +229,7 @@ static int safename(const char *s) {
     return n > 0 && n < 241 && s[0] != '.' && !strchr(s, '/') && !strchr(s, '\\') &&
            !strchr(s, '\r') && !strchr(s, '\n');
 }
+#include "story_transfer.h"
 static int extension(const char *name) {
     const char *e = strrchr(name, '.');
     if (!e)
@@ -914,6 +915,11 @@ static void handle(int fd,const char *initial,size_t initial_size) {
             response(fd, 200, "application/json", "{\"ok\":true}");
             return;
         }
+    }
+    if (!strcmp(method,"PUT") && !strcmp(url,"/api/story-inbox")) {
+        int status=haslength ? story_upload(fd,query,length,body,bodyn) : 411;
+        response(fd,status,"application/json",status==201 || status==200 ? "{\"ok\":true}" : "{}");
+        return;
     }
     if (!strcmp(method, "PUT") && !strcmp(url, "/api/upload")) {
         if (!haslength) {

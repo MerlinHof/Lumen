@@ -52,7 +52,7 @@ def concept_device(name):
 
 views = ('home', 'reader', 'library', 'control-center', 'notes', 'todo',
          'reader-general', 'reader-presets', 'reader-advanced', 'apps',
-         'library-more', 'wifi', 'settings', 'calculator')
+         'library-more', 'wifi', 'settings', 'calculator', 'city')
 for name in views:
     concept_device(name).save(images / f'intentional-{name}.png', optimize=True)
 hero = Image.new('RGB', (1488, 866), '#f2f0e9')
@@ -92,35 +92,23 @@ draw.text((94,1161),'Native software renders / original demo content / 600 x 800
 canvas.save(images/'hero.png',optimize=True)
 
 # Contact sheet of the actual 76px artwork, using the same default app order.
-import json,re,textwrap
-enum=(ROOT/'lumen/system/app_runtime.h').read_text().split('typedef enum {',1)[1].split('APP_COUNT',1)[0]
-ids=re.findall(r'APP_[A-Z0-9_]+',enum)
-catalog=(ROOT/'lumen/apps/catalog.c').read_text().split('static const AppRoute',1)[0]
-names=dict(re.findall(r'\{(APP_[A-Z0-9_]+), "([^"]+)", \d+\}',catalog))
-order_source=(ROOT/'lumen/apps/launcher/order.h').read_text()
-def app_group(name):
-    return re.findall(r'APP_[A-Z0-9_]+',order_source.split(name+'[] = {',1)[1].split('};',1)[0])
-first,games=app_group('launcher_first'),app_group('launcher_games')
-order=first+[id for id in ids if id not in first and id not in games]+games
-order=[id for id in order if id in names]
+import json,textwrap
+catalog=[]
+for source in (ROOT/'lumen/apps').glob('*/package.json'):
+    manifest=json.loads(source.read_text())
+    artwork=source.parent/'assets/icon.pgm'
+    if manifest.get('launcher',{}).get('visible') and artwork.exists():
+        catalog.append((manifest['launcher']['order'],manifest['id'],manifest['name'],artwork))
+catalog.sort()
 translations=json.loads((ROOT/'lumen/system/translations.json').read_text())
-package_source=(ROOT/'lumen/system/app_packages.c').read_text()
-keys=re.findall(r'"([^"]+)"',package_source.split('keys[APP_COUNT]={',1)[1].split('};',1)[0])
-runtime=json.loads((ROOT/'tools/config/runtime.json').read_text())
-packaged={json.loads(p.read_text())['id']: p.parent/'assets/icon.pgm'
-          for p in (ROOT/'lumen/apps').glob('*/package.json')}
-plate=Image.new('RGB',(1120,1070),'white');ink=ImageDraw.Draw(plate)
-ink.text((36,26),'50 engraved app icons',font=ImageFont.truetype(serif,39),fill='#191919')
+plate=Image.new('RGB',(1120,140+((len(catalog)+7)//8)*130+20),'white');ink=ImageDraw.Draw(plate)
+ink.text((36,26),f'{len(catalog)} Home app icons',font=ImageFont.truetype(serif,39),fill='#191919')
 ink.text((38,85),'Actual LUMEN artwork, shown at its native 76 x 76 pixels.',font=ImageFont.truetype(sans,17),fill='#686868')
 label_font=ImageFont.truetype(sans,14)
-for position,id in enumerate(order):
+for position,(_,key,name,artwork) in enumerate(catalog):
     x=position%8*140;y=140+position//8*130
-    key=keys[ids.index(id)]
-    artwork=packaged.get(key)
-    if artwork is None:
-        artwork=ROOT/runtime[f'lumen/home/icons/{key}.pgm']
     plate.paste(Image.open(artwork).convert('RGB'),(x+32,y))
-    label=translations.get(names[id],[names[id]]*3)[1]
+    label=translations.get(name,[name]*3)[1]
     for j,line in enumerate(textwrap.wrap(label,18)):
         ink.text((x+70,y+88+j*18),line,font=label_font,fill='#333',anchor='mt')
 plate.save(images/'icons.png',optimize=True)

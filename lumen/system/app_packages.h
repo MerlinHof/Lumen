@@ -11,6 +11,7 @@ int app_package_foreground(AppId id);
 int app_package_launcher_order(AppId id);
 int app_package_system_only(AppId id);
 int app_package_launcher_visible(AppId id);
+const char *app_story_inbox_key(void);
 const char *app_legacy_key(int slot);
 int app_package_find(const char *key);
 const char *app_factory_provider(PackageProvider role);

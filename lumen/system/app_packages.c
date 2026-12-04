@@ -237,6 +237,7 @@ static int executable_valid(const char*file){FILE*f=fopen(file,"rb");if(!f)retur
  struct stat st;ok=!stat(file,&st)&&S_ISREG(st.st_mode)&&st.st_size>100;
 #endif
  return ok;}
+const char *app_story_inbox_key(void){return builtin_story_inbox;}
 int app_package_configure(const char *id,const char *key,const char *bytes,size_t length) {
     if(!valid_id(id) || !package_configuration_valid(key) || deleted(id) ||
        !length || length>2048 || memchr(bytes,0,length))return 0;

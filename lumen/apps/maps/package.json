@@ -1,0 +1,13 @@
+{
+  "format": "lumen-app-2",
+  "api": 2,
+  "id": "lumen.maps",
+  "name": "Maps",
+  "version": "1.0.0",
+  "native_dependencies": ["stb_image"],
+  "sources": ["app.c", "image.c"],
+  "assets": ["assets/icon.pgm", "assets/stb-LICENSE.txt"],
+  "entry": "app",
+  "surfaces": ["foreground"],
+  "launcher": {"order": 36, "visible": true}
+}

@@ -5,34 +5,48 @@ const clock=g._clock, mediaMatches=g._matchMedia, cssSupports=g._cssSupports;
 const nodes=new Map(), events=new Map();
 const timers=new Map();
 let nextTimer=1;
-function listen(i,type,callback) {
+function listen(i,type,callback,options) {
     if(typeof callback!=='function')return;
     const key=i+':'+type, listeners=events.get(key)||[];
-    if(listeners.length<24&&!listeners.includes(callback))listeners.push(callback);
+    if(listeners.length<24&&!listeners.some(entry=>entry.callback===callback))
+        listeners.push({callback,once:!!options?.once});
     events.set(key,listeners);
     if(i>0&&type==='click')active(i);
 }
 function unlisten(i,type,callback) {
     const key=i+':'+type;
-    events.set(key,(events.get(key)||[]).filter(fn=>fn!==callback));
+    events.set(key,(events.get(key)||[]).filter(entry=>entry.callback!==callback));
 }
-const select=(s,p)=>lookup(s,p).map(wrap);
+function notifyListeners(i,event,target) {
+    for(const entry of [...(events.get(i+':'+event.type)||[])]) {
+        if(entry.once)unlisten(i,event.type,entry.callback);
+        try{entry.callback.call(target,event)}catch(_){}
+        if(event._immediate)break;
+    }
+}
+const nodeList=a=>{Object.defineProperty(a,'item',{value:n=>a[n]??null});return a;};
+const select=(s,p)=>nodeList(lookup(s,p).map(wrap));
 function wrap(i){if(!i)return null;if(nodes.has(i))return nodes.get(i);
 const e={getAttribute:n=>get(i,n),setAttribute:(n,v)=>set(i,n,String(v)),
 removeAttribute:n=>set(i,n,null),hasAttribute:n=>get(i,n)!==null,
 querySelector:s=>select(s,i)[0]||null,querySelectorAll:s=>select(s,i),matches:s=>select(s,0).includes(e),
 closest:s=>{for(let n=e;n;n=n.parentNode)if(n.matches(s))return n;return null;},
-get children(){return select('*',i).filter(n=>n.parentNode===e);},
+get children(){return nodeList(select('*',i).filter(n=>n.parentNode===e));},
 appendChild:n=>{if(n)insert(i,n._key,0);return n;},
 insertBefore:(n,ref)=>{if(n)insert(i,n._key,ref?._key||0);return n;},
 removeChild:n=>{if(n?.parentNode===e)remove(n._key);return n;},
 remove:()=>remove(i),
-addEventListener:(n,f)=>listen(i,n,f),removeEventListener:(n,f)=>unlisten(i,n,f),
+addEventListener:(n,f,o)=>listen(i,n,f,o),removeEventListener:(n,f)=>unlisten(i,n,f),
 click:()=>dispatch(i),dispatchEvent:evt=>dispatch(i,evt),
 get parentNode(){return wrap(get(i,'parent'));},get parentElement(){return e.parentNode;},
 get firstElementChild(){return e.children[0]||null;},
 get lastElementChild(){return e.children.at(-1)||null;},
 get nextElementSibling(){const a=e.parentNode?.children||[];return a[a.indexOf(e)+1]||null;},
+get previousElementSibling(){const a=e.parentNode?.children||[];return a[a.indexOf(e)-1]||null;},
+get childElementCount(){return e.children.length;},
+contains:n=>{for(;n;n=n.parentNode)if(n===e)return true;return false;},
+toggleAttribute:(n,f)=>{const enabled=f===undefined?!e.hasAttribute(n):!!f;
+if(enabled){if(!e.hasAttribute(n))e.setAttribute(n,'');}else e.removeAttribute(n);return enabled;},
 get nodeName(){return e.tagName;},get nodeType(){return 1;},
 get elements(){return e.querySelectorAll('input, textarea, button, select');},
 get tagName(){return get(i,'tagName').toUpperCase();}};
@@ -41,7 +55,12 @@ for(const n of ['textContent','innerHTML','className','id','href','src','value',
 Object.defineProperty(e,n,{get:()=>n==='onclick'?null:['hidden','checked','selected','open'].includes(n)?get(i,n)!==null:get(i,n)||'',
 set:v=>{if(n.startsWith('on')&&typeof v==='function')e.addEventListener(n.slice(2),v);
 else set(i,n,['hidden','checked','selected','open'].includes(n)?v?'1':null:String(v));}});
-e.classList={contains:n=>e.className.split(/\s+/).includes(n),add:(...a)=>{
+e.classList={get value(){return e.className;},set value(v){e.className=v;},
+get length(){return e.className.split(/\s+/).filter(Boolean).length;},
+item:n=>e.className.split(/\s+/).filter(Boolean)[n]??null,
+replace:(a,b)=>{if(!e.classList.contains(a))return false;
+e.className=[...new Set(e.className.split(/\s+/).filter(Boolean).map(n=>n===a?b:n))].join(' ');return true;},
+contains:n=>e.className.split(/\s+/).includes(n),add:(...a)=>{
 e.className=[...new Set(e.className.split(/\s+/).concat(a))].filter(Boolean).join(' ');},
 remove:(...a)=>{e.className=e.className.split(/\s+/).filter(n=>!a.includes(n)).join(' ');},
 toggle:(n,f)=>{let on=f===undefined||f===null?!e.classList.contains(n):f;e.classList[on?'add':'remove'](n);return on;}};
@@ -61,10 +80,7 @@ function dispatch(i,event='click') {
     for(const node of route) {
         const id=node===g? -2 : node===g.document? -1 : node._key;
         evt.currentTarget=node;
-        for(const f of events.get(id+':'+evt.type)||[]) {
-            try{f.call(node,evt)}catch(_){}
-            if(evt._immediate)break;
-        }
+        notifyListeners(id,evt,node);
         const handler=id>0?get(id,'on'+evt.type):null;
         if(handler&&!evt._immediate)try{if(Function('event',handler).call(node,evt)===false)evt.preventDefault();}catch(_){}
         if(evt._stopped)break;
@@ -76,7 +92,7 @@ getElementById:n=>select('#'+n,0)[0]||null,querySelector:n=>select(n,0)[0]||null
 querySelectorAll:n=>select(n,0),getElementsByClassName:n=>select('.'+n,0),getElementsByTagName:n=>select(n,0),
 createElement:n=>wrap(make(String(n).toLowerCase())),readyState:'loading',
 get forms(){return select('form',0);},
-addEventListener:(n,f)=>listen(-1,n,f),removeEventListener:(n,f)=>unlisten(-1,n,f)};
+addEventListener:(n,f,o)=>listen(-1,n,f,o),removeEventListener:(n,f)=>unlisten(-1,n,f)};
 g.window=g;g.self=g;g.innerWidth=g._viewportWidth;g.innerHeight=g._viewportHeight;
 const href=g._pageUrl;const m=href.match(/^(https?:)\/\/([^/?#]+)([^?#]*)(\?[^#]*)?(#.*)?$/);
 const loc=m?{protocol:m[1],host:m[2],hostname:m[2].split(':')[0],
@@ -139,7 +155,14 @@ g.Event=class {
     stopImmediatePropagation(){this._immediate=this._stopped=true;}
 };
 g.CustomEvent=class extends g.Event{constructor(type,opts={}){super(type,opts);this.detail=opts.detail;}};
-g.addEventListener=(n,f)=>listen(-2,n,f);
+for(const [name,fields] of Object.entries({
+    MouseEvent:['button','buttons','clientX','clientY','ctrlKey','shiftKey','altKey','metaKey'],
+    KeyboardEvent:['key','code','repeat','ctrlKey','shiftKey','altKey','metaKey'],
+    InputEvent:['data','inputType','isComposing']
+}))g[name]=class extends g.Event{
+    constructor(type,options={}){super(type,options);for(const field of fields)this[field]=options[field];}
+};
+g.addEventListener=(n,f,o)=>listen(-2,n,f,o);
 g.console={log(){},warn(){},error(){}};
 function response(input) {
     const parts=pull(String(input));
@@ -292,7 +315,7 @@ g.document.createEvent=()=>({initEvent(type,bubbles,cancelable){Object.assign(th
 function lifecycleEvent(id,type,target) {
     const event=new g.Event(type);
     event.target=event.currentTarget=target;
-    for(const listener of events.get(id+':'+type)||[])try{listener.call(target,event);}catch(_){}
+    notifyListeners(id,event,target);
     const handler=target['on'+type];
     if(typeof handler==='function')try{handler.call(target,event);}catch(_){}
 }

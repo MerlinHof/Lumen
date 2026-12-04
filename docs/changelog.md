@@ -1,5 +1,9 @@
 # Changelog
 
+## 9.3.1 beta
+
+- [Browser improvements, reusable Lists, Maps, Ink Adventures and City Builder](releases/9.3.1.md).
+
 ## 9.3
 
 - [Adaptive Reader layout, typography, and fullscreen Control Center polish](releases/9.3.md).

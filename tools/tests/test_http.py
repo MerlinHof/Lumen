@@ -35,6 +35,30 @@ try:
  (sandbox/'.update/system-ready').unlink()
  (root/'release-check.txt').unlink()
  assert b'systemUpdatePanel' in req('/')[1]
+ assert b'storyForm' in req('/')[1]
+ story='/api/story-inbox?kind=story&slug=Our-Adventure'
+ artwork='/api/story-inbox?kind=image&slug=Our-Adventure&name=opening.png'
+ ink=b'{"inkVersion":21,"root":[["done",null],"done",null],"listDefs":{}}'
+ png=b'\x89PNG\r\n\x1a\n image data'
+ assert req(artwork,'PUT',png)[0]==201
+ assert req(story,'PUT',ink)[0]==201
+ assert req(story.replace('Our-Adventure','BOM-Adventure'),'PUT',b'\xef\xbb\xbf'+ink)[0]==201
+ assert req(story,'PUT',ink)[0]==200
+ assert req(story,'PUT',ink.replace(b"done",b"halt"))[0]==409
+ inbox=sandbox/'appdata/lumen.adventures/inbox'
+ assert (inbox/'Our-Adventure.json').read_bytes()==ink
+ assert (inbox/'Our-Adventure'/'opening.png').read_bytes()==png
+ assert req(story.replace('Our-Adventure','%2e%2e%2fother'),'PUT',ink)[0]==400
+ assert req(artwork.replace('opening.png','%2e%2e%2fother.png'),'PUT',png)[0]==400
+ assert req(artwork.replace('opening.png','not-image.png'),'PUT',b'x')[0]==400
+ assert not (inbox/'Our-Adventure'/'not-image.png').exists()
+ with socket.create_connection((address.hostname,address.port),timeout=3) as oversized:
+  oversized.sendall((f'PUT {story} HTTP/1.1\r\nHost: {address.netloc}\r\nAuthorization: Bearer {code}\r\n'
+                     'Content-Length: 1048577\r\n\r\n').encode())
+  assert b'413' in oversized.recv(400).split(b'\r\n',1)[0]
+ (inbox/'Escaped').symlink_to('/tmp',target_is_directory=True)
+ assert req(artwork.replace('Our-Adventure','Escaped'),'PUT',png)[0]==500
+
  assert json.loads(req('/api/terminal')[1])=={'enabled':False}
  assert req('/api/terminal','POST',b'echo unsafe')[0]==403
  assert req('/api/upload?name=Arrival.txt','PUT',b'Live library test.')[0]==201
@@ -93,10 +117,10 @@ try:
  assert req('/api/custom-app/install?sha256='+hashlib.sha256(binary).hexdigest(),'POST')[0]==200
  assert (sandbox/'.update/relaunch').is_file()
  command='u'
- assert req('/api/system/updates?action=install','POST',b'',auth='WRNG')[0]==401
+ assert req(story,'PUT',ink,auth='WRNG')[0]==401
  for i in range(4):assert req('/api/books',auth='WRNG')[0]==401
  assert req('/api/books',auth='WRNG')[0]==429
- print('PASS HTTP: pairing, notes without phantom entries, TXT/PDF exports, study upload, secret setup allowlist, traversal rejection and rate limit.')
+ print('PASS HTTP: pairing, notes without phantom entries, TXT/PDF exports, study and Ink uploads, secret setup allowlist, traversal rejection and rate limit.')
 finally:
  p.stdin.write(command);p.stdin.flush();assert p.wait(timeout=10)==0
 if command=='u':

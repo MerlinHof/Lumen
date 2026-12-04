@@ -6133,5 +6133,25 @@
     "Kontrollzentrum",
     "Control Center",
     "Centre de contrôle"
+  ],
+  "Lists": [
+    "Listen",
+    "Lists",
+    "Listes"
+  ],
+  "Maps": [
+    "Karten",
+    "Maps",
+    "Cartes"
+  ],
+  "Ink Adventures": [
+    "Ink-Abenteuer",
+    "Ink Adventures",
+    "Aventures Ink"
+  ],
+  "City Builder": [
+    "Städtebau",
+    "City Builder",
+    "Bâtisseur de villes"
   ]
 }

@@ -887,7 +887,8 @@ int main(int argc, char **argv) {
     int visible=v1_visible(home_ids);
     assert(visible>8);
     static const char *const first[]={"lumen.library","lumen.calculator","lumen.notes","lumen.calendar",
-        "lumen.clock","lumen.todo","lumen.settings"};
+        "lumen.clock","lumen.todo","lumen.settings","lumen.weather","lumen.store","lumen.insights",
+        "lumen.home-assistant","lumen.wikipedia"};
     for(size_t i=0;i<sizeof(first)/sizeof(*first);i++)
         assert(!strcmp(app_package_key(home_ids[i]),first[i]));
     const char *system_keys[]={"lumen.home","lumen.keyboard","lumen.lock-screen","lumen.notifications",

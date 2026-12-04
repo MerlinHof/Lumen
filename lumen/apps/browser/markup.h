@@ -118,6 +118,12 @@ static void web_attribute(FILE *out,const char *name,const char *value) {
     if(!value)return;
     fprintf(out," %s=\"",name);web_escape(out,value);fputc('"',out);
 }
+static void web_style_attribute(FILE *out,const char *value) {
+    if(!value)return;
+    char *compatible=web_engine_style_attribute(value);
+    web_attribute(out,"style",compatible ? compatible : value);
+    free(compatible);
+}
 static int web_image(FILE *out,const char *base,const char *src,const MarkupNode *node) {
     char url[WEB_URL];
     if(src && (!strncmp(src,"data:image/png;base64,",22) || !strncmp(src,"data:image/jpeg;base64,",23) ||
@@ -129,7 +135,10 @@ static int web_image(FILE *out,const char *base,const char *src,const MarkupNode
     }
     fputs("<img",out);
     web_attribute(out,"src",src);
-    for(int i=2;i<=5;i++)web_attribute(out,attributes[i],node->attribute[i]);
+    for(int i=2;i<=5;i++) {
+        if(i==4)web_style_attribute(out,node->attribute[i]);
+        else web_attribute(out,attributes[i],node->attribute[i]);
+    }
     web_attribute(out,"width",node->attribute[ATTR_WIDTH]);
     web_attribute(out,"height",node->attribute[ATTR_HEIGHT]);
     fputc('>',out);
@@ -195,6 +204,10 @@ static void web_content(FILE *out,MarkupNode *node,const char *base,int readable
             if(!readable)web_image(out,base,node->attribute[ATTR_POSTER],node);
             continue;
         }
+        if(readable && !strcmp(tag,"noscript")) {
+            web_content(out,node->child,base,1,script);
+            continue;
+        }
         if(permitted(tag,strlen(tag),omit,sizeof(omit)/sizeof(*omit)))continue;
         if(!strcmp(tag,"img")) {
             char chosen[WEB_URL]="";
@@ -215,7 +228,7 @@ static void web_content(FILE *out,MarkupNode *node,const char *base,int readable
             fprintf(out,"\" data-lumen-action=\"lumen-field:%d\"",field);
             web_attribute(out,"id",node->attribute[3]);
             web_attribute(out,"name",node->attribute[ATTR_NAME]);
-            if(!readable)web_attribute(out,"style",node->attribute[4]);
+            if(!readable)web_style_attribute(out,node->attribute[4]);
             web_attribute(out,"data-lumen-label",*label ? label : "—");
             fputs("></select>",out);
             continue;
@@ -234,7 +247,7 @@ static void web_content(FILE *out,MarkupNode *node,const char *base,int readable
             web_attribute(out,"type",node->attribute[8]);
             web_attribute(out,"role",node->attribute[ATTR_ROLE]);
             web_attribute(out,"data-lumen-label",label);
-            if(!readable)web_attribute(out,"style",node->attribute[4]);
+            if(!readable)web_style_attribute(out,node->attribute[4]);
             fputc('>',out);
             if(!strcmp(tag,"textarea"))fputs("</textarea>",out);
             continue;
@@ -268,7 +281,7 @@ static void web_content(FILE *out,MarkupNode *node,const char *base,int readable
             web_attribute(out,"id",node->attribute[3]);
             if(!readable) {
                 web_attribute(out,"class",node->attribute[2]);
-                web_attribute(out,"style",node->attribute[4]);
+                web_style_attribute(out,node->attribute[4]);
             }
             web_attribute(out,"role",node->attribute[ATTR_ROLE]);
             if(!strcmp(tag,"input") || !strcmp(tag,"button"))web_attribute(out,"type",node->attribute[8]);
@@ -290,6 +303,9 @@ static void web_content(FILE *out,MarkupNode *node,const char *base,int readable
         if(submit && !self_closing && !form_text(node->child)) {
             const char *label=node->attribute[10] ? node->attribute[10] : node->attribute[ATTR_ARIA_LABEL];
             web_escape(out,label && *label ? label : "Go");
+        } else if((!strcmp(tag,"a") || !strcmp(tag,"button")) && node->attribute[ATTR_ARIA_LABEL] &&
+                  (!node->child || (node->child->tag && !strcmp(node->child->tag,"svg") && !node->child->next))) {
+            web_escape(out,node->attribute[ATTR_ARIA_LABEL]);
         } else web_content(out,node->child,base,readable,script);
         if(present && !self_closing)fprintf(out,"</%s>",tag);
 
@@ -334,7 +350,7 @@ static int web_write(const char *path,MarkupNode *root,const char *url,char titl
     web_attribute(out,"id",root->attribute[3]);
     if(!readable) {
         web_attribute(out,"class",root->attribute[2]);
-        web_attribute(out,"style",root->attribute[4]);
+        web_style_attribute(out,root->attribute[4]);
     }
     fputs("><head><meta charset=\"UTF-8\"><style>"
           "body{font-family:sans-serif;line-height:1.45;color:#161616;margin:10px;}"

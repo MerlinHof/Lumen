@@ -109,6 +109,7 @@ media_features viewport_features(int width,int height) {
     return media;
 }
 
+std::string viewport_units(std::string_view css);
 bool supported_declaration(std::string_view declaration) {
     const auto colon=declaration.find(':');
     if(colon==std::string_view::npos)return false;
@@ -120,7 +121,7 @@ bool supported_declaration(std::string_view declaration) {
     for(char &c:name)c=static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     const auto id=_id(name);
     style candidate;
-    candidate.add_property(id,std::string(declaration.substr(colon+1)));
+    candidate.add_property(id,viewport_units(declaration.substr(colon+1)));
     return !std::holds_alternative<invalid>(candidate.get_property(id));
 }
 
@@ -180,6 +181,41 @@ size_t css_skip_literal(std::string_view css,size_t i) {
     }
     if(css[i]=='\\' && i+1<css.size())return i+2;
     return i;
+}
+
+/* A fixed paged viewport has no expanding navigation bars. Map small,
+   large and dynamic viewport units to the legacy equivalent, without
+   touching string literals, comments or url(...) data. */
+std::string viewport_units(std::string_view css) {
+    std::string out;
+    out.reserve(css.size());
+    const auto lower=[](char c){return std::tolower(static_cast<unsigned char>(c));};
+    const auto ident=[](char c){return std::isalnum(static_cast<unsigned char>(c)) || c=='_' || c=='-';};
+    for(size_t i=0;i<css.size();) {
+        auto after=css_skip_literal(css,i);
+        if(after==i && i+3<css.size() && (i==0 || !ident(css[i-1])) &&
+           lower(css[i])=='u' && lower(css[i+1])=='r' && lower(css[i+2])=='l' && css[i+3]=='(') {
+            after=i+4;
+            while(after<css.size() && css[after]!=')') {
+                auto skip=css_skip_literal(css,after);
+                after=skip!=after ? skip : after+1;
+            }
+            if(after<css.size())++after;
+        }
+        if(after!=i) {
+            out.append(css.substr(i,after-i));
+            i=after;
+        } else if(i && i+2<css.size() && std::isdigit(static_cast<unsigned char>(css[i-1])) &&
+                  (lower(css[i])=='s' || lower(css[i])=='l' || lower(css[i])=='d') &&
+                  lower(css[i+1])=='v' && (lower(css[i+2])=='w' || lower(css[i+2])=='h' ||
+                  lower(css[i+2])=='i' || lower(css[i+2])=='b') &&
+                  (i+3==css.size() || !ident(css[i+3]))) {
+            const int axis=lower(css[i+2]);
+            out+='v';out+=axis=='i' ? 'w' : axis=='b' ? 'h' : static_cast<char>(axis);
+            i+=3;
+        } else out+=css[i++];
+    }
+    return out;
 }
 
 /* Keep rules within feature queries or cascade-layer blocks that this renderer
@@ -527,7 +563,7 @@ public:
         ++style_requests;
         char final[1024]={};
         std::unique_ptr<char,decltype(&std::free)> css(web_engine_stylesheet(url.c_str(),base.c_str(),final),std::free);
-        if(css){text=compatible_css(css.get());base=final;}
+        if(css){text=compatible_css(viewport_units(css.get()));base=final;}
     }
     void set_clip(const position &box,const border_radiuses &radius) override {
         clips.push_back(fit(box));
@@ -559,10 +595,20 @@ extern "C" int web_engine_css_supports(const char *property,const char *value) {
 }
 extern "C" void web_engine_inline_css(FILE *out,const char *css) {
     try {
-        const auto compatible=compatible_css(css);
+        const auto compatible=compatible_css(viewport_units(css));
         std::fwrite(compatible.data(),1,compatible.size(),out);
     } catch(const std::exception &) {
         std::fputs(css,out);
+    }
+}
+
+extern "C" char *web_engine_style_attribute(const char *css) {
+    if(!css || std::strlen(css)>8192)return nullptr;
+    try {
+        const auto compatible=viewport_units(css);
+        return strdup(compatible.c_str());
+    } catch(const std::exception &) {
+        return nullptr;
     }
 }
 

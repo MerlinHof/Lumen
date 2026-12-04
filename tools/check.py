@@ -123,6 +123,9 @@ def run(http=False,native_only=False):
     subprocess.run([str(history)],check=True)
     binary=compile_test('release-client','tools/tests/test_release_update.c');subprocess.run([str(binary)],check=True)
     subprocess.run([sys.executable,'tools/tests/test_packages.py'],check=True)
+    subprocess.run([sys.executable,'lumen/apps/city/test_app.py','build/apps/host/lumen.city/app'],check=True)
+    subprocess.run([sys.executable,'tools/tests/test_adventures.py'],check=True)
+    subprocess.run([sys.executable,'lumen/apps/maps/test_maps.py'],check=True)
     if not native_only: subprocess.run([sys.executable,'tools/tests/test_installation.py'],check=True)
     if http:
         binary=compile_test('http','tools/tests/http_server.c',release_bridge=sys.platform.startswith('linux'));subprocess.run([sys.executable,'tools/tests/test_http.py',str(binary)],check=True)

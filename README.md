@@ -9,7 +9,7 @@ Read, learn, write, organize, and explore on a paper screen.
 
 [Download LUMEN 9.3](https://github.com/MerlinHof/Lumen/releases/tag/v9.3) ·
 [Installation](docs/installation.md) ·
-[Release notes](docs/releases/9.3.md) ·
+[Release notes](docs/releases/9.3.md) · [Beta](https://github.com/MerlinHof/Lumen/releases/tag/lumen-beta) ·
 [Build from source](docs/building.md)
 
 </div>
@@ -87,7 +87,11 @@ or account you configure yourself.
 </tr>
 <tr>
 <td width="50%" align="center"><img src="docs/images/intentional-notes.png" width="290" alt="LUMEN Notes open in a thin-bezel Kindle concept frame"><br><strong>Notes</strong></td>
-<td width="50%" align="center"><img src="docs/images/intentional-todo.png" width="290" alt="LUMEN ToDo with a checklist in a thin-bezel Kindle concept frame"><br><strong>ToDo</strong></td>
+<td width="50%" align="center"><img src="docs/images/intentional-todo.png" width="290" alt="LUMEN Lists with a checklist in a thin-bezel Kindle concept frame"><br><strong>Lists</strong></td>
+</tr>
+<tr>
+<td width="50%" align="center"><img src="docs/images/intentional-city.png" width="290" alt="LUMEN City Builder showing a miniature town, building controls, and funds"><br><strong>City Builder · Beta</strong></td>
+<td width="50%"></td>
 </tr>
 </table>
 </details>
@@ -105,11 +109,15 @@ network. The example library uses excerpts and real jackets from
 
 ## Built-in apps
 
-- **Read and learn:** Library, Reader, Reading Statistics, Study, Flashcards, Languages, Wikipedia, Periodic Table, Planetarium, Quotes.
-- **Write and organize:** Notes, Journal, ToDo, Calendar, Clock, Calculator, Recipes, Photos.
-- **Connect and customize:** Browser, News, Weather, Home Assistant, OpenAI, Store (ebook catalogs), Terminal, Settings.
-- **Play:** 2048, Bingo, BrainTrain, Chess, Connect Four, Crossword, Frog Solitaire, Hangman, Hex, Knight’s Tour, Maze, Minesweeper, Nonograms, Sliding Puzzle, Snake, Sokoban, Solitaire, Sudoku, Tetris, Tic Tac Toe, Wordle.
+- **Read and learn:** Library, Reader, Ink Adventures, Reading Statistics, Study, Flashcards, Languages, Wikipedia, Periodic Table, Planetarium, Quotes.
+- **Write and organize:** Notes, Journal, Lists, Calendar, Clock, Calculator, Recipes, Photos.
+- **Connect and customize:** Browser, Maps, News, Weather, Home Assistant, OpenAI, Store (ebook catalogs), Terminal, Settings.
+- **Play:** 2048, Bingo, BrainTrain, Chess, City Builder, Connect Four, Crossword, Frog Solitaire, Hangman, Hex, Knight’s Tour, Maze, Minesweeper, Nonograms, Sliding Puzzle, Snake, Sokoban, Solitaire, Sudoku, Tetris, Tic Tac Toe, Wordle.
 - **System surfaces:** Home, Control Center, Notifications, Status Bar, Keyboard, Lock Screen. Open Reader from Library; it isn’t a separate Home tile by default.
+
+Lists, Maps, Ink Adventures and City Builder are available on the beta channel.
+See the [beta notes](docs/releases/9.3.1.md) for what works on Kindle and how to
+transfer compiled Ink stories and illustrations.
 
 ## Install or update
 

@@ -135,12 +135,22 @@ def app_session(key,events,legacy=None,profile=None):
 
 # Launch every package from its own executable with fresh private storage.
 manifests=sorted((ROOT/'lumen/apps').glob('*/package.json'))
-assert len(manifests)==53
+assert len(manifests)==56
 default_launcher=sorted((definition['launcher']['order'],definition['id'])
                         for path in manifests for definition in [json.loads(path.read_text())]
                         if definition.get('launcher',{}).get('visible'))
 default_ids=[key for _,key in default_launcher]
 assert default_ids[default_ids.index('lumen.openai')+1]=='lumen.browser'
+assert default_ids[:12]==[
+    'lumen.library','lumen.calculator','lumen.notes','lumen.calendar','lumen.clock','lumen.todo',
+    'lumen.settings','lumen.weather','lumen.store','lumen.insights','lumen.home-assistant','lumen.wikipedia',
+]
+assert {'lumen.maps','lumen.adventures'}.issubset(default_ids)
+assert default_ids[-22:]==['lumen.'+key for key in (
+    'braintrain','minesweeper','hangman','tetris','snake','chess','tic-tac-toe','2048',
+    'solitaire','sudoku','wordle','nonograms','hex','bingo','connect-four','knights-tour',
+    'sokoban','maze','crossword','sliding-puzzle','frog-solitaire','city',
+)]
 system_ids={'lumen.home','lumen.keyboard','lumen.lock-screen','lumen.notifications',
             'lumen.quick-actions','lumen.reader','lumen.status-bar'}
 assert set(default_ids).isdisjoint(system_ids)
@@ -435,27 +445,61 @@ frames,_=app_session('lumen.home',[dict(catalog,data='lumen.library')])
 assert any(c.get('type')=='pager' and c.get('page')==0 for c in frames[-1]['ui'])
 print('PASS Home restores its page after a fresh process and clamps it after catalog changes.')
 
+# Seed pre-Lists task storage using the old native struct ABI.
+import ctypes
+class OldTodoTask(ctypes.Structure):
+    _fields_=[('title',ctypes.c_char*200),('state',ctypes.c_int),('created',ctypes.c_int64),
+              ('deadline',ctypes.c_int64),('timed',ctypes.c_int)]
+todo_state=base/'lumen/data/app-state/lumen.todo'
+todo_state.mkdir(parents=True,exist_ok=True)
+legacy_tasks=(OldTodoTask*256)()
+legacy_tasks[0]=OldTodoTask(b'Older task',6,100,1583055000,1)
+legacy_tasks[4]=OldTodoTask(b'Second old task',0,101,0,0)
+legacy_file=todo_state/'tasks-v2.bin'
+legacy_file.write_bytes(bytes(legacy_tasks))
+
+def todo_rows(frame):
+    return next(c['rows'] for c in frame['ui'] if c['type']=='flow_list')
+def todo_tabs(index):
+    return component('lists','selected',str(index))
+def todo_text(action,text):
+    return dict(event='text',action=action,text=text)
+def todo_select(action,index):
+    return dict(event='select',action=action,value=index)
+
 frames,folder=app_session('lumen.todo',[
-    dict(event='text',action=1,text='Older task'),
-    dict(event='text',action=1,text='New task\nSecond line'),
-    component('0','pinned'),component('0','toggled'),component('0'),
-    dict(event='text',action=2,text='Edited task'),
-    component('board')])
-lists=[c for f in frames for c in f.get('ui',[]) if c.get('type')=='flow_list']
-assert any(c['rows'] and c['rows'][0]['title']=='Older task' and c['rows'][0]['checked'] for c in lists)
+    component('add'),todo_text(1,'New task\nSecond line'),
+    component('0'),todo_text(2,'Edited task'),
+    todo_tabs(2),component('add'),todo_text(1,'Buy bread'),component('3','toggled'),
+    todo_tabs(0),component('list-options'),todo_select(6,0),
+])
+ui_frames=[f for f in frames if 'ui' in f]
+assert next(c['labels'] for c in ui_frames[0]['ui'] if c['type']=='component_segments')==['ToDo','Holiday','Shopping']
+assert [r['title'] for r in todo_rows(ui_frames[0])]==['Second old task','Older task']
+assert todo_rows(ui_frames[0])[-1]['checked']==todo_rows(ui_frames[0])[-1]['pinned']==1
+assert todo_rows(ui_frames[0])[-1]['detail']
 assert any(f.get('request')=='input' and f.get('text')=='Older task' for f in frames)
-assert lists[-1]['columns']==2 and lists[-1]['rows'][0]['title']=='Edited task'
-assert (folder/'tasks-v2.bin').is_file()
+assert any([r['title'] for r in todo_rows(f)]==['Second old task','New task\nSecond line','Edited task'] for f in ui_frames)
+assert any(f.get('options')==['Uncheck all'] for f in frames)
+assert all(not r['checked'] for r in todo_rows(ui_frames[-1]))
+assert all(c['columns']==1 for f in ui_frames for c in f['ui'] if c['type']=='flow_list')
+assert (folder/'lists-v3.bin').is_file() and legacy_file.read_bytes()==bytes(legacy_tasks)
+
 frames,_=app_session('lumen.todo',[
-    dict(event='text',action=1,text='Deadline later'),
-    dict(event='text',action=1,text='Deadline sooner'),
-    component('2','deadline'),dict(event='text',action=4,text='2099-02-07'),
-    component('3','deadline'),dict(event='text',action=4,text='2020-03-01 09:30')])
-due_rows=next(c['rows'] for c in frames[-1]['ui'] if c['type']=='flow_list')
-assert [r['title'] for r in due_rows]==['Deadline sooner','Deadline later','New task\nSecond line']
-assert due_rows[0]['warning']==1 and due_rows[0]['detail']=='2020-03-01 09:30'
-assert due_rows[1]['warning']==0 and due_rows[1]['detail']=='2099-02-07'
-print('PASS packaged ToDo preserves multiline rows, flags, completion, editing and board grouping.')
+    todo_tabs(2),component('new-list'),todo_text(5,'Weekend'),
+    component('add'),todo_text(1,'Return book'),component('4','deadline'),
+    todo_text(4,'2020-03-01 09:30'),component('4','pinned'),
+    component('previous-lists'),todo_tabs(2),component('next-lists')
+])
+ui_frames=[f for f in frames if 'ui' in f]
+assert any(len(rows)==1 and rows[0]['title']=='Buy bread' and rows[0]['checked'] for f in ui_frames if (rows:=todo_rows(f)))
+assert any(c.get('text')=='Weekend' for c in ui_frames[-1]['ui'])
+assert len(todo_rows(ui_frames[-1]))==1 and todo_rows(ui_frames[-1])[0]['title']=='Return book'
+row=todo_rows(ui_frames[-1])[0]
+assert row['warning']==1 and row['pinned']==1 and row['detail']=='2020-03-01 09:30'
+frames,_=app_session('lumen.todo',[component('next-lists')])
+assert todo_rows(frames[-1])[0]['title']=='Return book'
+print('PASS packaged Lists migrates ToDo, preserves multiline items, pin and deadline, groups checked items at the bottom, and persists reusable custom tabs.')
 
 (data/'study').mkdir(exist_ok=True)
 (data/'study'/'Lesson.txt').write_text('Test lesson')

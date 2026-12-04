@@ -159,6 +159,17 @@ int main(void) {
     }
     picture("todo");
     assert(strstr(app_process_frame(),"Water the herbs"));
+    activate_app(app_package_find("lumen.city"));
+    app_process_open(active_app());
+    const char *city_actions[]={"cell:33","cell:34","cell:35","cell:36","tool:1","cell:27","cell:43",
+        "tool:2","cell:28","tool:3","cell:42","advance","advance"};
+    for(size_t i=0;i<sizeof(city_actions)/sizeof(*city_actions);i++) {
+        char event[160];
+        snprintf(event,sizeof(event),"{\"event\":\"component\",\"id\":\"%s\",\"gesture\":\"clicked\"}",city_actions[i]);
+        assert(app_process_send(event));
+    }
+    picture("city");
+    assert(strstr(app_process_frame(),"Month 3"));
     activate_app(app_package_find("lumen.openai"));
     picture("chat");
     activate_app(app_package_find("lumen.settings"));

@@ -98,6 +98,23 @@ class Fixture(BaseHTTPRequestHandler):
             '/receipt': ('text/html', b'<title>Search results</title><p>Found a book.</p>'
                          b'<form action="/preferences" method="post"><input type="hidden" name="state" '
                          b'value="ready"><button>Continue</button></form>'),
+            '/compat': ('text/html', b'''<!doctype html><title>Compatibility fixture</title>
+                <style>@supports (height: 80dvh){.pad{max-height:80dvh;width:40svw}}
+                .pad::after{content:"10dvh"}</style>
+                <div class="pad" style="min-height:1dvh"><ul><li class="early">Start</li></ul></div>
+                <a href="/finished" aria-label="Accessible icon link"><svg></svg></a>
+                <noscript><p>Readable fallback content</p></noscript>
+                <script>
+                const item=document.querySelectorAll('li').item(0);
+                if(item && !document.querySelectorAll('li').item(99) && document.body.contains(item)
+                    && item.classList.replace('early','ready') && item.classList.length===1) {
+                    let called=0;
+                    item.addEventListener('change',()=>called++,{once:true});
+                    item.dispatchEvent(new InputEvent('change',{data:'X'}));
+                    item.dispatchEvent(new InputEvent('change',{data:'Y'}));
+                    if(called===1 && item.classList.item(0)==='ready')item.textContent='Updated DOM APIs';
+                }
+                </script>'''),
             '/css-hidden': ('text/html', b'<title>Readable recovery</title><style>body{display:none}</style>'
                          b'<body><main><h1>Recovered fixture</h1><a href="/limited">Open link</a></main></body>'),
             '/xhr': ('text/html', b'''<title>Request pending</title><p id="note">Original</p><script>
@@ -228,13 +245,16 @@ class App:
         self.send('component', id=target, gesture='clicked')
 
     def wait(self, predicate):
+        return self.wait_event(lambda frame: predicate(frame.get('ui',[]))).get('ui',[])
+
+    def wait_event(self, predicate):
         until = time.monotonic()+8
         while time.monotonic()<until:
             self.send('tick')
             try:
-                commands = self.frames.get(timeout=.03).get('ui', [])
-                if predicate(commands):
-                    return commands
+                frame = self.frames.get(timeout=.03)
+                if predicate(frame):
+                    return frame
             except queue.Empty:
                 pass
             time.sleep(.025)
@@ -263,7 +283,12 @@ with ThreadingHTTPServer(('127.0.0.1',0),Fixture) as server, TemporaryDirectory(
     app=App('lumen.browser',browser)
     try:
         home=app.wait(lambda ui: label(ui,'Standard Ebooks'))
-        assert label(home,'Google') and any(c.get('id')=='home' for c in home)
+        assert label(home,'Google Search') and any(c.get('id')=='home' for c in home)
+        assert any(c.get('id')=='search-web' for c in home)
+        app.click('search-web')
+        assert app.wait_event(lambda f:f.get('request')=='input')['action']==4
+        app.click('home-0')
+        assert app.wait_event(lambda f:f.get('request')=='input')['action']==5
         app.send('text',action=1,text=origin+'/go')
         commands=app.wait(lambda ui: label(ui,'Browser fixture'))
         assert any(c.get('id')=='link:0' for c in commands), commands
@@ -328,6 +353,17 @@ with ThreadingHTTPServer(('127.0.0.1',0),Fixture) as server, TemporaryDirectory(
         app.wait(lambda ui: label(ui,'Changed to b'))
         app.click('link:1')
         app.wait(lambda ui: label(ui,'Stored selection received'))
+        app.send('text',action=1,text=origin+'/compat')
+        frame=app.wait(lambda ui: label(ui,'Compatibility fixture') and any(c.get('id')=='reader-mode' for c in ui))
+        compat=next(f.read_text() for f in browser.glob('browser-[01].html') if 'Updated DOM APIs' in f.read_text())
+        assert 'max-height:80vh;width:40vw' in compat and 'min-height:1vh' in compat
+        assert 'content:"10dvh"' in compat and 'Accessible icon link' in compat
+        assert 'Readable fallback content' not in compat
+        prior=next(c['text'] for c in frame if c.get('type')=='bitmap')
+        app.click('reader-mode')
+        app.wait(lambda ui: label(ui,'Compatibility fixture') and any(
+            c.get('type')=='bitmap' and c.get('text')!=prior for c in ui))
+        assert any('Readable fallback content' in f.read_text() for f in browser.glob('browser-readable-*.html'))
         app.click('home')
         frame=app.wait(lambda ui: label(ui,'Wikipedia'))
         assert not any(c.get('type')=='bitmap' for c in frame)
