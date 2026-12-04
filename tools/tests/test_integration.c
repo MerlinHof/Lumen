@@ -1119,6 +1119,32 @@ int main(int argc, char **argv) {
     Input network_event={.kind=INPUT_NETWORK};
     assert(ui_input(&network_event)==0);
     unlink(restart_path);
+    /* Package JSON alone cannot prove a control is accepted by the compositor.
+       Exercise the actual SDK buttons and verify a car moves on the real surface. */
+    int city_language=options[OPT_LANGUAGE];
+    options[OPT_LANGUAGE]=1;
+    activate_app(app_package_find("lumen.city"));
+    settle_app();ui_draw();
+    assert(strstr(app_process_frame(),"Month 1"));
+    tap_component17("tool:6");
+    assert(strstr(app_process_frame(),"Clinic unlocks"));
+    tap_component17("budget");
+    assert(strstr(app_process_frame(),"Current forecast"));
+    tap17(20,25);
+    tap_component17("advance");
+    assert(strstr(app_process_frame(),"Month 2"));
+    const char *city_tick=strstr(app_process_frame(),"\"tick\":");
+    assert(city_tick && atoi(city_tick+7)>0 && atoi(city_tick+7)<=290);
+    static unsigned char city_before[WIDTH*HEIGHT];
+    memcpy(city_before,ui_pixels,sizeof(city_before));
+    assert(app_process_send("{\"event\":\"tick\"}"));
+    settle_app();ui_draw();
+    int city_changed=0;
+    for(int y=221;y<670;y++)for(int x=28;x<570;x++)
+        city_changed+=ui_pixels[y*WIDTH+x]!=city_before[y*WIDTH+x];
+    assert(city_changed>0 && city_changed<900);
+    options[OPT_LANGUAGE]=city_language;
+    puts("PASS City budget and advance paint as real tap targets, and a timed car moves on the visible map.");
     /* Model upgrading an existing Kindle, then reordering and restarting. */
     const char *home_order_root=data_root;
     char order_profile[]="/tmp/lumen-home-order-XXXXXX";

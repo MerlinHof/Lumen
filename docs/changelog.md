@@ -1,5 +1,9 @@
 # Changelog
 
+## 9.3.5 beta
+
+- [City Builder's engraved maps, driveways, routed traffic, and expanded simulation](releases/9.3.5.md).
+
 ## 9.3.4 beta
 
 - [Maps no-file tile loading and offline overview, fully native Ink, and a larger city simulation](releases/9.3.4.md).

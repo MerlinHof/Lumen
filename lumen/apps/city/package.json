@@ -3,12 +3,13 @@
   "api": 2,
   "id": "lumen.city",
   "name": "City Builder",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "sources": [
     "app.c"
   ],
   "assets": [
-    "assets/icon.pgm"
+    "assets/icon.pgm",
+    "assets/city-districts.pgm"
   ],
   "entry": "app",
   "surfaces": [
