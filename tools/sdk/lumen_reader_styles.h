@@ -6,7 +6,7 @@ enum { READER_STYLE_FIELDS=11, READER_STYLE_CUSTOM=-1, READER_STYLE_BOOK=0, READ
        /* Serialized Auto must remain 25; 0–24 are legacy explicit pixels. */
        READER_PARAGRAPH_SMALL=24, READER_PARAGRAPH_AUTO=25,
        READER_PARAGRAPH_MEDIUM=36, READER_PARAGRAPH_LARGE=48,
-       READER_BALANCED_SPACING=READER_PARAGRAPH_SMALL,
+       READER_BALANCED_SPACING=READER_PARAGRAPH_SMALL, READER_BALANCED_INDENT=1,
        READER_TAP_EQUAL=2, READER_TAP_EDGE=3, READER_TAP_LEFT_HAND=4,
        READER_TAP_COUNT=5 };
 enum { READER_ZONE_TOP=78, READER_ZONE_BOTTOM=722, READER_MAP_W=132, READER_MAP_H=176,
@@ -55,7 +55,7 @@ static const int lumen_reader_font_sizes[READER_FONT_SIZE_COUNT]={16,18,20,23,26
 static const int lumen_reader_styles[READER_STYLE_COUNT][READER_STYLE_FIELDS]={
     /* Typeface, size, leading, margins, align, paragraph, tracking, swipe, tap, progress, indent */
     {0,26,145,12,0,READER_PARAGRAPH_AUTO,0,1,0,0,0}, /* Book Default (layout ignores these) */
-    {0,26,145,12,0,READER_BALANCED_SPACING,0,1,0,0,0}, /* Balanced */
+    {0,26,145,12,0,READER_BALANCED_SPACING,0,1,0,0,READER_BALANCED_INDENT}, /* Balanced */
     {0,23,145,12,1,READER_PARAGRAPH_SMALL,0,1,0,0,1},                    /* Classic */
     {1,26,170,12,0,READER_PARAGRAPH_MEDIUM,0,1,0,0,0},                    /* Modern */
     {0,20,120, 6,1,READER_PARAGRAPH_SMALL,0,1,0,0,1},                    /* Compact */

@@ -85,7 +85,19 @@ int main(int argc,char **argv) {
     int restored=engine_relayout_viewport(26,145,12,2,bar);
     assert(engine_viewport_height()==bar && bar>line && engine_page_words(0)>old_words);
     assert(restored==engine_restore(&footer_anchor));
+    for(int i=1;i<=2;i++) {
+        const int *v=lumen_reader_styles[i];
+        assert(v[10]==1);
+        engine_options(v[0],v[4],v[6],v[5],0);
+        assert(engine_open(argv[1],v[1],v[2],v[3]));
+        float x_without_indent=locate("First").x0;
+        engine_options(v[0],v[4],v[6],v[5],v[10]);
+        assert(engine_relayout(v[1],v[2],v[3],0)==0);
+        assert(locate("First").x0>x_without_indent+v[1]*.8f);
+    }
     engine_shutdown();
+    puts("PASS Balanced and Classic render a 1 em first-line indent.");
+
     puts("PASS Reader dynamic footer grows a real EPUB/HTML viewport, fits more words, and remaps its text anchor.");
     puts("PASS Reader paragraph defaults, explicit publisher zero spacing and indentation, user overrides, isolated sample previews, and Book Default.");
 }

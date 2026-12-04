@@ -7,9 +7,9 @@
 LUMEN turns a Kindle into an intentional computing device.<br>
 Read, learn, write, organize, and explore on a paper screen.
 
-[Download LUMEN 9.2](https://github.com/MerlinHof/Lumen/releases/tag/v9.2) ·
+[Download LUMEN 9.3](https://github.com/MerlinHof/Lumen/releases/tag/v9.3) ·
 [Installation](docs/installation.md) ·
-[Release notes](docs/releases/9.2.md) ·
+[Release notes](docs/releases/9.3.md) ·
 [Build from source](docs/building.md)
 
 </div>

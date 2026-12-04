@@ -489,7 +489,7 @@ int main(int argc, char **argv) {
     document_previews();
     assert(memcmp(original_preview,preview_tiles[page%3].pixels,sizeof(original_preview)));
     memcpy(original_preview,preview_tiles[page%3].pixels,sizeof(original_preview));
-    assert(reader_set_value(10,1));
+    assert(reader_set_value(10,original_indent==1 ? 2 : 1));
     document_previews();
     assert(memcmp(original_preview,preview_tiles[page%3].pixels,sizeof(original_preview)));
     assert(reader_set_value(10,original_indent) && reader_set_value(3,original_margin));
@@ -540,7 +540,7 @@ int main(int argc, char **argv) {
     tap_component17("preset-select");
     tap17(drop_x+70,drop_y+25+50); /* Balanced */
     assert(!options[OPT_READER_BOOK_DEFAULT] && settings.size==26 &&
-           options[OPT_PARAGRAPH]==READER_BALANCED_SPACING);
+           options[OPT_PARAGRAPH]==READER_BALANCED_SPACING && options[OPT_PARAGRAPH_INDENT]==1);
     tap17(494,150);
     assert(strstr(app_process_frame(),"Schriftfamilie") && strstr(app_process_frame(),"Erstzeileneinzug"));
     assert(strstr(app_process_frame(),"Ausgangsstil: Ausgewogen") && strstr(app_process_frame(),"24 px"));
@@ -596,6 +596,36 @@ int main(int argc, char **argv) {
     assert(engine_viewport_height()==reader_body_size(READER_FOOTER_BAR_ONLY));
     assert(page==0 && engine_page_words(0)>=compact_words);
     puts("PASS footer presets mirror configuration; returning to the book grows the viewport.");
+
+    assert(package_fullscreen && package_document_visible && !status_sheet_open());
+    unsigned char reader_header[WIDTH*STATUS_HEIGHT],open_header[WIDTH*STATUS_HEIGHT];
+    memcpy(reader_header,ui_pixels,sizeof(reader_header));
+    int visible_text=0;
+    for(size_t i=0;i<sizeof(reader_header);i++)visible_text+=reader_header[i]<128;
+    assert(visible_text>20);
+    Input swipe_down={.kind=INPUT_SWIPE,.x=300,.y=165,.dx=0,.dy=145};
+    assert(ui_input(&swipe_down)==1 && status_sheet_open());
+    int sheet=package_overlay_front(0);
+    assert(sheet>=0);
+    int sheet_process=package_overlays[sheet].process;
+    for(int i=0;i<100 && !*app_overlay_frame(sheet_process);i++){usleep(3000);package_overlay_poll(sheet_process);}
+    assert(*app_overlay_frame(sheet_process));
+    for(int i=0;i<8;i++){ui_draw();usleep(5000);status_overlay_poll();}
+    ui_draw();
+    assert(package_fullscreen && !reader_ui.reader_chrome && page==0);
+    memcpy(open_header,ui_pixels,sizeof(open_header));
+    assert(memcmp(open_header,reader_header,sizeof(reader_header)));
+    /* The top strip must be the same as the normal opaque status bar,
+       not the first line of the fullscreen book behind the sheet. */
+    header();
+    assert(!memcmp(open_header,ui_pixels,sizeof(open_header)));
+    int sheet_x=action_x("lumen.quick-actions","");
+    assert(sheet_x>=0);
+    tap17(sheet_x,25);
+    assert(!status_sheet_open() && package_fullscreen && page==0);
+    assert(!memcmp(reader_header,ui_pixels,sizeof(reader_header)));
+    puts("PASS Reader swipe-down paints an opaque Control Center header and restores the original page.");
+
 
     activate_app(app_package_find("lumen.calendar"));
     settle_app();

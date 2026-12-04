@@ -159,6 +159,7 @@ static void sleep_surface_draw(void);
 void ui_feedback_draw(void);
 static void modal_input(const Input *in);
 static int status_open_sheet(void);
+static int status_sheet_open(void);
 static int library_dirty;
 static void refresh_library(void);
 static void wifi_open(void);
@@ -1445,7 +1446,9 @@ void ui_draw(void) {
             }
             opening_until=0;
         }
-        if(!package_fullscreen)header();
+        /* The control sheet starts below the status strip. Fullscreen pages
+           must not occupy that strip while the sheet is covering the book. */
+        if(!package_fullscreen || (package_overlays_allowed() && status_sheet_open()))header();
         if(editor_ui.keyboard){memcpy(editor_ui.keyboard_background18,ui_pixels,sizeof(ui_pixels));editor_ui.keyboard_background_valid18=1;}
         goto input_overlays18;
     }

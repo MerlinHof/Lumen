@@ -897,11 +897,11 @@ assert any(c.get('id')=='reading-tab' and c.get('labels')==['General','Presets',
     for f in pdf_ui for c in f.get('ui',[]))
 polished,state_dir=app_session('lumen.reader',start_style+[
     component('preset-select'),dict(event='select',action=22,value=1),
-    dict(style_fixture,action=8,setting0=0,setting1=26,setting5=24,setting6=0,setting10=0),
+    dict(style_fixture,action=8,setting0=0,setting1=26,setting5=24,setting6=0,setting10=1),
     component('reading-tab','selected','2'),
     component('setting-1'),dict(event='select',action=11,value=4),
     component('setting-5'),dict(event='select',action=15,value=1),
-    dict(style_fixture,setting0=0,setting1=26,setting5=36,setting6=0,setting10=0),
+    dict(style_fixture,setting0=0,setting1=26,setting5=36,setting6=0,setting10=1),
     component('save-style'),dict(event='text',action=92,text='Balanced plus'),
     component('reading-tab','selected','0'),component('setting-8'),dict(event='select',action=18,value=2),
     component('footer-arrows','changed','1'),
@@ -909,7 +909,7 @@ polished,state_dir=app_session('lumen.reader',start_style+[
     tap(100,400),tap(500,400),tap(300,400),component('dismiss-preview'),dict(event='tick')
 ],profile='reader-91-test')
 ops=[(f.get('operation'),f.get('text')) for f in polished if f.get('service')=='document']
-assert ('profile','0 26 145 12 0 24 0 1 1 3 0') in ops and ('setting','5 36') in ops and ('setting','1 26') in ops,ops
+assert ('profile','0 26 145 12 0 24 0 1 1 3 1') in ops and ('setting','5 36') in ops and ('setting','1 26') in ops,ops
 assert any(f.get('anchor')=='setting-1' and f.get('options')==[
     'Tiny · 16','Extra small · 18','Small · 20','Normal · 23','Big · 26','Extra big · 30','Huge · 34'] for f in polished)
 assert any(f.get('anchor')=='setting-5' and f.get('options')==[

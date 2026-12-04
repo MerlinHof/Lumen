@@ -1,5 +1,9 @@
 # Changelog
 
+## 9.3
+
+- [Adaptive Reader layout, typography, and fullscreen Control Center polish](releases/9.3.md).
+
 ## 9.2
 
 - [Reader polish, virtual Kindle and documentation](releases/9.2.md).
