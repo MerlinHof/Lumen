@@ -1,5 +1,6 @@
 #include "lumen_app.h"
 #include "lumen_geometry.h"
+#include "lumen_reader_styles.h"
 
 enum {BOOK,CONTENTS,SETTINGS,CONTEXT,SEARCH};
 static int context_action=100,mention_state,wiki_state,mention_index,mention_count;
@@ -9,7 +10,14 @@ static int flip_page=-1,flip_match,search_complete;
 static char search_query[129];
 static int private_preferences=1,preferences_loaded;
 static int book_minutes,chapter_minutes;
-static int view,chrome,page,total,preferences[11],reflowable=1,settings_page,category,list_page,count,confirm=-1;
+static int view,chrome,page,total,preferences[READER_STYLE_FIELDS],reflowable=1,settings_page,category,list_page,count,confirm=-1;
+enum { PRESET_LIMIT=12, PRESET_NAME=49, PRESET_SELECT=22, PRESET_SAVE=92, PRESET_APPLY=8 };
+static int settings_tab,style_preview=1,book_default,profile_pending,profile_pending_book;
+static int pending_controls[3];
+static struct SavedStyles {
+    unsigned count;
+    struct NamedStyle {char name[PRESET_NAME];int values[READER_STYLE_FIELDS];} items[PRESET_LIMIT];
+} saved_styles;
 static char title[384],labels[8][768];
 static int positions[8];
 static const char *word(const char *de,const char *en,const char *fr) {
@@ -77,14 +85,72 @@ static const char *setting_label(int i) {
 static const int paragraph_sizes[]={25,0,4,8,12,16,18,24};
 static const int margin_sizes[]={0,6,12,24};
 static const int leading_sizes[]={120,145,170};
-static const char **reading_presets(void) {
-    static const char *names[5];
-    names[0]=word("Klassisch","Classic","Classique");
-    names[1]=word("Modern","Modern","Moderne");
-    names[2]=word("Kompakt","Compact","Compact");
-    names[3]=word("Gut lesbar","Accessible","Accessible");
-    names[4]=word("Standard","Default","Par défaut");
-    return names;
+static const char *style_name(int profile) {
+    switch(profile) {
+    case 0:return word("Wie im Buch","Book Default","Selon le livre");
+    case 1:return word("Ausgewogen","Balanced","Équilibré");
+    case 2:return word("Klassisch","Classic","Classique");
+    case 3:return word("Modern","Modern","Moderne");
+    case 4:return word("Kompakt","Compact","Compact");
+    case 5:return word("Groß & luftig","Large & Airy","Grand et aéré");
+    default:return saved_styles.items[profile-READER_STYLE_COUNT].name;
+    }
+}
+static const int *style_values(int profile) {
+    if(profile<0 || profile>=READER_STYLE_COUNT+(int)saved_styles.count)return NULL;
+    return profile<READER_STYLE_COUNT ? lumen_reader_styles[profile] :
+        saved_styles.items[profile-READER_STYLE_COUNT].values;
+}
+static void style_encode(const int *v,char data[64]) {
+    snprintf(data,64,"%d %d %d %d %d %d %d %d %d %d %d",
+        v[0],v[1],v[2],v[3],v[4],v[5],v[6],v[7],v[8],v[9],v[10]);
+}
+static int active_style(int profile) {
+    if(book_default)return profile==READER_STYLE_BOOK;
+    const int *v=style_values(profile);
+    return profile!=READER_STYLE_BOOK && v && !memcmp(v,preferences,sizeof(preferences));
+}
+static int current_style(void) {
+    if(book_default)return READER_STYLE_BOOK;
+    for(int i=1;i<READER_STYLE_COUNT+(int)saved_styles.count;i++)
+        if(active_style(i))return i;
+    return 1;
+}
+static void draw_presets(void) {
+    if(!reflowable) {
+        lumen_wrapped(28,199,544,114,word(
+            "Dieses Buch hat ein festes Seitenlayout. Unter Erweitert findest du die Bedienoptionen.",
+            "This book has a fixed layout. Its reading controls are under Advanced.",
+            "Ce livre a une mise en page fixe. Les commandes de lecture sont dans Avancé."),PAINT_BODY,4);
+        return;
+    }
+    for(int i=0;i<READER_STYLE_COUNT;i++) {
+        char id[16];snprintf(id,sizeof(id),"style-%d",i);
+        lumen_button_action(id,28+(i%2)*280,186+(i/2)*50,264,44,style_name(i),style_preview==i);
+    }
+    ui_paint_surface(28,348,544,228,16,255,170);
+    lumen_text(47,354,506,30,style_name(style_preview),PAINT_HEADING,-1,1);
+    char data[64];const int *v=style_values(style_preview);
+    if(v) {
+        style_encode(v,data);
+        lumen_cmd("reader_sample",60,389,480,167);
+        fputs(",\"text\":",stdout);lumen_json(data);
+        printf(",\"book_default\":%d}",style_preview==READER_STYLE_BOOK);
+    }
+    lumen_text(31,583,537,27,style_preview==READER_STYLE_BOOK ?
+        word("Beispiel · das Layout hängt vom Buch ab","Sample · the layout depends on the book",
+             "Exemple · la mise en page dépend du livre") : word("Leseprobe","Sample text","Exemple de lecture"),
+        PAINT_SECONDARY,-1,1);
+    if(active_style(style_preview))lumen_text(28,617,544,48,word("Aktiv","Active","Actif"),PAINT_HEADING,-1,1);
+    else lumen_button_action("apply-style",28,617,544,48,profile_pending ?
+        word("Wird angewendet …","Applying…","Application…") :
+        word("Anwenden","Apply preset","Appliquer le préréglage"),1);
+    if(saved_styles.count)
+        lumen_select_action("saved-styles",689,word("Eigene Vorlagen","My presets","Mes préréglages"),
+            style_preview>=READER_STYLE_COUNT ? style_name(style_preview) :
+            word("Auswählen","Choose","Choisir"));
+    else lumen_text(28,697,544,35,word("Eigene Vorlagen unter Erweitert speichern.",
+        "Save your own presets in Advanced.","Enregistrez vos préréglages dans Avancé."),PAINT_SECONDARY,-1,1);
 }
 static int choice_index(int id) {
     if(id==1)return preferences[id]-16;
@@ -143,23 +209,22 @@ static const char **choices(int id,int *count) {
 }
 static void draw_settings(void) {
     ui_paint_heading(word("Lesen","Reading","Lecture"),0);
-    if(!settings_page && reflowable)
-        lumen_select_action("reader-preset",111,word("Lesestil","Reading style","Style de lecture"),
-            word("Vorlagen","Presets","Préréglages"));
-    else lumen_text(30,113,540,35,settings_page ?
-        word("Abstände & Gesten","Spacing and gestures","Espacement et gestes") :
-        word("Schrift & Satz","Typography","Typographie"),PAINT_SECONDARY,-1,1);
-    for(int row=0;row<8 && settings_page*8+row<11;row++) {
-        int id=settings_page*8+row,y=(settings_page ? 155 : 175)+row*65,n=0;
+    const char *tabs[]={word("Vorlagen","Presets","Préréglages"),word("Erweitert","Advanced","Avancé")};
+    lumen_segments("reading-tab",28,128,544,44,tabs,2,settings_tab);
+    if(!settings_tab){draw_presets();return;}
+    const char *detail=!reflowable ? word("Bedienung","Reading controls","Commandes de lecture") :
+        settings_page ? word("Einzug & Bedienung","Indent & controls","Retrait et commandes") :
+        book_default ? word("Änderungen ersetzen das Buchlayout","Editing overrides the book layout",
+            "Les changements remplacent la mise en page du livre") :
+        word("Schrift & Satz","Typography","Typographie");
+    lumen_text(30,178,540,37,detail,PAINT_SECONDARY,-1,1);
+    int first=settings_page || !reflowable ? 7 : 0;
+    int end=!reflowable ? 10 : settings_page ? 11 : 7;
+    for(int id=first;id<end;id++) {
+        int y=221+(id-first)*63,n=0;
         const char **options=choices(id,&n);
-        char key[16];snprintf(key,sizeof(key),"setting-%d",id);
-        if(id==5 && !reflowable) {
-            lumen_text(30,y,544,48,word("Absatzabstand · nur für Fließtext",
-                "Paragraph spacing · reflowable books only","Espacement · livres à texte redistribuable"),PAINT_SECONDARY,0,1);
-        } else if(id==10 && !reflowable) {
-            lumen_text(30,y,544,48,word("Erstzeileneinzug · nur für Fließtext",
-                "First-line indent · reflowable books only","Retrait · livres à texte redistribuable"),PAINT_SECONDARY,0,1);
-        } else if(options) {
+        char key[24];snprintf(key,sizeof(key),"setting-%d",id);
+        if(options) {
             int selected=choice_index(id);
             lumen_select_action(key,y,setting_label(id),selected>=0 && selected<n ? options[selected] :
                 word("Individuell","Custom","Personnalisées"));
@@ -172,9 +237,57 @@ static void draw_settings(void) {
             snprintf(key,sizeof(key),"increase-%d",id);lumen_button_action(key,524,y,48,44,"+",0);
             ui_paint_text(443,y,81,44,value,PAINT_BODY);
         }
-        lumen_list_divider(28,y+58,572);
+        lumen_list_divider(28,y+56,572);
     }
-    lumen_pager(745,settings_page,2);
+    if(reflowable) {
+        lumen_button_action("save-style",28,684,544,48,
+            word("Als Vorlage speichern","Save as preset","Enregistrer un préréglage"),0);
+        lumen_pager(745,settings_page,2);
+    }
+}
+static void profile_notice(const char *de,const char *en,const char *fr) {
+    lumen_request("notify","",word(de,en,fr),0);
+}
+static void save_named_style(char *name) {
+    while(*name==' ')name++;
+    size_t length=strlen(name);
+    while(length && name[length-1]==' ')name[--length]=0;
+    if(!length || !lumen_reader_style_valid(preferences))return;
+    for(size_t i=0;i<length;i++)if((unsigned char)name[i]<32 || (unsigned char)name[i]==127)return;
+    for(unsigned i=0;i<saved_styles.count;i++) {
+        if(strcmp(saved_styles.items[i].name,name))continue;
+        profile_notice("Dieser Name ist bereits vergeben.","That preset name is already in use.",
+            "Ce nom de préréglage est déjà utilisé.");return;
+    }
+    if(saved_styles.count>=PRESET_LIMIT) {
+        profile_notice("Maximal 12 eigene Vorlagen.","You can keep up to 12 custom presets.",
+            "Vous pouvez conserver jusqu’à 12 préréglages.");return;
+    }
+    struct NamedStyle *item=&saved_styles.items[saved_styles.count++];
+    snprintf(item->name,sizeof(item->name),"%s",name);
+    memcpy(item->values,preferences,sizeof(item->values));
+    if(!app_state_save("reader-presets-v1",&saved_styles,sizeof(saved_styles))) {
+        memset(item,0,sizeof(*item));saved_styles.count--;
+        profile_notice("Vorlage konnte nicht gespeichert werden.","Could not save preset.",
+            "Impossible d’enregistrer le préréglage.");return;
+    }
+    settings_tab=0;style_preview=READER_STYLE_COUNT+(int)saved_styles.count-1;
+}
+static void open_saved_styles(void) {
+    const char *names[PRESET_LIMIT];
+    for(unsigned i=0;i<saved_styles.count;i++)names[i]=saved_styles.items[i].name;
+    if(saved_styles.count)lumen_select_anchored(names,(int)saved_styles.count,
+        style_preview>=READER_STYLE_COUNT ? style_preview-READER_STYLE_COUNT : -1,
+        PRESET_SELECT,"saved-styles");
+}
+static void apply_style(void) {
+    const int *v=style_values(style_preview);
+    if(!v || !reflowable || profile_pending)return;
+    char data[64];
+    profile_pending=1;profile_pending_book=style_preview==READER_STYLE_BOOK;
+    if(profile_pending_book)snprintf(data,sizeof(data),"book");
+    else {style_encode(v,data);memcpy(pending_controls,v+7,sizeof(pending_controls));}
+    request("profile",data,PRESET_APPLY);
 }
 static int wiki_only;
 static void context_open(const char *text,int lookup) {
@@ -388,12 +501,20 @@ static int activate(const char *id) {
         return 1;
     }
     if(view==SETTINGS) {
-        if(reflowable && !strcmp(id,"reader-preset")) {
-            lumen_select_anchored(reading_presets(),5,-1,21,id);
+        if(!settings_tab) {
+            int profile=index_for(id,"style-");
+            if(reflowable && profile>=0 && profile<READER_STYLE_COUNT)style_preview=profile;
+            else if(reflowable && !strcmp(id,"saved-styles"))open_saved_styles();
+            else if(reflowable && !strcmp(id,"apply-style"))apply_style();
+            return 1;
+        }
+        if(reflowable && !strcmp(id,"save-style")) {
+            lumen_request("input",word("Name der Vorlage","Preset name","Nom du préréglage"),"",PRESET_SAVE);
             return 1;
         }
         int index=index_for(id,"setting-");
-        if(index>=0) {
+        if(index>=0 && index<READER_STYLE_FIELDS) {
+            if(!reflowable && (index<7 || index>9))return 1;
             int count=0;const char **options=choices(index,&count);
             if(index==0)lumen_select_reader_fonts(options,count,preferences[0],10,id);
             else if(options && ((index!=5 && index!=10) || reflowable))
@@ -432,7 +553,7 @@ static int activate(const char *id) {
             else lumen_open("lumen.library");
         }
     } else if(chrome) {
-        if(!strcmp(id,"settings")){finish_preview(0);settings_page=0;show(SETTINGS);}
+        if(!strcmp(id,"settings")){finish_preview(0);settings_page=settings_tab=0;style_preview=current_style();show(SETTINGS);}
         else if(!strcmp(id,"contents")){finish_preview(0);show(CONTENTS);}
         else if(!strcmp(id,"book-search")){mention_state=0;search_begin();}
         else if(!strcmp(id,"previous"))preview(previewed_page()-1,0);
@@ -449,6 +570,14 @@ static int activate(const char *id) {
 static int input(const Input *in) {
     if(in->kind==INPUT_OPEN) {
         if(lumen_number("api"))private_preferences=!!lumen_number("reader_preferences");
+        if(!app_state_load("reader-presets-v1",&saved_styles,sizeof(saved_styles)) ||
+           saved_styles.count>PRESET_LIMIT)memset(&saved_styles,0,sizeof(saved_styles));
+        for(unsigned i=0;i<saved_styles.count;i++) {
+            struct NamedStyle *item=&saved_styles.items[i];
+            if(!item->name[0] || !memchr(item->name,0,sizeof(item->name)) || !lumen_reader_style_valid(item->values)) {
+                memset(&saved_styles,0,sizeof(saved_styles));break;
+            }
+        }
         int values[3];
         if(private_preferences && app_state_load("reader-controls",values,sizeof(values)) && valid_preferences(values)) {
             memcpy(preferences+7,values,sizeof(values));
@@ -475,19 +604,25 @@ static int input(const Input *in) {
             if(in->x>=0 && in->x<mention_count)mention_index=in->x;
             return 1;
         }
-        if(view==SETTINGS)settings_page=in->x;
+        if(view==SETTINGS){if(settings_tab && reflowable && in->x>=0 && in->x<2)settings_page=in->x;}
         else if(view==CONTENTS){list_page=in->x;contents();}
         else if(total && chrome)preview(in->x,0);
         else if(total)number("goto",in->x,1);
         return 1;
     }
-    if(in->kind==INPUT_SELECT && view==SETTINGS && reflowable && in->x==21 &&
-       in->y>=0 && in->y<5)number("preset",in->y,1);
-    if(in->kind==INPUT_SELECT && view==SETTINGS && in->x>=10 && in->x<=20 && in->y>=0) {
+    if(in->kind==INPUT_SELECT && view==SETTINGS && !settings_tab && in->x==PRESET_SELECT &&
+       in->y>=0 && in->y<(int)saved_styles.count)style_preview=READER_STYLE_COUNT+in->y;
+    if(in->kind==INPUT_SELECT && view==SETTINGS && settings_tab && in->x>=10 && in->x<=20 && in->y>=0) {
         int id=in->x-10,count=0;
-        if(choices(id,&count) && in->y<count && ((id!=5 && id!=10) || reflowable))
+        if(choices(id,&count) && in->y<count && (reflowable || (id>=7 && id<=9)))
             setting(id,id==1 ? in->y+16 : id==2 ? leading_sizes[in->y] : id==3 ? margin_sizes[in->y] :
                 id==5 ? paragraph_sizes[in->y] : in->y);
+    }
+    if(in->kind==INPUT_TEXT && in->x==PRESET_SAVE && view==SETTINGS && settings_tab && reflowable) {
+        char name[PRESET_NAME];
+        if(wire_bounded_string("text",name,sizeof(name)))save_named_style(name);
+        else profile_notice("Der Name ist zu lang.","The preset name is too long.","Le nom est trop long.");
+        return 1;
     }
     if(in->kind==INPUT_TEXT && in->x==91 && view==SEARCH) {
         char query[129];
@@ -506,6 +641,18 @@ static int input(const Input *in) {
     }
     if(in->kind==INPUT_SERVICE) {
         if(in->x==0)return 1;
+        if(in->x==PRESET_APPLY && profile_pending) {
+            profile_pending=0;
+            if(!in->y) {
+                profile_notice("Vorlage konnte nicht angewendet werden.","Could not apply preset.",
+                    "Impossible d’appliquer le préréglage.");return 1;
+            }
+            if(!profile_pending_book && private_preferences &&
+               app_state_save("reader-controls",pending_controls,sizeof(pending_controls))) {
+                memcpy(preferences+7,pending_controls,sizeof(pending_controls));
+                preferences_loaded=1;
+            }
+        }
         if(in->x==4 || in->x==5) {
             const char *message=!in->y ? word("Aktion fehlgeschlagen.","Action failed.","Échec de l’action.") :
                 in->x==4 ? word("Kopiert.","Copied.","Copié.") :
@@ -549,6 +696,7 @@ static int input(const Input *in) {
             page=lumen_number("page");total=lumen_number("total");
             book_minutes=lumen_number("book_minutes");chapter_minutes=lumen_number("chapter_minutes");
             lumen_string("title",title,sizeof(title));
+            book_default=!!lumen_number("book_default");
             int fields=private_preferences && preferences_loaded ? 7 : 10;
             for(int i=0;i<fields;i++){char key[24];snprintf(key,sizeof(key),"setting%d",i);preferences[i]=lumen_number(key);}
             preferences[10]=lumen_number("setting10");
@@ -574,7 +722,13 @@ static int input(const Input *in) {
             if(!*end && target>=1 && target<=total)preview((int)target-1,0);
             return 1;
         }
-        if(view==SETTINGS && !strcmp(id,"setting-7") && !strcmp(gesture,"changed") &&
+        if(view==SETTINGS && !strcmp(id,"reading-tab") && !strcmp(gesture,"selected") &&
+           lumen_string("text",value,sizeof(value)) && (value[0]=='0' || value[0]=='1') && !value[1]) {
+            settings_tab=value[0]-'0';
+            if(!settings_tab)style_preview=current_style();
+            return 1;
+        }
+        if(view==SETTINGS && settings_tab && !strcmp(id,"setting-7") && !strcmp(gesture,"changed") &&
            lumen_string("text",value,sizeof(value)) && (value[0]=='0' || value[0]=='1') && !value[1]) {
             setting(7,value[0]-'0');return 1;
         }

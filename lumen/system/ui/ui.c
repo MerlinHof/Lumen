@@ -1016,6 +1016,9 @@ static void position_signature(int *v) {
     v[4] = options[OPT_ALIGN];
     v[5] = options[OPT_LETTERSPACE];
     v[6] = 3000 + 32 * options[OPT_PARAGRAPH_INDENT] + options[OPT_PARAGRAPH];
+    if(options[OPT_READER_BOOK_DEFAULT] && engine_reflowable()) {
+        memset(v,0,6*sizeof(*v));v[6]=4000;
+    }
 }
 static void save_anchor(const Book *book, int page, int bookmark) {
     ReaderPosition p;
@@ -1075,28 +1078,35 @@ void ui_save(void) {
     }
     library_settings_save();
 }
-static int reader_layout[8], reader_layout_valid;
-static void current_layout(int values[8]) {
+static int reader_layout[9], reader_layout_valid;
+static void current_layout(int values[9]) {
     ReaderPreferences p = preferences_reader();
-    int v[8] = {p.size, p.leading, p.margin, p.font, p.alignment, p.letterspace, p.paragraph, p.indent};
+    int v[9] = {p.size, p.leading, p.margin, p.font, p.alignment, p.letterspace, p.paragraph, p.indent, p.book_default};
+    if(p.book_default)memset(v,0,8*sizeof(*v));
     memcpy(values, v, sizeof(v));
 }
 static void apply_reading_settings(void) {
     library_settings_save();
     if (current < 0 || !engine_count())
         return;
-    int next[8];
+    int next[9];
     current_layout(next);
     if (reader_layout_valid && !memcmp(reader_layout, next, sizeof(next)))
         return;
     reader_ui.layout_epoch++;
     ReaderPreferences p = preferences_reader();
     engine_options(p.font, p.alignment, p.letterspace, p.paragraph, p.indent);
+    engine_book_default(p.book_default);
     page = engine_relayout(p.size, p.leading, p.margin, page);
     memcpy(reader_layout, next, sizeof(next));
     reader_layout_valid = 1;
     reader_ui.chapter_count = engine_outline(reader_ui.chapters, 256);
-    library_progress(&library[current], page, engine_count());
+    reader_ui.selecting=0;selection_release=0;
+    Book *book=&library[current];
+    for(int i=0;i<book->bookmark_count;i++)
+        book->bookmarks[i]=restore_anchor(book,book->bookmarks[i],i);
+    library_progress(book,page,engine_count());
+    save_anchor(book,page,-1);
 }
 static int pending_document=-1, pending_visible, defer_documents;
 static int pending_has_position;
@@ -1155,6 +1165,7 @@ static int open_document_now(int index) {
         if(access(cover,R_OK))engine_thumbnail_hd(readerpath,cover);
         b->protected_format=0;
     }
+    engine_book_default(options[OPT_READER_BOOK_DEFAULT]);
     if (!engine_open(readerpath, settings.size, settings.leading, settings.margin)) {
         selected = -1;
         ui_message("Dieses Buch konnte nicht geöffnet oder dargestellt werden.");
@@ -1253,6 +1264,7 @@ static int refresh_status(int force) {
     return warned;
 }
 #include "author_label.h"
+static int reader_style_parse(const char *data,int values[READER_STYLE_FIELDS]);
 #include "document_surface.h"
 static int centered_lines(int x, int y, int width, const char *text, const Font *font, int limit) {
     int row = 0;

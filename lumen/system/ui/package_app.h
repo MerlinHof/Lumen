@@ -607,6 +607,10 @@ static void package_paint_frame_mode(const char *text,int mode) {
             package_pointer.x=x;package_pointer.y=y;package_pointer.w=w;package_pointer.h=h;
             package_pointer.owner=app_process_owner();
         }
+        else if(!strcmp(type,"reader_sample") && mode==PACKAGE_PAINT_FOREGROUND &&
+                active_app()==document_provider() && w==READER_SAMPLE_W && h==READER_SAMPLE_H) {
+            document_style_sample(x,y,package_value(&j,item,"book_default")==1,label);
+        }
         else if(!strcmp(type,"document_page") && active_app()==document_provider()) {
             package_document_visible=1;
             reader_ui.reader_chrome=!!package_value(&j,item,"chrome");

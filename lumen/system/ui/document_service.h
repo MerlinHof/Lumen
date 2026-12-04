@@ -16,15 +16,10 @@ static int reader_value(int id) {
     }
 }
 static int reader_set_value(int id,int value) {
-    if(id==10) {
-        if(value<0 || value>2 || (engine_count() && !engine_reflowable()))return 0;
-        options[OPT_PARAGRAPH_INDENT]=value;
-        apply_reading_settings();
-        return 1;
-    }
-    static const int low[]={0,16,110,0,0,0,0};
-    static const int high[]={4,34,190,30,1,READER_PARAGRAPH_AUTO,20};
-    if(id<0 || id>=7 || value<low[id] || value>high[id])return 0;
+    if(!lumen_reader_setting_valid(id,value))return 0;
+    int controls=id>=7 && id<=9;
+    if(!controls && engine_count() && !engine_reflowable())return 0;
+    if(!controls)options[OPT_READER_BOOK_DEFAULT]=0;
     switch(id) {
     case 0:options[OPT_FONT]=value;break;
     case 1:settings.size=value;break;
@@ -33,9 +28,36 @@ static int reader_set_value(int id,int value) {
     case 4:options[OPT_ALIGN]=value;break;
     case 5:options[OPT_PARAGRAPH]=value;break;
     case 6:options[OPT_LETTERSPACE]=value;break;
+    case 7:options[OPT_SWIPE]=value;break;
+    case 8:options[OPT_TAP]=value;break;
+    case 9:options[OPT_PROGRESS]=value!=5;break;
+    case 10:options[OPT_PARAGRAPH_INDENT]=value;break;
     }
     apply_reading_settings();
     return 1;
+}
+static int reader_style_parse(const char *data,int values[READER_STYLE_FIELDS]) {
+    for(int i=0;i<READER_STYLE_FIELDS;i++) {
+        char *end;
+        long value=strtol(data,&end,10);
+        if(data==end || value<0 || value>190 || !lumen_reader_setting_valid(i,(int)value))
+            return 0;
+        values[i]=(int)value;
+        if(i==READER_STYLE_FIELDS-1)return *end==0;
+        if(*end!=' ')return 0;
+        data=end+1;
+    }
+    return 0;
+}
+static void reader_style_apply(const int *v) {
+    options[OPT_READER_BOOK_DEFAULT]=!v;
+    if(v) {
+        options[OPT_FONT]=v[0];settings.size=v[1];settings.leading=v[2];settings.margin=v[3];
+        options[OPT_ALIGN]=v[4];options[OPT_PARAGRAPH]=v[5];options[OPT_LETTERSPACE]=v[6];
+        options[OPT_SWIPE]=v[7];options[OPT_TAP]=v[8];options[OPT_PROGRESS]=v[9]!=5;
+        options[OPT_PARAGRAPH_INDENT]=v[10];
+    }
+    apply_reading_settings();
 }
 typedef struct {int count,complete;DocumentMention matches[DOCUMENT_MENTION_LIMIT];} DocumentExcerpt;
 static struct {pid_t child;int fd,action,whole_book;int64_t due;size_t received;DocumentExcerpt result;} document_excerpt={.fd=-1};
@@ -150,23 +172,21 @@ static int package_document(const char *operation,const char *data,int action) {
         document_preview_highlight=!strcmp(operation,"preview_match");
         return package_acknowledge(action,1);
     }
-    if(!strcmp(operation,"preset")) {
-        /* Apply the profile as a single transaction: one save and repagination. */
-        static const int presets[5][8]={
-            /* font, size, leading, margin, align, paragraph, letter space, indent */
-            {0,22,145,12,1, 4,0,1},
-            {1,22,155,12,0,16,0,0},
-            {0,19,120, 6,1, 4,0,1},
-            {1,31,175,24,0,18,4,0},
-            {0,26,145,12,0,READER_PARAGRAPH_AUTO,0,0}
-        };
+    if(!strcmp(operation,"profile")) {
+        int values[READER_STYLE_FIELDS];
+        if(current<0 || !engine_reflowable())return package_acknowledge(action,0);
+        if(!strcmp(data,"book"))reader_style_apply(NULL);
+        else if(reader_style_parse(data,values))reader_style_apply(values);
+        else return package_acknowledge(action,0);
+    } else if(!strcmp(operation,"preset")) {
+        /* Compatible with an older installed Reader package. */
+        static const int styles[]={2,3,4,5,1};
         if(data[0]<'0' || data[0]>'4' || data[1] ||
            current<0 || !engine_reflowable())return package_acknowledge(action,0);
-        const int *p=presets[data[0]-'0'];
-        options[OPT_FONT]=p[0];settings.size=p[1];settings.leading=p[2];settings.margin=p[3];
-        options[OPT_ALIGN]=p[4];options[OPT_PARAGRAPH]=p[5];
-        options[OPT_LETTERSPACE]=p[6];options[OPT_PARAGRAPH_INDENT]=p[7];
-        apply_reading_settings();
+        int values[READER_STYLE_FIELDS];
+        memcpy(values,lumen_reader_styles[styles[data[0]-'0']],sizeof(values));
+        for(int i=7;i<=9;i++)values[i]=reader_value(i);
+        reader_style_apply(values);
     } else if(!strcmp(operation,"setting")) {
         int field,value;char tail;
         if(sscanf(data,"%d %d %c",&field,&value,&tail)!=2 || !reader_set_value(field,value))
@@ -228,7 +248,8 @@ static int package_document(const char *operation,const char *data,int action) {
                 reading_minutes(total),reading_minutes(end));
     }
     fprintf(out,",\"reflowable\":%d",!engine_count() || engine_reflowable());
-    for(int i=0;i<11;i++)fprintf(out,",\"setting%d\":%d",i,reader_value(i));
+    fprintf(out,",\"book_default\":%d",options[OPT_READER_BOOK_DEFAULT]);
+    for(int i=0;i<READER_STYLE_FIELDS;i++)fprintf(out,",\"setting%d\":%d",i,reader_value(i));
     if(!strcmp(operation,"contents") && total>0) {
         int category,list_page;char tail;
         if(sscanf(data,"%d %d %c",&category,&list_page,&tail)==2 && category>=0 &&

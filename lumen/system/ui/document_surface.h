@@ -172,3 +172,24 @@ static int document_surface(void) {
     rect(0, 744, 600, 56, 255);
     return 0;
 }
+
+static void document_style_sample(int x,int y,int book_default,const char *profile) {
+    static struct {
+        int valid,book_default,language,values[READER_STYLE_FIELDS];
+        unsigned char pixels[READER_SAMPLE_W*READER_SAMPLE_H];
+    } sample;
+    if(x<0 || x>WIDTH-READER_SAMPLE_W || y<STATUS_HEIGHT || y>HEIGHT-READER_SAMPLE_H)
+        return;
+    int values[READER_STYLE_FIELDS],language=options[OPT_LANGUAGE];
+    if(!reader_style_parse(profile,values) || language<0 || language>2)return;
+    if(!sample.valid || sample.book_default!=book_default || sample.language!=language ||
+       memcmp(sample.values,values,sizeof(values))) {
+        sample.valid=engine_reader_sample(values,book_default,language,sample.pixels);
+        sample.book_default=book_default;sample.language=language;
+        memcpy(sample.values,values,sizeof(values));
+    }
+    if(!sample.valid)return;
+    /* This frame is composited before the overall light/dark transform. */
+    for(int row=0;row<READER_SAMPLE_H;row++)
+        memcpy(ui_pixels+(y+row)*WIDTH+x,sample.pixels+row*READER_SAMPLE_W,READER_SAMPLE_W);
+}

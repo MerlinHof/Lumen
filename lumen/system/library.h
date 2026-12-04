@@ -59,6 +59,7 @@ enum {
     OPT_LOCK_DATE,
     OPT_PARAGRAPH_INDENT,
     OPT_LOW_BATTERY_WARNINGS,
+    OPT_READER_BOOK_DEFAULT,
     OPT_COUNT
 };
 extern int options[OPT_COUNT];

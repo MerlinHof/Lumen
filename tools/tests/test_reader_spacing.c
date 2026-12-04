@@ -2,6 +2,7 @@
 #include "../../lumen/system/preferences.h"
 #include <assert.h>
 #include <stdio.h>
+#include <string.h>
 
 static TextRect locate(const char *text) {
     TextSelection hit;
@@ -27,6 +28,21 @@ int main(int argc,char **argv) {
     assert(engine_relayout(26,145,12,0)==0);
     TextRect custom_a=locate("First"),custom_b=locate("Second");
     assert(custom_a.x0>styled_a.x0+10 && custom_b.y0-custom_a.y0>plain_gap+8);
+    static unsigned char first[READER_SAMPLE_W*READER_SAMPLE_H],second[sizeof(first)];
+    assert(engine_reader_sample(lumen_reader_styles[1],0,1,first));
+    assert(engine_reader_sample(lumen_reader_styles[5],0,1,second));
+    unsigned ink1=0,ink2=0;
+    for(size_t i=0;i<sizeof(first);i++){ink1+=first[i]<120;ink2+=second[i]<120;}
+    assert(ink1>200 && ink2>200 && memcmp(first,second,sizeof(first)));
+    assert(locate("First").x0==custom_a.x0);
+    engine_book_default(1);
+    assert(engine_relayout(34,190,30,0)==0);
+    TextRect native_a=locate("First"),native_b=locate("Second");
+    assert(native_a.x0!=custom_a.x0 && native_b.y0-native_a.y0<plain_gap);
+    assert(engine_open(argv[2],16,120,0));
+    assert(locate("First").x0==native_a.x0 && locate("Second").y0==native_b.y0);
+    engine_book_default(0);
+    assert(engine_relayout(26,145,12,0)==0 && locate("First").x0==custom_a.x0);
     engine_shutdown();
-    puts("PASS Reader paragraph defaults, explicit publisher zero spacing and indentation, and user overrides.");
+    puts("PASS Reader paragraph defaults, explicit publisher zero spacing and indentation, user overrides, isolated sample previews, and Book Default.");
 }

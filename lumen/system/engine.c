@@ -13,6 +13,7 @@
 #include <unistd.h>
 static fz_context *ctx;
 static int preferred_font, preferred_align, preferred_spacing, preferred_paragraph = READER_PARAGRAPH_AUTO, preferred_indent;
+static int preferred_book_default;
 static fz_document *doc;
 static fz_stext_page *selection_text;
 static int selection_number = -1;
@@ -77,11 +78,16 @@ int engine_metadata(const char *path, char *title, size_t nt, char *author, size
     }
     return ok;
 }
-static void style(int leading, int margin) {
+static void style_document(fz_document *target,int font,int align,int spacing,
+                           int paragraph,int indent,int leading,int margin,int book_default) {
+    if(book_default) {
+        fz_style_document(ctx,target,1,NULL);
+        return;
+    }
     char css[2048], paragraph_css[96]="";
-    if (preferred_paragraph != READER_PARAGRAPH_AUTO)
+    if (paragraph != READER_PARAGRAPH_AUTO)
         snprintf(paragraph_css, sizeof(paragraph_css),
-                 "margin-top:0 !important; margin-bottom:%dpx !important;", preferred_paragraph);
+                 "margin-top:0 !important; margin-bottom:%dpx !important;", paragraph);
     snprintf(css, sizeof(css),
              "%s@page { margin: %dpx !important; } "
              "html, body { margin:0 !important; padding:0 !important; } "
@@ -91,14 +97,63 @@ static void style(int leading, int margin) {
              "p { orphans:2; widows:2; %s %s } "
              "em, i { font-style:italic !important; } strong, b { font-weight:bold !important; } "
              "img { max-width:100%%; height:auto; }",
-             preferred_paragraph == READER_PARAGRAPH_AUTO ? "/* lumen-reader-auto-spacing */" : "",
+             paragraph == READER_PARAGRAPH_AUTO ? "/* lumen-reader-auto-spacing */" : "",
              margin,
-             lumen_reader_font_css(preferred_font),
-             leading / 100.0, preferred_align ? "justify" : "left", preferred_spacing / 10.0,
+             lumen_reader_font_css(font),
+             leading / 100.0, align ? "justify" : "left", spacing / 10.0,
              paragraph_css,
-             preferred_indent==1 ? "text-indent:1em !important;" :
-             preferred_indent==2 ? "text-indent:2em !important;" : "");
-    fz_style_document(ctx, doc, 1, css);
+             indent==1 ? "text-indent:1em !important;" :
+             indent==2 ? "text-indent:2em !important;" : "");
+    fz_style_document(ctx,target,1,css);
+}
+static void style(int leading,int margin) {
+    style_document(doc,preferred_font,preferred_align,preferred_spacing,preferred_paragraph,
+                   preferred_indent,leading,margin,preferred_book_default);
+}
+void engine_book_default(int enabled) {preferred_book_default=!!enabled;}
+int engine_reader_sample(const int values[11],int book_default,int language,unsigned char *pixels) {
+    static const char *const markup[]={
+        "<p>Am Morgen lag das Tal still. Durch das offene Fenster strich kühle Luft, und irgendwo begann ein Vogel zu singen.</p><p>Auf dem Weg zum See schimmerte das Gras.</p>",
+        "<p>The valley was quiet in the morning. Cool air drifted through the open window, and somewhere a bird began to sing.</p><p>On the way to the lake, the grass shimmered.</p>",
+        "<p>Au matin, la vallée était calme. L’air frais entrait par la fenêtre ouverte et, quelque part, un oiseau se mit à chanter.</p><p>En allant vers le lac, l’herbe brillait.</p>"
+    };
+    if(!ctx || !lumen_reader_style_valid(values) || language<0 || language>2)return 0;
+    char html[1024];
+    int length=snprintf(html,sizeof(html),"<html xmlns=\"http://www.w3.org/1999/xhtml\"><head>"
+        "<meta charset=\"utf-8\"/><style>p{margin:0 0 .45em;} body{font-size:23px;} @page{margin:14px;}</style>"
+        "</head><body>%s</body></html>",markup[language]);
+    if(length<=0 || length>=(int)sizeof(html))return 0;
+    /* A sandboxed, in-memory sample, separate from the active book and its caches. */
+    fz_stream *stream=NULL;
+    fz_document *sample=NULL;
+    fz_page *p=NULL;
+    fz_pixmap *pix=NULL;
+    fz_device *dev=NULL;
+    int ok=0;
+    fz_var(stream);fz_var(sample);fz_var(p);fz_var(pix);fz_var(dev);fz_var(ok);
+    fz_try(ctx) {
+        stream=fz_open_memory(ctx,(const unsigned char *)html,(size_t)length);
+        sample=fz_open_document_with_stream(ctx,"xhtml",stream);
+        style_document(sample,values[0],values[4],values[6],values[5],values[10],
+                       values[2],values[3],book_default);
+        float scale=.82f;
+        fz_layout_document(ctx,sample,READER_SAMPLE_W/scale,(READER_SAMPLE_H+38)/scale,
+                           book_default ? FZ_DEFAULT_LAYOUT_EM : values[1]);
+        p=fz_load_page(ctx,sample,0);
+        pix=fz_new_pixmap_with_data(ctx,fz_device_gray(ctx),READER_SAMPLE_W,READER_SAMPLE_H,NULL,
+                                    0,READER_SAMPLE_W,pixels);
+        fz_clear_pixmap_with_value(ctx,pix,255);
+        dev=fz_new_draw_device(ctx,fz_identity,pix);
+        fz_run_page(ctx,p,dev,fz_scale(scale,scale),NULL);
+        fz_close_device(ctx,dev);
+        ok=1;
+    }
+    fz_always(ctx) {
+        fz_drop_device(ctx,dev);fz_drop_pixmap(ctx,pix);fz_drop_page(ctx,p);
+        fz_drop_document(ctx,sample);fz_drop_stream(ctx,stream);
+    }
+    fz_catch(ctx) {ok=0;}
+    return ok;
 }
 int engine_open(const char *path, int size, int leading, int margin) {
     engine_close();
@@ -111,7 +166,7 @@ int engine_open(const char *path, int size, int leading, int margin) {
                      "Dieses Buch benötigt ein Passwort oder ist geschützt.");
         reflow = fz_is_document_reflowable(ctx, doc);
         style(leading, margin);
-        fz_layout_document(ctx, doc, 544, 728, (float)size);
+        fz_layout_document(ctx, doc, 544, 728, preferred_book_default && reflow ? FZ_DEFAULT_LAYOUT_EM : (float)size);
         count = fz_count_pages(ctx, doc);
         if (count <= 0)
             fz_throw(ctx, FZ_ERROR_FORMAT, "Keine lesbaren Seiten gefunden.");
@@ -135,7 +190,7 @@ int engine_relayout(int size, int leading, int margin, int oldpage) {
     int page = oldpage;
     fz_try(ctx) {
         style(leading, margin);
-        fz_layout_document(ctx, doc, 544, 728, (float)size);
+        fz_layout_document(ctx, doc, 544, 728, preferred_book_default && reflow ? FZ_DEFAULT_LAYOUT_EM : (float)size);
         count = fz_count_pages(ctx, doc);
         if (anchored)
             page = engine_restore(&position);

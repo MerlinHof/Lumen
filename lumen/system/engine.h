@@ -33,6 +33,9 @@ const char *engine_error(void);
 int engine_image_fit(const char *path, const char *output, int width, int height);
 int engine_photo_thumbnail(const char *, const char *);
 int engine_image_thumbnail(const char *path, const char *output);
+void engine_book_default(int enabled);
+enum { READER_SAMPLE_W=480, READER_SAMPLE_H=167 };
+int engine_reader_sample(const int values[11], int book_default, int language, unsigned char *pixels);
 void engine_options(int font, int align, int letterspace, int paragraph, int indent);
 #include "contracts.h"
 typedef struct {

@@ -801,7 +801,9 @@ frames,reader_state=app_session('lumen.reader',[
     tap(400,380),tap(300,70),component("contents"),
     dict(event='service',action=2,ok=1,title='Sample document',page=1,total=7,count=1,
          position0=2,label0='Chapter 1'),
-    component("entry-0"),tap(300,70),component("settings"),component("setting-3"),
+    component("entry-0"),tap(300,70),component("settings"),
+    dict(event='service',action=1,ok=1,title='Sample document',page=1,total=7,reflowable=1,setting7=1),
+    component('reading-tab','selected','1'),component("setting-3"),
     dict(event='select',action=13,value=3),
     dict(event='service',action=1,ok=1,title='Sample document',page=0,total=7,reflowable=1,setting3=24),
     dict(event='page',page=1),component("setting-10"),dict(event='select',action=20,value=1),
@@ -830,16 +832,34 @@ selection,_=app_session('lumen.reader',[
 assert any(f.get('operation')=='mentions' for f in selection)
 print('PASS packaged Reader document surface, page navigation, contents and preferences.')
 
-styles,_=app_session('lumen.reader',[
-    dict(event='service',action=1,ok=1,title='Style sample',page=1,total=7,reflowable=1,setting2=145),
-    tap(300,70),component('settings'),component('setting-2'),dict(event='select',action=12,value=2),
+style_fixture=dict(event='service',action=1,ok=1,title='Style sample',page=1,total=7,reflowable=1,
+    setting0=1,setting1=28,setting2=145,setting3=12,setting4=0,
+    setting5=25,setting6=4,setting7=1,setting8=1,setting9=3,setting10=2)
+styles,preset_state=app_session('lumen.reader',[
+    style_fixture,tap(300,70),component('settings'),component('style-0'),
+    component('apply-style'),dict(style_fixture,action=8,book_default=1),
+    component('reading-tab','selected','1'),component('setting-2'),dict(event='select',action=12,value=2),
     component('setting-5'),dict(event='select',action=15,value=0),
-    component('reader-preset'),dict(event='select',action=21,value=4)])
+    dict(style_fixture,setting2=170),
+    component('save-style'),dict(event='text',action=92,text='Night reading')],profile='reader-presets-909')
 assert any(f.get('operation')=='setting' and f.get('text')=='2 170' for f in styles)
 assert any(f.get('operation')=='setting' and f.get('text')=='5 25' for f in styles)
-assert any(f.get('operation')=='preset' and f.get('text')=='4' for f in styles)
-assert any(f.get('anchor')=='reader-preset' and len(f.get('options',[]))==5 for f in styles)
-print('PASS Reader spacing choices and named presets.')
+assert [f.get('text') for f in styles if f.get('operation')=='profile']==['book']
+assert any(c.get('type')=='reader_sample' and c.get('book_default')==1 for f in styles for c in f.get('ui',[]))
+assert b'Night reading' in (preset_state/'reader-presets-v1').read_bytes()
+again,_=app_session('lumen.reader',[
+    dict(style_fixture,setting1=23),tap(300,70),component('settings'),
+    component('style-4'),component('saved-styles'),dict(event='select',action=22,value=0),
+    component('apply-style'),dict(style_fixture,action=8,setting2=170)],profile='reader-presets-909')
+assert any(f.get('anchor')=='saved-styles' and 'Night reading' in f.get('options',[]) for f in again)
+assert [f.get('text') for f in again if f.get('operation')=='profile']==['1 28 170 12 0 25 4 1 1 3 2']
+assert (preset_state/'reader-controls').read_bytes()==struct.pack('=iii',1,1,3)
+pdf_ui,_=app_session('lumen.reader',[dict(style_fixture,reflowable=0),tap(300,70),component('settings'),
+    component('style-2'),component('apply-style'),component('reading-tab','selected','1')],profile='reader-fixed-layout')
+assert not any(f.get('operation')=='profile' for f in pdf_ui)
+assert any(c.get('id')=='setting-7' for f in pdf_ui for c in f.get('ui',[]))
+assert not any(c.get('id') in ('save-style','setting-2') for f in pdf_ui for c in f.get('ui',[]))
+print('PASS Reader Presets, live sample navigation, Advanced, persistent named profile and fixed-layout controls.')
 
 flip_events,_=app_session('lumen.reader',[
     dict(event='service',action=1,ok=1,title='Book fixture',total=7,page=3),tap(300,70),
