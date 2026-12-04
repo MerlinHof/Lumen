@@ -814,7 +814,7 @@ frames,reader_state=app_session('lumen.reader',[
     dict(event='select',action=13,value=3),
     dict(event='service',action=1,ok=1,title='Sample document',page=0,total=7,reflowable=1,setting3=24),
     component("setting-10"),dict(event='select',action=20,value=1),
-    component('reading-tab','selected','0'),dict(event='select',action=19,value=2)])
+    component('reading-tab','selected','0'),component('footer-percent','changed','1')])
 first_frame=next(f for f in frames if 'ui' in f)
 assert not first_frame['ready'] and not first_frame['ui']
 assert not any(c.get('id') in ('resume','library') for f in frames for c in f.get('ui',[]))
@@ -827,7 +827,7 @@ assert any(f.get('operation')=='setting' and f.get('text')=='10 1' for f in fram
 for label in ('Tiny','Small','Medium','Large'):
     assert any(label in json.dumps(f,ensure_ascii=False) for f in frames), label
 
-assert struct.unpack('=iii',(reader_state/'reader-controls').read_bytes())==(1,0,2)
+assert struct.unpack('=i',(reader_state/'reader-footer-v1').read_bytes())==(7,)
 opening,_=app_session('lumen.reader',[
     dict(event='intent',operation='open',text=''),
     dict(event='service',action=1,ok=1,title='Opened book',total=7)])
@@ -849,10 +849,10 @@ styles,preset_state=app_session('lumen.reader',start_style+[
     component('delete-style'),component('confirm-style-delete'),
     component('reading-tab','selected','2'),component('setting-2'),dict(event='select',action=12,value=2),
     component('setting-5'),dict(event='select',action=15,value=0),
-    dict(style_fixture,setting2=170),
+    dict(style_fixture,setting2=170,setting5=24),
     component('save-style'),dict(event='text',action=92,text='Night reading')],profile='reader-presets-9010')
 assert any(f.get('operation')=='setting' and f.get('text')=='2 170' for f in styles)
-assert any(f.get('operation')=='setting' and f.get('text')=='5 25' for f in styles)
+assert any(f.get('operation')=='setting' and f.get('text')=='5 24' for f in styles)
 assert [f.get('text') for f in styles if f.get('operation')=='profile']==['book']
 assert any(c.get('type')=='reader_sample' and c.get('book_default')==1 for f in styles for c in f.get('ui',[]))
 assert b'Night reading' in (preset_state/'reader-presets-v1').read_bytes()
@@ -861,7 +861,7 @@ again,_=app_session('lumen.reader',[
     component('preset-select'),dict(event='select',action=22,value=6),
     dict(style_fixture,action=8,setting2=170)],profile='reader-presets-9010')
 assert any(f.get('anchor')=='preset-select' and f.get('options',[])[-1]=='Night reading' for f in again)
-assert [f.get('text') for f in again if f.get('operation')=='profile']==['1 28 170 12 0 25 4 1 1 3 2']
+assert [f.get('text') for f in again if f.get('operation')=='profile']==['1 28 170 12 0 24 4 1 1 3 2']
 assert not (preset_state/'reader-controls').exists()  # Typography must not restore General controls.
 deleted,_=app_session('lumen.reader',[
     dict(style_fixture,setting2=170),tap(300,70),component('settings'),component('reading-tab','selected','1'),
@@ -885,7 +885,7 @@ assert not any(f.get('operation')=='profile' for f in manage)
 
 builtin,_=app_session('lumen.reader',start_style+[
     component('preset-select'),dict(event='select',action=22,value=5)],profile='reader-builtins-9010')
-assert [f.get('text') for f in builtin if f.get('operation')=='profile']==['1 32 170 24 0 18 4 1 1 3 0']
+assert [f.get('text') for f in builtin if f.get('operation')=='profile']==['1 34 170 24 0 48 4 1 1 3 0']
 pdf_ui,_=app_session('lumen.reader',[dict(style_fixture,reflowable=0),tap(300,70),component('settings'),
     component('reading-tab','selected','1'),component('preset-select'),dict(event='select',action=22,value=1),
     component('reading-tab','selected','2'),component('reading-tab','selected','0')],profile='reader-fixed-layout')
@@ -896,48 +896,81 @@ assert any(c.get('id')=='reading-tab' and c.get('labels')==['General','Presets',
     for f in pdf_ui for c in f.get('ui',[]))
 polished,state_dir=app_session('lumen.reader',start_style+[
     component('preset-select'),dict(event='select',action=22,value=1),
-    dict(style_fixture,action=8,setting0=0,setting1=26,setting5=8,setting6=0,setting10=0),
+    dict(style_fixture,action=8,setting0=0,setting1=26,setting5=24,setting6=0,setting10=0),
     component('reading-tab','selected','2'),
-    component('setting-5'),dict(event='select',action=15,value=4),
-    dict(style_fixture,setting0=0,setting1=26,setting5=12,setting6=0,setting10=0),
+    component('setting-1'),dict(event='select',action=11,value=4),
+    component('setting-5'),dict(event='select',action=15,value=1),
+    dict(style_fixture,setting0=0,setting1=26,setting5=36,setting6=0,setting10=0),
     component('save-style'),dict(event='text',action=92,text='Balanced plus'),
     component('reading-tab','selected','0'),component('setting-8'),dict(event='select',action=18,value=2),
-    component('setting-9'),dict(event='select',action=19,value=1),
-    component('reading-clock','changed','1'),dict(event='back'),
+    component('footer-arrows','changed','1'),
+    component('footer-clock','changed','1'),dict(event='back'),
     tap(100,400),tap(500,400),tap(300,400),component('dismiss-preview'),dict(event='tick')
 ],profile='reader-91-test')
 ops=[(f.get('operation'),f.get('text')) for f in polished if f.get('service')=='document']
-assert ('profile','0 26 145 12 0 8 0 1 1 3 0') in ops and ('setting','5 12') in ops,ops
+assert ('profile','0 26 145 12 0 24 0 1 1 3 0') in ops and ('setting','5 36') in ops and ('setting','1 26') in ops,ops
+assert any(f.get('anchor')=='setting-1' and f.get('options')==[
+    'Tiny · 16','Extra small · 18','Small · 20','Normal · 23','Big · 26','Extra big · 30','Huge · 34'] for f in polished)
+assert any(f.get('anchor')=='setting-5' and f.get('options')==[
+    'Small · 24 px','Medium · 36 px','High · 48 px'] for f in polished)
 assert ('tap','100 400 -1') in ops and ('tap','500 400 1') in ops
 assert not any(op=='tap' and data.startswith('300 400') for op,data in ops)
 assert any(c.get('text')=='Starting style: Balanced' for f in polished for c in f.get('ui',[]))
-assert any(c.get('type')=='pager' and c.get('preview')==1 for f in polished for c in f.get('ui',[]))
+assert any(c.get('type')=='icon' and c.get('y')==558 for f in polished for c in f.get('ui',[]))
 assert any(0<f.get('tick',0)<=60000 and f.get('fullscreen') for f in polished)
-assert struct.unpack('=iii',(state_dir/'reader-controls').read_bytes())==(1,2,1)
-assert (state_dir/'reader-clock-v1').read_bytes()==struct.pack('=i',1)
+assert struct.unpack('=iii',(state_dir/'reader-controls').read_bytes())==(1,2,3)
+assert (state_dir/'reader-footer-v1').read_bytes()==struct.pack('=i',97)
 assert b'Balanced plus' in (state_dir/'reader-presets-v1').read_bytes()
 tap_layouts,_=app_session('lumen.reader',[style_fixture,tap(300,70),component('settings'),
     component('setting-8'),dict(event='select',action=18,value=3),
-    component('setting-9'),dict(event='select',action=19,value=7),
+    component('footer-chapter','changed','1'),
     dict(event='back'),tap(100,400),tap(500,400),tap(300,400),component('settings'),
     component('setting-8'),dict(event='select',action=18,value=4),
-    component('setting-9'),dict(event='select',action=19,value=3),
-    component('setting-9'),dict(event='select',action=19,value=5),
+    component('footer-pages','changed','0'),
+    component('footer-chapter','changed','0'),
     dict(event='back'),tap(100,400),tap(550,400),tap(300,30),
     component('dismiss-preview'),tap(300,760)],profile='reader-tap-map-911')
 assert [f.get('text') for f in tap_layouts if f.get('operation')=='tap']==[
     '100 400 -1','500 400 1','100 400 1','550 400 -1']
 assert any({'Edge turns','Left-handed'} <= set(f.get('options',[])) for f in tap_layouts)
-assert any('None' in f.get('options',[]) for f in tap_layouts)
+assert any(f.get('options',[])[0]=='Default' for f in tap_layouts if f.get('anchor')=='setting-8')
 for mode in (3,4):
     assert any(c.get('type')=='reader_tap_map' and c.get('layout')==mode for f in tap_layouts for c in f.get('ui',[]))
 assert any(c.get('text')=='12 minutes left in chapter' and c.get('ink')==0
            for f in tap_layouts for c in f.get('ui',[]))
-assert any(c.get('text')=='42 / 120' and c.get('ink')==0 and c.get('x')==380
+assert any(c.get('text')=='42 / 120' and c.get('ink')==0 and c.get('y')==558
            for f in tap_layouts for c in f.get('ui',[]))
-assert any(c.get('text')=='No progress indicator' and c.get('ink')==0
+assert any(c.get('text')=='No footer items' and c.get('ink')==0
            for f in tap_layouts for c in f.get('ui',[]))
-print('PASS Reader settings tabs, instant preset application, persistence and protected deletion.')
+all_footer_ids=['footer-pages','footer-bar','footer-percent','footer-chapter',
+                'footer-book','footer-arrows','footer-clock']
+footer_changes=[]
+prior=0
+for step in range(1,128):
+    mask=step^(step>>1)
+    bit=(mask^prior).bit_length()-1
+    footer_changes.append(component(all_footer_ids[bit],'changed',str((mask>>bit)&1)))
+    prior=mask
+footer_frames,_=app_session('lumen.reader',[dict(style_fixture,setting9=5,setting8=0),
+    tap(300,70),component('settings'),*footer_changes],profile='reader-footer-921')
+previews=[f['ui'] for f in footer_frames if any(c.get('type')=='reader_tap_map' for c in f.get('ui',[]))]
+assert len(previews)>=128
+# Read back the live switch state and verify every combination's preview bounds.
+seen=set()
+for ui in previews:
+    flags={c['id']:c.get('checked') for c in ui if c.get('id') in all_footer_ids}
+    if len(flags)!=7:continue
+    mask=sum(bool(flags[id])<<i for i,id in enumerate(all_footer_ids))
+    seen.add(mask)
+    content=[c for c in ui if c.get('type') in ('text','icon') and 558<=c.get('y',0)<610]
+    assert all(c['x']>=44 and c['x']+c['w']<=556 for c in content)
+    assert bool([c for c in content if c['type']=='icon'])==bool(mask&32)
+    assert bool([c for c in ui if c.get('type')=='line' and c.get('y')==605])==bool(mask&2)
+    if mask==127:
+        assert any('42 / 120' in c.get('text','') and '14:30' in c.get('text','') for c in content)
+        assert any('Chapter: 12 min' in c.get('text','') and 'Book: 48 min' in c.get('text','') for c in content)
+assert seen==set(range(128)),seen
+print('PASS Reader named typography, custom presets, legacy footer migration and all 128 footer layouts.')
 
 flip_events,_=app_session('lumen.reader',[
     dict(event='service',action=1,ok=1,title='Book fixture',total=7,page=3),tap(300,70),

@@ -127,7 +127,12 @@ int main(void) {
         for(int i=0;i<40;i++){usleep(5000);package_ui_poll();}
         assert(app_process_send("{\"event\":\"component\",\"id\":\"settings\",\"gesture\":\"clicked\"}"));
         assert(app_process_send("{\"event\":\"select\",\"action\":18,\"value\":2}"));
-        assert(app_process_send("{\"event\":\"select\",\"action\":19,\"value\":7}"));
+        const char *footer_demo[]={"footer-chapter","footer-percent","footer-clock","footer-arrows"};
+        for(size_t i=0;i<sizeof(footer_demo)/sizeof(*footer_demo);i++) {
+            char enable[128];
+            snprintf(enable,sizeof(enable),"{\"event\":\"component\",\"id\":\"%s\",\"gesture\":\"changed\",\"text\":\"1\"}",footer_demo[i]);
+            assert(app_process_send(enable));
+        }
         picture("reader-general");
         assert(strstr(app_process_frame(),"reader_tap_map") && strstr(app_process_frame(),"12 minutes left in chapter"));
         assert(app_process_send("{\"event\":\"component\",\"id\":\"reading-tab\",\"gesture\":\"selected\",\"text\":\"1\"}"));
@@ -136,7 +141,7 @@ int main(void) {
         assert(strstr(app_process_frame(),"preset-select") && strstr(app_process_frame(),"Balanced"));
         assert(app_process_send("{\"event\":\"component\",\"id\":\"reading-tab\",\"gesture\":\"selected\",\"text\":\"2\"}"));
         picture("reader-advanced");
-        assert(strstr(app_process_frame(),"save-style") && strstr(app_process_frame(),"8 px"));
+        assert(strstr(app_process_frame(),"save-style") && strstr(app_process_frame(),"24 px"));
     }
     const char *demo_note="A little room to think\n\nWhat made today feel different?\n\n"
         "A walk without headphones.\nA chapter before breakfast.\nAn idea worth keeping.";

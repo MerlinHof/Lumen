@@ -173,7 +173,7 @@ static int document_surface(void) {
     return 0;
 }
 
-enum { DOCUMENT_CONCEPT_INK=25, DOCUMENT_ZONE_INK=72 };
+enum { DOCUMENT_CONCEPT_INK=25, DOCUMENT_ZONE_INK=182 };
 static int document_concept_dimension(int w,int measure) {return (measure*w+300)/600;}
 static void document_concept_mark(int center,int top,int chin) {
     /* Five tiny uppercase glyphs, crisp at either preview scale. */

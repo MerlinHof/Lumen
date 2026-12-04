@@ -1050,7 +1050,10 @@ static void position_signature(int *v) {
     v[3] = options[OPT_FONT];
     v[4] = options[OPT_ALIGN];
     v[5] = options[OPT_LETTERSPACE];
-    v[6] = 3000 + 32 * options[OPT_PARAGRAPH_INDENT] + options[OPT_PARAGRAPH];
+    /* Preserve existing LUMENPOS3 signatures for 0–24 px and Auto=25.
+       Wider gaps need a separate range to avoid colliding with legacy indent. */
+    int gap=options[OPT_PARAGRAPH], indent=options[OPT_PARAGRAPH_INDENT];
+    v[6] = gap<=READER_PARAGRAPH_AUTO ? 3000 + 32*indent + gap : 5000 + 64*indent + gap;
     if(options[OPT_READER_BOOK_DEFAULT] && engine_reflowable()) {
         memset(v,0,6*sizeof(*v));v[6]=4000;
     }

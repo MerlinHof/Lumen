@@ -26,13 +26,27 @@ int main(int argc,char **argv) {
 
     for(int i=1;i<READER_STYLE_COUNT;i++) {
         const int *v=lumen_reader_styles[i];
-        assert(v[5]>0 && v[5]<READER_PARAGRAPH_AUTO);
+        assert(v[5]==READER_PARAGRAPH_SMALL || v[5]==READER_PARAGRAPH_MEDIUM ||
+               v[5]==READER_PARAGRAPH_LARGE);
+        int named=0;
+        for(int size=0;size<READER_FONT_SIZE_COUNT;size++)
+            named|=lumen_reader_font_sizes[size]==v[1];
+        assert(named);
     }
     engine_options(0,0,0,READER_BALANCED_SPACING,0);
     assert(engine_relayout(26,145,12,0)==0);
     TextRect balanced_a=locate("First"),balanced_b=locate("Second");
     assert(balanced_b.y0-balanced_a.y0>styled_b.y0-styled_a.y0+5);
-    engine_options(0,0,0,20,2);
+    float gap_before=0;
+    const int choices[]={0,READER_PARAGRAPH_SMALL,READER_PARAGRAPH_MEDIUM,READER_PARAGRAPH_LARGE};
+    for(size_t i=0;i<sizeof(choices)/sizeof(choices[0]);i++) {
+        engine_options(0,0,0,choices[i],0);
+        assert(engine_relayout(26,145,12,0)==0);
+        float gap=locate("Second").y0-locate("First").y0;
+        if(i)assert(gap>gap_before+9);
+        gap_before=gap;
+    }
+    engine_options(0,0,0,8,2); /* legacy explicit positive values get the 24 px minimum */
     assert(engine_relayout(26,145,12,0)==0);
     TextRect custom_a=locate("First"),custom_b=locate("Second");
     assert(custom_a.x0>styled_a.x0+10 && custom_b.y0-custom_a.y0>plain_gap+8);

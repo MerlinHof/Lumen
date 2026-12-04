@@ -543,13 +543,11 @@ int main(int argc, char **argv) {
            options[OPT_PARAGRAPH]==READER_BALANCED_SPACING);
     tap17(494,150);
     assert(strstr(app_process_frame(),"Schriftfamilie") && strstr(app_process_frame(),"Erstzeileneinzug"));
-    assert(strstr(app_process_frame(),"Ausgangsstil: Ausgewogen") && strstr(app_process_frame(),"8 px"));
+    assert(strstr(app_process_frame(),"Ausgangsstil: Ausgewogen") && strstr(app_process_frame(),"24 px"));
     shot17("reader-advanced");
     tap17(130,150);
-    assert(strstr(app_process_frame(),"Lesefortschritt"));
-    tap_component17("setting-9");
-    assert(dropdown && drop_target==2001);
-    dropdown=0;
+    assert(strstr(app_process_frame(),"Lesefußzeile"));
+    assert(strstr(app_process_frame(),"footer-pages") && strstr(app_process_frame(),"footer-chapter"));
     tap_component17("setting-8");
     assert(dropdown && drop_count==READER_TAP_COUNT);
     int choice=drop_y+5+2*48+24;
@@ -561,8 +559,9 @@ int main(int argc, char **argv) {
     assert(ui_pixels[(READER_MAP_Y+54)*WIDTH+map_x+26]==225);
     assert(ui_pixels[(READER_MAP_Y+54)*WIDTH+map_x+78]==DOCUMENT_ZONE_INK);
     assert(ui_pixels[(READER_MAP_Y+54)*WIDTH+map_x+130]==255);
-    tap_component17("setting-9");
-    tap17(drop_x+70,drop_y+5+48+23); /* Page arrows */
+    tap_component17("footer-arrows");
+    tap_component17("footer-chapter");
+    tap_component17("footer-book");
     tap_component17("setting-7");   /* Disable swipe-to-turn. */
     tap17(18,23);
     int before_swipe=page;
@@ -571,6 +570,16 @@ int main(int argc, char **argv) {
     assert(page==before_swipe && !reader_ui.reader_chrome);
     tap17(300,400);
     assert(reader_ui.reader_chrome && page==before_swipe);
+    char multipage[4096]="";
+    for(int i=0;i<42;i++)
+        strcat(multipage,"A quiet autumn morning, a broad river, and a long walk through the woods.\n\n");
+    reader_markdown17("Footer navigation",multipage,active_app());
+    settle_app();ui_draw();
+    assert(engine_count()>1 && page==0 && !reader_ui.reader_chrome);
+    tap_component17("footer-next");
+    assert(page==1 && !reader_ui.reader_chrome);
+    tap_component17("footer-prev");
+    assert(page==0 && !reader_ui.reader_chrome);
     activate_app(app_package_find("lumen.calendar"));
     settle_app();
     ui_draw();

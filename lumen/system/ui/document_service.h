@@ -26,7 +26,7 @@ static int reader_set_value(int id,int value) {
     case 2:settings.leading=value;break;
     case 3:settings.margin=value;break;
     case 4:options[OPT_ALIGN]=value;break;
-    case 5:options[OPT_PARAGRAPH]=value;break;
+    case 5:options[OPT_PARAGRAPH]=lumen_reader_paragraph_normalize(value);break;
     case 6:options[OPT_LETTERSPACE]=value;break;
     case 7:options[OPT_SWIPE]=value;break;
     case 8:options[OPT_TAP]=value;break;
@@ -53,7 +53,7 @@ static void reader_style_apply(const int *v) {
     options[OPT_READER_BOOK_DEFAULT]=!v;
     if(v) {
         options[OPT_FONT]=v[0];settings.size=v[1];settings.leading=v[2];settings.margin=v[3];
-        options[OPT_ALIGN]=v[4];options[OPT_PARAGRAPH]=v[5];options[OPT_LETTERSPACE]=v[6];
+        options[OPT_ALIGN]=v[4];options[OPT_PARAGRAPH]=lumen_reader_paragraph_normalize(v[5]);options[OPT_LETTERSPACE]=v[6];
         options[OPT_SWIPE]=v[7];options[OPT_TAP]=v[8];options[OPT_PROGRESS]=v[9]!=5;
         options[OPT_PARAGRAPH_INDENT]=v[10];
     }

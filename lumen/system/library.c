@@ -422,6 +422,13 @@ static int retired_option(int key) {
     return key == OPT_RESERVED_26 || key == OPT_RESERVED_27 ||
            key == OPT_RESERVED_29 || key == OPT_RESERVED_35;
 }
+static int option_valid(int key,int value) {
+    if(key<0 || key>=OPT_COUNT || value<0 || retired_option(key))return 0;
+    return key==OPT_PARAGRAPH ? lumen_reader_paragraph_valid(value) : value<=option_maximum[key];
+}
+static int option_normalize(int key,int value) {
+    return key==OPT_PARAGRAPH ? lumen_reader_paragraph_normalize(value) : value;
+}
 void library_settings_load(void) {
     settings = factory_settings;
     memcpy(options, factory_options, sizeof(options));
@@ -434,9 +441,8 @@ void library_settings_load(void) {
     if (of) {
         int key, value;
         while (fscanf(of, "%d %d", &key, &value) == 2) {
-            if (key >= 0 && key < OPT_COUNT && !retired_option(key) && value >= 0 &&
-                value <= option_maximum[key])
-                options[key] = value;
+            if (option_valid(key,value))
+                options[key] = option_normalize(key,value);
         }
         fclose(of);
     }
@@ -638,9 +644,8 @@ int library_config_import(const char *path) {
         if (!strcmp(kind, "setting") && key >= 0 && key < 7 && value >= low[key] &&
             value <= high[key])
             candidate[key] = value;
-        else if (!strcmp(kind, "option") && key >= 0 && key < OPT_COUNT && value >= 0 &&
-                 value <= option_maximum[key])
-            copy[key] = value;
+        else if (!strcmp(kind, "option") && option_valid(key,value))
+            copy[key] = option_normalize(key,value);
         else {
             ok = 0;
             break;

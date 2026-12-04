@@ -12,7 +12,7 @@
 #include <string.h>
 #include <unistd.h>
 static fz_context *ctx;
-static int preferred_font, preferred_align, preferred_spacing, preferred_paragraph = READER_PARAGRAPH_AUTO, preferred_indent;
+static int preferred_font, preferred_align, preferred_spacing, preferred_paragraph = READER_BALANCED_SPACING, preferred_indent;
 static int preferred_book_default;
 static fz_document *doc;
 static fz_stext_page *selection_text;
@@ -85,6 +85,7 @@ static void style_document(fz_document *target,int font,int align,int spacing,
         return;
     }
     char css[2048], paragraph_css[96]="";
+    paragraph=lumen_reader_paragraph_normalize(paragraph);
     if (paragraph != READER_PARAGRAPH_AUTO)
         snprintf(paragraph_css, sizeof(paragraph_css),
                  "margin-top:0 !important; margin-bottom:%dpx !important;", paragraph);
