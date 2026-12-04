@@ -5,6 +5,7 @@
 #include "device.h"
 #include "version.h"
 #include "wireless_update.h"
+#include "release_update.h"
 #include "app_packages.h"
 #include "packages.h"
 #include "engine.h"
@@ -37,6 +38,59 @@
 #endif
 static pid_t service = -1;
 static int listenfd = -1, activeport;
+#if !defined(LUMEN_HOST) || defined(LUMEN_TEST_RELEASE_BRIDGE)
+#define CONNECT_RELEASE_BRIDGE
+#endif
+#ifdef CONNECT_RELEASE_BRIDGE
+/* Unix datagrams carry only fixed release actions. The UI process remains the
+ * sole owner of the release worker and of the installer transaction. */
+static int release_ipc = -1;
+static int release_sequence;
+enum { RELEASE_STATUS=1, RELEASE_CHECK, RELEASE_INSTALL };
+struct release_query { int id, action; };
+struct release_reply {
+    int id, ok, state, beta, step, percent;
+    char version[32], error[192];
+};
+static void release_ipc_close(void) {
+    if(release_ipc>=0)close(release_ipc);
+    release_ipc=-1;
+}
+#endif
+int connect_release_fd(void) {
+#ifdef CONNECT_RELEASE_BRIDGE
+    return release_ipc;
+#else
+    return -1;
+#endif
+}
+int connect_release_request(int allow_install) {
+    (void)allow_install;
+#ifdef CONNECT_RELEASE_BRIDGE
+    if(release_ipc<0)return 0;
+    struct release_query q;
+    if(recv(release_ipc,&q,sizeof(q),MSG_DONTWAIT)!=(ssize_t)sizeof(q))return 0;
+    release_poll();
+    struct release_reply r={.id=q.id};
+    switch(q.action) {
+        case RELEASE_STATUS: r.ok=1;break;
+        case RELEASE_CHECK: r.ok=release_state()!=4 && release_start(0);break;
+        case RELEASE_INSTALL:
+            r.ok=allow_install && (release_state()==4 || release_start(1));
+            break;
+    }
+    r.state=release_state();
+    r.beta=release_beta_enabled();
+    r.step=release_progress(&r.percent);
+    snprintf(r.version,sizeof(r.version),"%s",release_version());
+    snprintf(r.error,sizeof(r.error),"%s",release_error());
+    if(send(release_ipc,&r,sizeof(r),MSG_DONTWAIT|MSG_NOSIGNAL)!=(ssize_t)sizeof(r))
+        fprintf(stderr,"web_update_reply_failed action=%d\n",q.action);
+    return q.action==RELEASE_INSTALL && r.ok ? 2 : 1;
+#else
+    return 0;
+#endif
+}
 static char address[100], code[33], error[160], host[80];
 static volatile sig_atomic_t live = 1;
 static int authenticated;
@@ -44,10 +98,14 @@ static time_t auth_window;
 static int auth_failures;
 static char network_interface[32] = "wlan0";
 static volatile sig_atomic_t client_fd = -1;
+#ifndef LUMEN_HOST
 static int refresh_address(void);
+#endif
 const char *connect_address(void) {
+#ifndef LUMEN_HOST
     if (service > 0)
         refresh_address();
+#endif
     return address;
 }
 const char *connect_code(void) { return code; }
@@ -555,6 +613,40 @@ static void handle(int fd,const char *initial,size_t initial_size) {
     char *query = strchr(url, '?');
     if (query)
         *query++ = 0;
+    if (!strcmp(url,"/api/system/updates")) {
+#ifndef CONNECT_RELEASE_BRIDGE
+        response(fd,503,"application/json","{\"enabled\":false}");
+#else
+        int action=!strcmp(method,"GET") && !query ? RELEASE_STATUS :
+                   !strcmp(method,"POST") && !length && query && !strcmp(query,"action=check") ? RELEASE_CHECK :
+                   !strcmp(method,"POST") && !length && query && !strcmp(query,"action=install") ? RELEASE_INSTALL : 0;
+        if(!action) {response(fd,400,"application/json","{}");return;}
+        if(release_sequence==INT_MAX)release_sequence=0;
+        const struct release_query q={++release_sequence,action};
+        struct release_reply r;
+        /* Drop any timed-out response before posting the next request. */
+        while(release_ipc>=0 && recv(release_ipc,&r,sizeof(r),MSG_DONTWAIT)>0){}
+        if(release_ipc>=0 && getppid()!=1 &&
+           send(release_ipc,&q,sizeof(q),MSG_DONTWAIT|MSG_NOSIGNAL)==(ssize_t)sizeof(q)) {
+            /* The browser waits, not the UI. Ignore stale acknowledgements
+             * and keep the whole wait bounded. */
+            struct pollfd p={release_ipc,POLLIN,0};
+            for(int i=0;i<4 && poll(&p,1,i ? 0 : 2200)>0 && (p.revents&POLLIN);i++){
+                if(recv(release_ipc,&r,sizeof(r),MSG_DONTWAIT)!=(ssize_t)sizeof(r) || r.id!=q.id)continue;
+                char *reply=NULL;size_t bytes=0;
+                FILE *out=open_memstream(&reply,&bytes);
+                if(!out)break;
+                fprintf(out,"{\"state\":%d,\"beta\":%d,\"step\":%d,\"percent\":%d,\"version\":",
+                        r.state,r.beta,r.step,r.percent);
+                json(out,r.version);fputs(",\"error\":",out);json(out,r.error);fputc('}',out);
+                fclose(out);response(fd,r.ok ? 200 : 409,"application/json",reply);free(reply);
+                return;
+            }
+        }
+        response(fd,503,"application/json","{}");
+#endif
+        return;
+    }
     if (!strcmp(url,"/api/terminal")) {
         int allowed=0;
 #ifndef LUMEN_HOST
@@ -902,6 +994,9 @@ int connect_running(void) {
     pid_t result = waitpid(service, &status, WNOHANG);
     if (result == service || (result < 0 && errno == ECHILD)) {
         service = -1;
+#ifdef CONNECT_RELEASE_BRIDGE
+        release_ipc_close();
+#endif
         return 0;
     }
     return 1;
@@ -913,8 +1008,12 @@ void connect_stop(void) {
         }
         service = -1;
     }
+#ifdef CONNECT_RELEASE_BRIDGE
+    release_ipc_close();
+#endif
     code[0] = 0;
 }
+#ifndef LUMEN_HOST
 static int refresh_address(void) {
     struct ifaddrs *ifs = NULL;
     char ip[INET_ADDRSTRLEN] = "";
@@ -938,25 +1037,27 @@ static int refresh_address(void) {
     snprintf(address, sizeof(address), "http://%s", host);
     return 1;
 }
+#endif
 int connect_start(int port, int timeout) {
     if (connect_running())
         return 1;
     if (port < 1024 || port > 65535 || timeout < 1 || timeout > 60)
         return 0;
+#ifdef LUMEN_HOST
+    /* Host preview and tests are strictly loopback, even if interface
+     * enumeration is unavailable in the build sandbox. */
+    const char ip[]="127.0.0.1";
+    snprintf(network_interface,sizeof(network_interface),"lo");
+#else
     char ip[INET_ADDRSTRLEN] = "";
     struct ifaddrs *ifs = NULL;
     if (!getifaddrs(&ifs)) {
         for (struct ifaddrs *a = ifs; a; a = a->ifa_next) {
             if (!a->ifa_addr || a->ifa_addr->sa_family != AF_INET || !(a->ifa_flags & IFF_UP))
                 continue;
-#ifdef LUMEN_HOST
-            if (strcmp(a->ifa_name, "lo0") && strcmp(a->ifa_name, "lo"))
-                continue;
-#else
             if (strncmp(a->ifa_name, "wlan", 4) && strncmp(a->ifa_name, "mlan", 4) &&
                 strncmp(a->ifa_name, "eth", 3))
                 continue;
-#endif
             struct sockaddr_in *v = (struct sockaddr_in *)a->ifa_addr;
             if (private_ip(v->sin_addr.s_addr)) {
                 inet_ntop(AF_INET, &v->sin_addr, ip, sizeof(ip));
@@ -969,6 +1070,7 @@ int connect_start(int port, int timeout) {
         snprintf(error, sizeof(error), "%s", tr("WLAN verbinden, bevor Connect gestartet wird."));
         return 0;
     }
+#endif
     int random = open("/dev/urandom", O_RDONLY);
     unsigned char entropy[16];
     if (random < 0 || read(random, entropy, sizeof(entropy)) != sizeof(entropy)) {
@@ -1021,6 +1123,13 @@ int connect_start(int port, int timeout) {
         close(listenfd);
         return 0;
     }
+#ifdef CONNECT_RELEASE_BRIDGE
+    int release_pair[2];
+    if(socketpair(AF_UNIX,SOCK_DGRAM|SOCK_CLOEXEC,0,release_pair)){
+        close(ready[0]);close(ready[1]);close(listenfd);listenfd=-1;
+        return 0;
+    }
+#endif
     sigset_t blocked, oldmask;
     sigemptyset(&blocked);
     sigaddset(&blocked, SIGTERM);
@@ -1028,6 +1137,9 @@ int connect_start(int port, int timeout) {
     sigprocmask(SIG_BLOCK, &blocked, &oldmask);
     service = fork();
     if (service < 0) {
+#ifdef CONNECT_RELEASE_BRIDGE
+        close(release_pair[0]);close(release_pair[1]);
+#endif
         sigprocmask(SIG_SETMASK, &oldmask, NULL);
         close(ready[0]);
         close(ready[1]);
@@ -1037,6 +1149,9 @@ int connect_start(int port, int timeout) {
     if (!service) {
         close(ready[0]);
         app_process_detach_inherited();
+#ifdef CONNECT_RELEASE_BRIDGE
+        close(release_pair[0]);release_ipc=release_pair[1];
+#endif
 #ifndef LUMEN_HOST
         prctl(PR_SET_PDEATHSIG, SIGTERM);
         if (getppid() == 1)
@@ -1122,6 +1237,9 @@ int connect_start(int port, int timeout) {
         firewall(0);
         _exit(0);
     }
+#ifdef CONNECT_RELEASE_BRIDGE
+    close(release_pair[1]);release_ipc=release_pair[0];
+#endif
     sigprocmask(SIG_SETMASK, &oldmask, NULL);
     close(ready[1]);
     char success = 0;

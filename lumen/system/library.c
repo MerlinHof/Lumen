@@ -11,6 +11,7 @@
 #include <dirent.h>
 #include <sys/stat.h>
 #include <fcntl.h>
+#include <errno.h>
 #include <unistd.h>
 #include <time.h>
 #include <ctype.h>
@@ -504,6 +505,15 @@ int library_rename(int index, const char *name) {
     if (!slash || ((size_t)(slash - path) + strlen(name) + 2) > sizeof(path))
         return 0;
     strcpy(slash + 1, name);
+    uint64_t new_id=hashpath(path);
+    char notes_from[2048],notes_to[2048];
+    snprintf(notes_from,sizeof(notes_from),"%s/books/%016llx.notes-v1",data_root,(unsigned long long)b->id);
+    snprintf(notes_to,sizeof(notes_to),"%s/books/%016llx.notes-v1",data_root,(unsigned long long)new_id);
+    struct stat notes;
+    int move_notes=lstat(notes_from,&notes)==0;
+    if((!move_notes && errno!=ENOENT) || (move_notes && !S_ISREG(notes.st_mode)))return 0;
+    /* Do not overwrite another annotation record at a reused filename. */
+    if(move_notes && (lstat(notes_to,&notes)==0 || errno!=ENOENT))return 0;
     int reserve = open(path, O_CREAT | O_EXCL | O_WRONLY, 0600);
     if (reserve < 0)
         return 0;
@@ -512,11 +522,16 @@ int library_rename(int index, const char *name) {
         unlink(path);
         return 0;
     }
+    if(move_notes && rename(notes_from,notes_to)) {
+        if(rename(path,b->path))
+            fprintf(stderr,"Cannot roll back book rename after annotation rename failure\n");
+        return 0;
+    }
     unsigned long long oldid = (unsigned long long)b->id;
     char oldstate[2048];
     statepath(b, oldstate, sizeof(oldstate));
     snprintf(b->path, sizeof(b->path), "%s", path);
-    b->id = hashpath(path);
+    b->id = new_id;
     library_save_book(b);
     const char *suffixes[] = {"meta", "position"};
     char from[2048], to[2048];

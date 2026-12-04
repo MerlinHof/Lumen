@@ -39,14 +39,14 @@ be disabled under **Settings → System → Management**.
 | Setting | Default |
 |---|---|
 | Reader text | 24 px, Charis, left aligned |
-| Library | Progress list with Continue Reading first |
+| Library | Cover grid; List view is available in Library settings |
 | System / keyboard | German / independent German QWERTZ |
 | Home | Illustrated first page, then a full app grid; engraved icons |
 | Time | Automatic network sync; Berlin time zone |
 | Status bar | Time, Wi-Fi and battery icon; date and percentage hidden |
 | Covers | Cropped and rounded |
 | Auto sleep | 10 minutes |
-| Transfer server | Off; port 8080 when started |
+| Web Interface | Off; port 8080 and a 30-minute timeout when enabled |
 
 Defaults come from `lumen/system/defaults.h`; first boot and Reset use the same values.
 Existing settings are preserved during updates. The timer is visual and does not wake
@@ -115,3 +115,16 @@ This bounds automatic runtime backup growth; your own photos, books, chats and
 notes remain user content and are never silently deleted to enforce a size limit.
 
 Starting with 3.9, the paired web interface can guide an AI agent through building and installing a compatible custom app. See [Wireless updates](wireless-updates.md).
+
+
+### System updates from a paired browser (9.0.2 beta)
+
+Open **Settings → Web Interface** on your Kindle, enable it, and pair your
+browser using the shown address or QR code. Open **System updates** (also
+linked in **Terminal**), check for an update, and explicitly confirm before
+installing. The updater uses the Kindle's existing Stable/Beta preference,
+checks the official GitHub release, and follows the same verification and
+rollback path as Settings → System. It does not execute a shell command.
+The browser disconnects when LUMEN restarts. This is a second entry point,
+not an alternative download source; it requires a running LUMEN instance,
+working Wi-Fi and access to GitHub from the Kindle.

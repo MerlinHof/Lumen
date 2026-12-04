@@ -16,15 +16,21 @@ article{display:flex;align-items:center;justify-content:space-between;gap:24px;p
 </style>
 <main><header><h1>LUMEN <span>CONNECT</span></h1><select id="language" aria-label="Language"><option value="de">Deutsch</option><option value="en">English</option><option value="fr">Français</option></select></header>
 <section id="pair"><div class="eyebrow" data-t="welcome"></div><h2 data-t="pair"></h2><p data-t="pairHint"></p><input maxlength="4" autocapitalize="characters" id="code" autocomplete="off" spellcheck="false" data-p="code"><button class="primary" id="login" data-t="connect"></button><p id="pairerror" role="alert"></p></section>
-<section id="app" hidden><select id="sectionNav" aria-label="Section"></select><nav><button id="booksTab" class="selected" data-t="library"></button><button id="photosTab">Photos</button><button id="haTab">Home Assistant</button><button id="notesTab">Notes</button><button id="setupTab">Setup</button><button id="studyTab">Study</button><button id="updateTab">Apps</button></nav>
+<section id="app" hidden><select id="sectionNav" aria-label="Section"></select><nav><button id="booksTab" class="selected" data-t="library"></button><button id="photosTab">Photos</button><button id="haTab">Home Assistant</button><button id="notesTab">Notes</button><button id="setupTab">Setup</button><button id="studyTab">Study</button><button id="updateTab">Apps</button><button id="systemUpdateTab">Updates</button></nav>
 <div id="libraryPanel"><div class="eyebrow" data-t="yourbooks"></div><h2 data-t="library"></h2><div id="drop"><h3 data-t="add"></h3><p data-t="dropHint"></p><input id="files" type="file" multiple accept=".epub,.pdf,.txt,.html,.cbz,.mobi,.azw,.azw3,.kfx"><p class="muted" data-t="uploadHint"></p></div><input id="search" type="search" data-p="search"><div id="books"></div><p id="storage" class="muted"></p><button id="refresh" data-t="refresh"></button></div>
 <div id="photosPanel" hidden><div class="eyebrow">LUMEN</div><h2 id="photosTitle">Photos</h2><p id="photosHint"></p><input id="photoFiles" type="file" accept="image/png,image/jpeg,image/webp" multiple><div id="photoGallery" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:5px;margin-top:24px"></div></div><div id="haPanel" hidden><div class="eyebrow">SMART HOME</div><h2>Home Assistant</h2><p data-t="haHint"></p><form id="haForm"><label for="haUrl" data-t="serverUrl"></label><input id="haUrl" type="url" placeholder="http://homeassistant.local:8123" required style="width:100%;margin-bottom:24px"><label for="haToken" data-t="accessToken"></label><input id="haToken" type="password" autocomplete="off" spellcheck="false" required style="width:100%;margin-bottom:24px"><button id="haSave" class="primary" data-t="saveSetup"></button></form><p class="muted" data-t="haPrivacy"></p></div><div id="notesPanel" hidden><h2>Notes &amp; drawings</h2><p>TXT: text only. PDF: formatted Markdown with page drawings.</p><div id="notesList"></div></div>
 <div id="setupPanel" hidden><h2>OpenAI</h2><form id="llmForm"><label>OpenAI API key</label><input id="llmKey" type="password" autocomplete="off" required style="width:100%"><label>Model ID</label><input id="llmModel" value="gpt-4.1-mini" required style="width:100%"><p class="muted">Stored on your Kindle; never returned to this browser. Prompts are sent to OpenAI only when you submit them in the app.</p><button>Save OpenAI</button></form></div>
 <div id="studyPanel" hidden><h2>Study material</h2><p>Upload PDF, EPUB or text. Open Study on Kindle after transfer.</p><input id="studyFiles" type="file" multiple accept=".pdf,.epub,.txt,.html"></div>
 <section id="terminalPanel" hidden>
+<button id="terminalUpdateLink">System updates</button>
 <pre id="terminalOutput" aria-live="polite" style="white-space:pre;overflow:auto;max-height:65vh"></pre>
 <form id="terminalForm"><label id="terminalPrompt" for="terminalCommand" style="font-family:monospace">kindle &gt;</label> <input id="terminalCommand" aria-label="Shell command" maxlength="2047" autocomplete="off" spellcheck="false" style="width:min(100%,34rem);font-family:monospace"><button id="terminalRun">↵</button></form>
 
+</section>
+<section id="systemUpdatePanel" hidden>
+<h2 id="systemUpdateTitle"></h2><p id="systemUpdateHint" class="hint"></p>
+<p id="systemUpdateStatus" role="status" aria-live="polite"></p>
+<button id="systemUpdateCheck"></button> <button id="systemUpdateInstall" class="primary" hidden></button>
 </section>
 <div id="updatePanel" hidden><h2 id="updateTitle"></h2><p id="updateHint"></p>
 <button id="makeAppPrompt"></button><textarea id="appPrompt" hidden readonly rows="16" style="width:100%;margin:18px 0;line-height:1.5"></textarea><button id="copyAppPrompt" hidden></button>
@@ -40,7 +46,7 @@ async function load(){const d=await(await api('/api/books')).json();books=d.book
 async function action(button,fn){button.disabled=true;button.setAttribute('aria-busy','true');try{await fn()}catch(e){$('#status').textContent=e.message}finally{button.disabled=false;button.removeAttribute('aria-busy')}}
 function render(){const term=$('#search').value.toLocaleLowerCase();$('#books').replaceChildren();for(const b of books.filter(x=>(x.title+' '+x.author).toLocaleLowerCase().includes(term))){const a=document.createElement('article'),content=document.createElement('div'),h=document.createElement('h3'),sub=document.createElement('small'),actions=document.createElement('div');h.textContent=b.title;sub.textContent=[b.author,b.format.toUpperCase(),(b.size/1048576).toFixed(1)+' MB'].filter(Boolean).join(' · ');content.append(h,sub);actions.className='actions';for(const [key,fn] of [['download',async()=>{const r=await api('/api/book?id='+b.id),blob=await r.blob(),url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download=b.title+'.'+b.format;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}],['rename',async()=>{const name=prompt(t('renamePrompt'),b.title+'.'+b.format);if(name){await api('/api/rename?id='+b.id+'&name='+encodeURIComponent(name),{method:'POST'});await load()}}],['delete',async()=>{if(confirm(t('deletePrompt')+'\n'+b.title)){await api('/api/book?id='+b.id,{method:'DELETE'});await load()}}]]){const button=document.createElement('button');button.textContent=t(key);button.onclick=()=>action(button,fn);actions.append(button)}a.append(content,actions);$('#books').append(a)}}
 let uploading=false;async function upload(files){if(uploading||!files.length)return;uploading=true;$('#progress').hidden=false;$('#progress').value=0;try{let i=0;for(const file of files){$('#status').textContent=t('working')+' '+file.name;await new Promise((resolve,reject)=>{const x=new XMLHttpRequest();x.open('PUT','/api/upload?name='+encodeURIComponent(file.name));x.setRequestHeader('Authorization','Bearer '+token);x.upload.onprogress=e=>{if(e.lengthComputable)$('#progress').value=((i+e.loaded/e.total)/files.length)*100};x.onload=()=>x.status===201?resolve():reject(Error(t(x.status===401?'pairError':x.status===409?'conflictError':x.status===507?'storageError':x.status===400?'inputError':'requestError')));x.onerror=()=>reject(Error(t('networkError')));x.send(file)});i++}$('#status').textContent=t('done');await load()}catch(e){$('#status').textContent=e.message}finally{uploading=false;$('#progress').hidden=true;$('#files').value=''}}
-$('#login').onclick=()=>action($('#login'),async()=>{token=$('#code').value.replace(/\s/g,'').toUpperCase();try{await load();$('#pair').hidden=true;$('#app').hidden=false}catch(e){$('#pairerror').textContent=e.message}});$('#code').onkeydown=e=>{if(e.key==='Enter')$('#login').click()};$('#files').onchange=e=>upload(Array.from(e.target.files));$('#refresh').onclick=()=>action($('#refresh'),load);$('#search').oninput=render;$('#logout').onclick=()=>{token='';books=[];$('#code').value='';$('#haToken').value='';$('#llmKey').value='';$('#status').textContent='';$('#app').hidden=true;$('#pair').hidden=false};
+$('#login').onclick=()=>action($('#login'),async()=>{token=$('#code').value.replace(/\s/g,'').toUpperCase();try{await load();$('#pair').hidden=true;$('#app').hidden=false}catch(e){$('#pairerror').textContent=e.message}});$('#code').onkeydown=e=>{if(e.key==='Enter')$('#login').click()};$('#files').onchange=e=>upload(Array.from(e.target.files));$('#refresh').onclick=()=>action($('#refresh'),load);$('#search').oninput=render;$('#logout').onclick=()=>{resetSystemUpdate();token='';books=[];$('#code').value='';$('#haToken').value='';$('#llmKey').value='';$('#status').textContent='';$('#app').hidden=true;$('#pair').hidden=false};
 const drop=$('#drop');drop.ondragover=e=>{e.preventDefault();drop.classList.add('over')};drop.ondragleave=()=>drop.classList.remove('over');drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');upload(Array.from(e.dataTransfer.files))};
 
 $('#haForm').onsubmit=e=>{e.preventDefault();action($('#haSave'),async()=>{await api('/api/apps/config?id=lumen.home-assistant&key=connection.json',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:$('#haUrl').value.trim(),token:$('#haToken').value.trim()})});$('#haToken').value='';$('#status').textContent=t('haSaved')})};
@@ -75,9 +81,10 @@ $('#terminalForm').onsubmit=e=>{e.preventDefault();const input=$('#terminalComma
  output.scrollTop=output.scrollHeight;
  input.value='';input.focus();
 })};
-const panelIds16=['libraryPanel','photosPanel','notesPanel','updatePanel','terminalPanel'];
-const tabIds16=['booksTab','photosTab','notesTab','updateTab','terminalTab'];
-for(let i=0;i<tabIds16.length;i++){const el=$('#'+tabIds16[i]),previous=el.onclick;el.onclick=async e=>{for(let j=0;j<panelIds16.length;j++){ $('#'+panelIds16[j]).hidden=i!==j;$('#'+tabIds16[j]).classList.toggle('selected',i===j)}if(previous)await previous(e);if(tabIds16[i]==='notesTab')await action(el,loadNotes16)}}
+$('#systemUpdateTab').onclick=()=>systemUpdate();
+const panelIds16=['libraryPanel','photosPanel','notesPanel','updatePanel','systemUpdatePanel','terminalPanel'];
+const tabIds16=['booksTab','photosTab','notesTab','updateTab','systemUpdateTab','terminalTab'];
+for(let i=0;i<tabIds16.length;i++){const el=$('#'+tabIds16[i]),previous=el.onclick;el.onclick=async e=>{for(let j=0;j<panelIds16.length;j++){ $('#'+panelIds16[j]).hidden=i!==j;$('#'+tabIds16[j]).classList.toggle('selected',i===j)}if(tabIds16[i]!=='systemUpdateTab')resetSystemUpdate();if(previous)await previous(e);if(tabIds16[i]==='notesTab')await action(el,loadNotes16)}}
 async function saveSetup16(key,value){await api('/api/setup?key='+encodeURIComponent(key),{method:'PUT',body:value});}
 
 
@@ -127,7 +134,45 @@ $('#updateUpload').onclick=()=>action($('#updateUpload'),async()=>{
   $('#status').textContent=updateWords[lang][6];$('#updateFile').value='';
  }finally{progress.hidden=true;}
 });
-const oldLanguage17=language;language=function(){if(!extraWords17[lang])lang='de';oldLanguage17();const w=extraWords17[lang],u=updateWords[lang];$('#updateTab').textContent='Apps';$('#catalogTitle').textContent=lang==='de'?'Apps auf diesem Kindle':lang==='fr'?'Apps sur ce Kindle':'Apps on this Kindle';$('#updateTitle').textContent=u[0];$('#updateHint').textContent=u[1];$('#makeAppPrompt').textContent=u[2];$('#copyAppPrompt').textContent=u[3];$('#appUploadHint').textContent=u[4];$('#updateUpload').textContent=u[5];$('#trialHint').textContent=u[7];$('#keepApp').textContent=u[8];$('#rollbackApp').textContent=u[9];for(const[id,i]of [['notesTab',0],['setupTab',1],['studyTab',2]])$('#'+id).textContent=w[i];$('#notesPanel h2').textContent=w[3];$('#notesPanel p').textContent=w[4];$('#studyPanel h2').textContent=w[5];$('#studyPanel p').textContent=w[6];$('#llmKey').previousElementSibling.textContent=w[7];$('#llmModel').previousElementSibling.textContent=w[8];$('#llmForm button').textContent=w[9];$('#llmForm p').textContent=lang==='de'?'Schlüssel und Modell bleiben auf deinem Kindle. Anfragen werden erst beim Senden in der App an OpenAI geschickt.':lang==='fr'?'La clé et le modèle restent sur votre Kindle. Les demandes sont envoyées à OpenAI uniquement après votre envoi dans l’application.':'Key and model stay on your Kindle. Requests are sent to OpenAI only when you press Send in the app.';for(let i=0;i<tabIds16.length;i++)mobileNav17.options[i].textContent=$('#'+tabIds16[i]).textContent};language();
+// The paired connection can trigger only the official updater, not a shell command.
+const systemUpdateWords={
+ de:['Systemupdates','Prüft die offiziellen LUMEN-Updates. Es gilt der am Kindle gewählte Kanal. Nach der Installation startet LUMEN neu; die Verbindung endet dabei.','Auf Updates prüfen','Update installieren','Bereit zur Prüfung.','LUMEN ist aktuell.','Verfügbar','Update wird vorbereitet …','Bestätigen: Update installieren und LUMEN danach neu starten?','Keine Verbindung zum Updater. Verbinde dich erneut; nach einem Neustart musst du das Webinterface wieder einschalten.','Update fehlgeschlagen.','Kanal: Beta','Kanal: Stabil','Wird geprüft …'],
+ en:['System updates','Check official LUMEN releases on the channel selected on your Kindle. After installation, LUMEN restarts and the connection closes.','Check for updates','Install update','Ready to check.','LUMEN is up to date.','Available','Preparing the update…','Install the update and restart LUMEN when it is ready?','Updater unreachable. Reconnect; after a restart, turn on Web Interface again on the Kindle.','Update failed.','Channel: Beta','Channel: Stable','Checking…'],
+ fr:['Mises à jour système','Vérifiez les versions officielles de LUMEN sur le canal choisi sur le Kindle. Après l’installation, LUMEN redémarre et la connexion se ferme.','Vérifier les mises à jour','Installer la mise à jour','Prêt pour la vérification.','LUMEN est à jour.','Disponible','Préparation de la mise à jour…','Installer la mise à jour et redémarrer LUMEN ensuite ?','Impossible de joindre le service de mise à jour. Après un redémarrage, réactivez l’interface Web sur le Kindle.','Échec de la mise à jour.','Canal : bêta','Canal : stable','Vérification…']
+};
+let systemUpdateTimer=0,systemUpdateEpoch=0,systemUpdateState=null,systemUpdateError=false,systemUpdating=false;
+const updateW=()=>systemUpdateWords[lang]||systemUpdateWords.en;
+function resetSystemUpdate(){clearTimeout(systemUpdateTimer);systemUpdateEpoch++;systemUpdateState=null;systemUpdateError=systemUpdating=false;}
+function drawSystemUpdate(){
+ const w=updateW(),s=systemUpdateState;
+ $('#systemUpdateTab').textContent=$('#systemUpdateTitle').textContent=$('#terminalUpdateLink').textContent=w[0];
+ $('#systemUpdateHint').textContent=w[1];
+ $('#systemUpdateCheck').textContent=w[2];$('#systemUpdateInstall').textContent=w[3];
+ $('#systemUpdateCheck').disabled=systemUpdateError||systemUpdating||s?.state===1||s?.state===4;
+ $('#systemUpdateInstall').hidden=systemUpdating||systemUpdateError||!(s?.state===3||s?.state===4);
+ const message=systemUpdateError?w[9]:!s?w[4]:s.state===1?(systemUpdating||s.step?(w[7]+(s.step===1?' '+s.percent+'%':'')):w[13]):s.state===2?w[5]:s.state===3||s.state===4?w[6]+': '+s.version:s.state<0?w[10]+(s.error?' '+s.error:''):w[4];
+ $('#systemUpdateStatus').textContent=message+(s?' · '+w[s.beta?11:12]:'');
+}
+async function systemUpdate(action){
+ clearTimeout(systemUpdateTimer);
+ const epoch=++systemUpdateEpoch;
+ if(action==='install'){systemUpdating=true;drawSystemUpdate();}
+ try{
+  const path='/api/system/updates'+(action?'?action='+action:'');
+  const r=await fetch(path,{method:action?'POST':'GET',headers:{Authorization:'Bearer '+token}});
+  if(!r.ok&&r.status!==409)throw Error('unavailable');
+  const s=await r.json();if(typeof s.state!=='number')throw Error('missing state');
+  if(epoch!==systemUpdateEpoch)return;
+  systemUpdateState=s;systemUpdateError=false;
+  if((!r.ok||s.state!==1) && !(r.ok&&action==='install'&&s.state===4))systemUpdating=false;
+  if(s.state===1||systemUpdating)systemUpdateTimer=setTimeout(()=>systemUpdate(),2000);
+ }catch(e){if(epoch===systemUpdateEpoch){systemUpdateError=true;systemUpdating=false;}}
+ if(epoch===systemUpdateEpoch)drawSystemUpdate();
+}
+$('#systemUpdateCheck').onclick=()=>systemUpdate('check');
+$('#systemUpdateInstall').onclick=()=>{if(confirm(updateW()[8]))systemUpdate('install')};
+$('#terminalUpdateLink').onclick=()=>$('#systemUpdateTab').click();
+const oldLanguage17=language;language=function(){if(!extraWords17[lang])lang='de';oldLanguage17();drawSystemUpdate();const w=extraWords17[lang],u=updateWords[lang];$('#updateTab').textContent='Apps';$('#catalogTitle').textContent=lang==='de'?'Apps auf diesem Kindle':lang==='fr'?'Apps sur ce Kindle':'Apps on this Kindle';$('#updateTitle').textContent=u[0];$('#updateHint').textContent=u[1];$('#makeAppPrompt').textContent=u[2];$('#copyAppPrompt').textContent=u[3];$('#appUploadHint').textContent=u[4];$('#updateUpload').textContent=u[5];$('#trialHint').textContent=u[7];$('#keepApp').textContent=u[8];$('#rollbackApp').textContent=u[9];for(const[id,i]of [['notesTab',0],['setupTab',1],['studyTab',2]])$('#'+id).textContent=w[i];$('#notesPanel h2').textContent=w[3];$('#notesPanel p').textContent=w[4];$('#studyPanel h2').textContent=w[5];$('#studyPanel p').textContent=w[6];$('#llmKey').previousElementSibling.textContent=w[7];$('#llmModel').previousElementSibling.textContent=w[8];$('#llmForm button').textContent=w[9];$('#llmForm p').textContent=lang==='de'?'Schlüssel und Modell bleiben auf deinem Kindle. Anfragen werden erst beim Senden in der App an OpenAI geschickt.':lang==='fr'?'La clé et le modèle restent sur votre Kindle. Les demandes sont envoyées à OpenAI uniquement après votre envoi dans l’application.':'Key and model stay on your Kindle. Requests are sent to OpenAI only when you press Send in the app.';for(let i=0;i<tabIds16.length;i++)mobileNav17.options[i].textContent=$('#'+tabIds16[i]).textContent};language();
 
 const initialCode=location.hash.slice(1);if(initialCode){$('#code').value=initialCode;history.replaceState(null,'',location.pathname);$('#login').click()}
 </script></html>

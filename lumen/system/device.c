@@ -2,6 +2,7 @@
 #include "virtual_device.h"
 #include "app_packages.h"
 #include "network.h"
+#include "connect.h"
 #include "refresh.h"
 #include "display_viewport.h"
 #include "power_button.h"
@@ -29,6 +30,7 @@ int device_bluetooth_connect(int connect) {return virtual_hardware && virtual_de
 #include <linux/rfkill.h>
 #include <ifaddrs.h>
 #include "device_poll.h"
+#include "usb_event.h"
 #include <linux/fb.h>
 #include <linux/input.h>
 #ifndef input_event_sec
@@ -41,8 +43,8 @@ int device_bluetooth_connect(int connect) {return virtual_hardware && virtual_de
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/prctl.h>
-static int fbfd = -1, touch = -1, power = -1, lockfd = -1, eventfd = -1, usbfd = -1;
-static pid_t eventpid = -1, usbpid = -1;
+static int fbfd = -1, touch = -1, power = -1, lockfd = -1, eventfd = -1, usbfd = -1, volumefd = -1;
+static pid_t eventpid = -1, usbpid = -1, volumepid = -1;
 static int wait_ms = -1;
 static PowerState power_state=POWER_AWAKE;
 static PowerState emit_power;
@@ -302,6 +304,7 @@ int device_init(void) {
         power>=0 ? "available" : "firmware events");
     eventfd = monitor("com.lab126.powerd", &eventpid);
     usbfd = monitor("com.lab126.hal", &usbpid);
+    volumefd = monitor("com.lab126.volumd", &volumepid);
     reconcile_power();
     return 1;
 }
@@ -325,6 +328,11 @@ void device_close(void) {
         kill(usbpid, SIGTERM);
         waitpid(usbpid, NULL, 0);
     }
+    if(volumepid>0) {
+        kill(volumepid,SIGTERM);
+        waitpid(volumepid,NULL,0);
+    }
+    if(volumefd>=0)close(volumefd);
     if (eventfd >= 0)
         close(eventfd);
     if (usbfd >= 0)
@@ -683,9 +691,9 @@ void device_present_async(const unsigned char *pixels,int full) {
 
     present_frame(pixels,full,1);
 }
-static int parse_event(int fd, int source, Input *input) {
-    static char lines[2][1024];
-    static size_t used[2];
+static int parse_event(int fd,FirmwareEventSource source,Input *input) {
+    static char lines[FIRMWARE_EVENT_COUNT][1024];
+    static size_t used[FIRMWARE_EVENT_COUNT];
     char buf[1024];
     PowerState transition=POWER_UNKNOWN;
     int status=0, usb=0;
@@ -698,14 +706,17 @@ static int parse_event(int fd, int source, Input *input) {
         char *line=lines[source];
         line[used[source]]=0;
         used[source]=0;
-        PowerState event=source==0 ? power_state_event(line) : POWER_UNKNOWN;
+        PowerState event=source==FIRMWARE_POWER ? power_state_event(line) : POWER_UNKNOWN;
         if(event!=POWER_UNKNOWN)transition=event;
-        if(strstr(line,"charging") || strstr(line,"Charging") || strstr(line,"usbUnplug") ||
-           strstr(line,"usbPlugOut"))status=1;
-        if(source==1 && (strstr(line,"usbConfigured") || strstr(line,"usbPlugIn") ||
-           strstr(line,"enteringUsbMs") || strstr(line,"UsbMode") || strstr(line,"usbStateChanged")))usb=1;
+        UsbEvent usb_event=firmware_usb_event(source,line);
+        if(usb_event==USB_EVENT_TELEMETRY ||
+           (source==FIRMWARE_POWER && (strstr(line,"charging") || strstr(line,"Charging"))))status=1;
+        if(usb_event==USB_EVENT_STORAGE)usb=1;
     }
-    if(usb){input->kind=INPUT_USB;return 1;}
+    if(usb) {
+        fprintf(stderr,"firmware storage handoff: exiting LUMEN\n");
+        input->kind=INPUT_USB;return 1;
+    }
     if(transition!=POWER_UNKNOWN) {
         emit_power=transition;
         power_generation++;
@@ -800,9 +811,11 @@ int device_wait(Input *input) {
     static int64_t began;
     static int slot;
     memset(input, 0, sizeof(*input));
-    enum { STATUS_PIPE=6+APP_OVERLAY_COUNT, POWER_PIPE, POLL_COUNT };
+    enum { STATUS_PIPE=6+APP_OVERLAY_COUNT, POWER_PIPE, VOLUME_PIPE, WEB_RELEASE_PIPE, POLL_COUNT };
     struct pollfd p[POLL_COUNT] = {
         {touch, POLLIN, 0}, {power, POLLIN, 0}, {eventfd, POLLIN, 0}, {usbfd, POLLIN, 0}, {-1, POLLIN, 0}, {-1, POLLIN, 0}};
+    p[VOLUME_PIPE]=(struct pollfd){volumefd,POLLIN,0};
+    p[WEB_RELEASE_PIPE]=(struct pollfd){connect_release_fd(),POLLIN,0};
     int64_t ui_deadline=monotonic_ms()+wait_ms;
     while (alive) {
         /* Drain queued evdev release before declaring a hold from time alone. */
@@ -892,6 +905,10 @@ int device_wait(Input *input) {
             close(power);power=p[1].fd=-1;
             power_button_lost(&power_button);power_generation++;reconcile_power();
         }
+        if((p[VOLUME_PIPE].revents&POLLIN) && parse_event(volumefd,FIRMWARE_VOLUME,input))return 1;
+        if(p[VOLUME_PIPE].revents&(POLLHUP|POLLERR|POLLNVAL)) {
+            close(volumefd);volumefd=p[VOLUME_PIPE].fd=-1;
+        }
         for (int k = 2; k < 4; k++) {
             if (p[k].revents & POLLIN) {
                 if (parse_event(p[k].fd, k - 2, input))
@@ -904,6 +921,10 @@ int device_wait(Input *input) {
                     usbfd = -1;
                 p[k].fd = -1;
             }
+        }
+        if(p[WEB_RELEASE_PIPE].revents&POLLIN) {
+            input->kind=INPUT_NETWORK;input->x=1;
+            return 1;
         }
         if(sync_power(input)) {
             active=started=release=held=desynced=blocked=0;

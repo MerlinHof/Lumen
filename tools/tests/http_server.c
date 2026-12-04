@@ -5,6 +5,8 @@
 #include <stdio.h>
 #include <unistd.h>
 #include <sys/stat.h>
+#include <poll.h>
+#include <errno.h>
 
 int main(void) {
     library_root = "build/tests/http-sandbox/books";
@@ -16,7 +18,12 @@ int main(void) {
     printf("%s\n%s\n",connect_address(),connect_code());
     fflush(stdout);
     char command=0;
-    if (read(0,&command,1) != 1) command=0;
+    int installed=0;
+    struct pollfd fds[]={{0,POLLIN,0},{connect_release_fd(),POLLIN,0}};
+    while(poll(fds,2,-1)>=0 || errno==EINTR) {
+        if(fds[0].revents){if(read(0,&command,1)!=1)command=0;break;}
+        if(fds[1].revents&POLLIN && connect_release_request(!installed)==2)installed=1;
+    }
     connect_stop();
     engine_shutdown();
     if (command == 'u') {

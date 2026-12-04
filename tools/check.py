@@ -6,10 +6,16 @@ sys.path.insert(0,str(Path(__file__).resolve().parent))
 import build
 ROOT=build.ROOT
 OUT=ROOT/'build/tests'
-def compile_test(name,source,ui=False):
+def compile_test(name,source,ui=False,release_bridge=False):
     mupdf,_,libs=build.dependencies('host');obj=OUT/(name+'.o');binary=OUT/name
     subprocess.run(['clang','-DLUMEN_HOST','-g','-fsanitize=address,undefined','-I'+str(mupdf/'include'),'-I'+str(ROOT/'build/generated'),'-c',str(ROOT/source),'-o',str(obj)],check=True)
     objects=[build.object_path('host',s) for s in build.sources() if s not in ('system/main.c','system/ui/ui.c')]
+    if release_bridge:
+        bridge=OUT/'connect-release-bridge.o'
+        subprocess.run(['clang','-DLUMEN_HOST','-DLUMEN_TEST_RELEASE_BRIDGE','-g','-fsanitize=address,undefined',
+                        '-I'+str(mupdf/'include'),'-I'+str(ROOT/'build/generated'),
+                        '-c',str(ROOT/'lumen/system/connect.c'),'-o',str(bridge)],check=True)
+        objects=[p for p in objects if p.name!='connect.o']+[bridge]
     subprocess.run(['clang++','-fsanitize=address,undefined',str(obj)]+[str(p) for p in objects+libs]+['-lm','-lpthread','-o',str(binary)],check=True)
     return binary
 def run(http=False,native_only=False):
@@ -38,6 +44,11 @@ def run(http=False,native_only=False):
     device_poll=OUT/'device-poll'
     subprocess.run(['clang','-O1','-g','-fsanitize=address,undefined','tools/tests/test_device_poll.c','-o',str(device_poll)],check=True)
     subprocess.run([str(device_poll)],check=True)
+    if sys.platform.startswith('linux'):
+        usb=OUT/'usb-event'
+        subprocess.run(['clang','-O1','-ffunction-sections','-fdata-sections','-Wl,--gc-sections',
+                        'tools/tests/test_usb_event.c','-o',str(usb)],check=True)
+        subprocess.run([str(usb)],check=True)
     battery=OUT/'battery-warning'
     subprocess.run(['clang','-O1','-g','-fsanitize=address,undefined','tools/tests/test_battery_warning.c','-o',str(battery)],check=True)
     subprocess.run([str(battery)],check=True)
@@ -45,7 +56,7 @@ def run(http=False,native_only=False):
     subprocess.run([sys.executable,'tools/tests/test_packages.py'],check=True)
     if not native_only: subprocess.run([sys.executable,'tools/tests/test_installation.py'],check=True)
     if http:
-        binary=compile_test('http','tools/tests/http_server.c');subprocess.run([sys.executable,'tools/tests/test_http.py',str(binary)],check=True)
+        binary=compile_test('http','tools/tests/http_server.c',release_bridge=sys.platform.startswith('linux'));subprocess.run([sys.executable,'tools/tests/test_http.py',str(binary)],check=True)
         subprocess.run([sys.executable,'tools/tests/test_web_apps.py'],check=True)
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--http',action='store_true');p.add_argument('--native-only',action='store_true');a=p.parse_args();run(a.http,a.native_only)

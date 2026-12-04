@@ -1,5 +1,13 @@
 # Changelog
 
+## 9.0.2 beta
+
+- [Charging, Web Interface updates, and System Monitor](releases/9.0.2.md). See the [implementation audit](implementation-audit.md) for what still needs work.
+
+## 9.0
+
+- [Reading, everyday tools and wireless updates](releases/9.0.md): in-book search and Page Flip, cover grid, Control Center, and Settings polish.
+
 ## 8.9
 
 - [Kindle startup recovery and interface fixes](releases/8.9.md).

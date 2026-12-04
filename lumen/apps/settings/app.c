@@ -36,6 +36,7 @@ static const int section_screens[]={WIFI,APPEARANCE,TIME,APPS,BATTERY,WEB,SYSTEM
 static void request(const char *operation,const char *data,int action) {
     lumen_service("device",operation,data,action);
 }
+#include "system_monitor.h"
 static void wifi_join(const char *name,const char *password) {
     if(joining)return;
     char data[645];
@@ -54,6 +55,7 @@ static void load(void) {
     else if(screen==APPS)request("apps",number,3);
     else if(screen==WEB)web_request("status","");
     else if(screen==SYSTEM && tab==1)request("storage","",4);
+    else if(screen==SYSTEM && tab==SYSTEM_MONITOR_TAB)monitor_request(0);
     else if(screen==BATTERY)request("battery","",7);
     else request("state","",1);
 }
@@ -293,9 +295,10 @@ static void draw_battery(void) {
 }
 static void draw_system(void) {
     const char *tabs[]={word("Update","Update","Mise à jour"),word("Speicher","Storage","Stockage"),
-        word("Verwaltung","Management","Gestion")};
-    lumen_segments("tab",28,133,544,44,tabs,3,tab);
-    if(!tab) {
+        word("Verwaltung","Management","Gestion"),word("Monitor","Monitor","Moniteur")};
+    lumen_segments("tab",28,133,544,44,tabs,4,tab);
+    if(tab==SYSTEM_MONITOR_TAB)draw_monitor();
+    else if(!tab) {
         char value[48];snprintf(value,sizeof(value),"LUMEN %s",version);
         lumen_text(30,215,540,48,value,PAINT_TITLE,0,1);
         lumen_wrapped(30,276,540,126,word(
@@ -390,6 +393,7 @@ static void draw_content(void) {
 }
 static void draw(void) {
     if((screen==WIFI && !tab && enabled) || (screen==SYSTEM && tab==0))lumen_schedule(2000);
+    if(screen==SYSTEM && tab==SYSTEM_MONITOR_TAB && !reset)lumen_schedule(MONITOR_INTERVAL);
     if(reset || remove_row>=0) {
         ui_paint_heading(name(screen),0);
         ui_paint_surface(24,275,552,220,16,255,105);
@@ -446,9 +450,11 @@ static int component_input(void) {
     if((screen==APPEARANCE || screen==SYSTEM || screen==WIFI) && !strcmp(id,"tab") &&
        !strcmp(gesture,"selected") && value[0]>='0' && value[0]<='3' && !value[1]) {
         int next=value[0]-'0';
-        if((screen==WIFI && next>1) || (screen!=WIFI && next>2))return 0;
+        if((screen==WIFI && next>1) || (screen==APPEARANCE && next>2))return 0;
+        if(next==tab)return 1;
         tab=next;
-        if(screen==SYSTEM || screen==WIFI)load();
+        if(screen==SYSTEM && tab==SYSTEM_MONITOR_TAB)monitor_request(1);
+        else if(screen==SYSTEM || screen==WIFI)load();
         return 1;
     }
     if(screen==WIFI && changed && !strcmp(id,"airplane")) {
@@ -573,6 +579,10 @@ static int input(const Input *in) {
     }
     if(in->kind==INPUT_SERVICE) {
         if(in->x==WEB_REPLY){web_response(in->y);return 1;}
+        if(in->x==SYSTEM_MONITOR_REPLY) {
+            if(in->y && screen==SYSTEM && tab==SYSTEM_MONITOR_TAB && !reset)monitor_record();
+            return 1;
+        }
         if(in->x==1 && in->y) {
             for(size_t i=0;i<sizeof(preference_names)/sizeof(*preference_names);i++)
                 prefs[i]=lumen_number(preference_names[i]);

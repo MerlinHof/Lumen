@@ -173,10 +173,12 @@ static int settings_wifi_operation(const char *operation,const char *data,int ac
     }
     package_reply_end(out,&message);return 1;
 }
+#include "system_monitor.h"
 static int package_device(const char *operation,const char *data,int action,int legacy) {
     int provider=app_package_provider_id(PROVIDER_DEVICE_CONTROL);
     if(provider<0 || app_process_owner()!=provider || active_app()!=provider)
         return package_acknowledge(action,0);
+    if(!strcmp(operation,"system_monitor"))return system_monitor_reply(data,action);
     if(!strcmp(operation,"airplane")) {
         if(strcmp(data,"0") && strcmp(data,"1"))return package_acknowledge(action,0);
         if(!settings_airplane_set(*data=='1')) {

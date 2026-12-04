@@ -944,6 +944,23 @@ assert any(c.get('id')=='visible-0' for c in manage)
 assert not any(c.get('id') in ('down-0','visible-1','up-1','remove-1') for c in manage)
 assert not any(f.get('operation')=='app_change' for f in apps)
 print('PASS packaged Settings appearance, Wi-Fi & Bluetooth tabs, app visibility, and GitHub updates.')
+
+monitor_frames,_=app_session('lumen.settings',[
+    component('system'),dict(event='tick'),component('tab','selected','3'),
+    dict(event='service',action=10,ok=1,cpu_percent=-1,ram_percent=49,ram_used_mib=124,
+         ram_total_mib=254,uptime_seconds=3790),
+    dict(event='tick'),
+    dict(event='service',action=10,ok=1,cpu_percent=15,ram_percent=50,ram_used_mib=127,
+         ram_total_mib=254,uptime_seconds=3795),
+    component('tab','selected','1'),dict(event='tick'),dict(event='back'),dict(event='tick')])
+assert [f.get('text') for f in monitor_frames if f.get('operation')=='system_monitor']==['start','sample']
+monitor_ui=[f for f in monitor_frames if f.get('tick')==5000]
+assert any(c.get('text')=='15%' for f in monitor_ui for c in f.get('ui',[]))
+assert any(c.get('text')=='127 / 254 MiB · 50%' for f in monitor_ui for c in f.get('ui',[]))
+assert all(sum(c.get('type')=='line' for c in f.get('ui',[]))>=4 for f in monitor_ui)
+assert monitor_frames[-1]['tick']==0
+print('PASS System Monitor samples live CPU/RAM/history only on its Settings tab.')
+
 assert not (ROOT/'lumen/apps/transfer').exists()
 web,_=app_session('lumen.settings',[
     dict(event='service',action=1,ok=1,language=1),

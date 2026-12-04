@@ -2,186 +2,126 @@
 
 # LUMEN
 
-### A calm personal computer for your Kindle.
+### A calm personal computer for your Kindle
 
-An illustrated Home, a shared Reader, and useful tools for a paper screen.
+LUMEN turns a Kindle into an intentional computing device.<br>
+Read, learn, write, organize, and explore on a paper screen.
 
-[**Download latest stable**](https://github.com/MerlinHof/Lumen/releases/latest) ·
-[Release notes](docs/releases/8.9.md) ·
+[Download LUMEN 9.0](https://github.com/MerlinHof/Lumen/releases/tag/v9.0) ·
 [Installation](docs/installation.md) ·
-[Build](docs/building.md) ·
-[Agent guide](AGENTS.md)
-
-![LUMEN — native Home, library and calculator screens](docs/images/hero.png)
-
-**Native C · Adaptive E-Ink viewport · Local first · Deutsch / English / Français**
+[Release notes](docs/releases/9.0.md) ·
+[Build from source](docs/building.md)
 
 </div>
 
-## A little room for your day
+![LUMEN’s native Home, Reader, and Notes in thin-bezel Kindle concept frames](docs/images/intentional-hero.png)
 
-Home opens with the date, an engraved landscape and the tools you use most.
-The first eight apps share the same grid as the pages that follow. Fifty
-illustrated app icons are drawn as small physical objects, with deep blacks
-and open white space. Classic icons remain available in Appearance.
+## Intentional computing
+
+A phone is useful, but a quick look at the weather can turn into forty minutes of
+scrolling. LUMEN gives those small tasks a quieter place to happen. Look up a
+word, write down an idea, finish a puzzle, or go back to your book. Each activity
+has a reason to start and a natural place to stop.
+
+The goal is better screen time, not necessarily less of it. Two hours with a
+novel, a language lesson, or a Wikipedia rabbit hole can be time well spent.
+LUMEN favors calm interaction, useful tools, and local files you can keep. The
+browser is there when you need it; it doesn't need to be the home screen.
+
+One question guides what belongs here: **What would make me reach for my Kindle
+instead of my phone?**
+
+## What you can do
+
+**Read first.** Browse your covers, pick up where you left off, and read EPUBs,
+PDFs, articles, and personal documents. Search inside a book, look up a word
+without leaving the page, or preview another page without losing your place.
+Use reading presets, type and spacing controls, and margin options to make the
+page feel right.
+
+**Use it for the small stuff.** Take notes in text or ink, keep a to-do list,
+check the weather, use the calendar or scientific calculator, and play a game
+of chess. Home puts your tools in reach. Control Center handles quick changes
+such as Wi-Fi and dark mode.
+
+**Make it yours.** Keep books and core tools available offline. Transfer files
+from a browser on the same Wi-Fi, or write your own native app with the LUMEN
+SDK. Online tools are optional; some depend on a public service or a server
+or account you configure yourself.
 
 <table>
 <tr>
-<td width="50%" align="center"><img src="docs/images/home.png" width="300" alt="LUMEN Home with an alpine lake, deer, date and eight engraved app icons"><br><strong>Home</strong><br>A quiet beginning, with everything within reach.</td>
-<td width="50%" align="center"><img src="docs/images/apps.png" width="300" alt="A full page of the engraved app grid"><br><strong>Your tools</strong><br>The same grid continues across full app pages.</td>
+<td width="50%" align="center"><img src="docs/images/intentional-home.png" width="290" alt="LUMEN Home with an engraved landscape and app icons in a thin-bezel Kindle concept frame"><br><strong>Home</strong></td>
+<td width="50%" align="center"><img src="docs/images/intentional-reader.png" width="290" alt="The native LUMEN book reader in a thin-bezel Kindle concept frame"><br><strong>Reader</strong></td>
+</tr>
+<tr>
+<td width="50%" align="center"><img src="docs/images/intentional-library.png" width="290" alt="The LUMEN Library cover grid in a thin-bezel Kindle concept frame"><br><strong>Library</strong></td>
+<td width="50%" align="center"><img src="docs/images/intentional-control-center.png" width="290" alt="Native LUMEN Control Center in a thin-bezel Kindle concept frame"><br><strong>Control Center</strong></td>
 </tr>
 </table>
 
 <details>
-<summary><strong>See all 50 engraved icons</strong></summary>
+<summary>See Notes and ToDo</summary>
 <br>
-<img src="docs/images/icons.png" alt="All 50 LUMEN engraved app icons, displayed at their native 76 by 76 pixels">
-</details>
-
-## Read, write, think
-
-Your library has Continue Reading, covers, authors, pinned books and saved
-progress. Reader preferences apply to books and the shared reading view for
-articles, recipes, Markdown notes and model answers.
-
-Notes combines folders, text and drawing. ToDo keeps flagged items at the top
-and lets a checked task remain visible for the current session. The calculator
-offers editable formulas, scientific functions, graphing and history.
-
 <table>
 <tr>
-<td width="33%" align="center"><img src="docs/images/reader.png" width="270" alt="The shared Reader showing original demo prose"><br><strong>Reader</strong></td>
-<td width="33%" align="center"><img src="docs/images/notes.png" width="270" alt="Notes with ruled text and a line-number gutter"><br><strong>Notes</strong></td>
-<td width="33%" align="center"><img src="docs/images/calculator.png" width="270" alt="Calculator with a typeset formula and editable input"><br><strong>Calculator</strong></td>
+<td width="50%" align="center"><img src="docs/images/intentional-notes.png" width="290" alt="LUMEN Notes open in a thin-bezel Kindle concept frame"><br><strong>Notes</strong></td>
+<td width="50%" align="center"><img src="docs/images/intentional-todo.png" width="290" alt="LUMEN ToDo with a checklist in a thin-bezel Kindle concept frame"><br><strong>ToDo</strong></td>
 </tr>
 </table>
-
-| Read & explore | Write & organize | Tools & play |
-|---|---|---|
-| Library, Reader and quotations | Notes, folders, Markdown and ink | Scientific calculator and graphs |
-| Wikipedia and archived articles | ToDo, journal and local calendar | Clock, timer, alarms and photos |
-| News and recipes | Flashcards and study tools | Weather and Home Assistant |
-| Planetarium and periodic table | Basic language practice | Chess, Sudoku, Sokoban, Snake and more |
-
-Online features depend on their providers. Home Assistant and OpenAI use your
-own server or account configuration. The calendar is local. Timers provide a
-visual interruption while LUMEN is awake and cannot wake the Kindle from deep sleep.
-
-## What's new in 8.9
-
-- Fix startup after an update on Kindles with a small temporary filesystem.
-- Restore the one-pixel, pure-black Control Center checkerboard, move Airplane
-  mode above the radio tabs, and improve editing and launcher behavior.
-
-[Full 8.9 release notes](docs/releases/8.9.md) · [Version history](docs/changelog.md)
-
-<table>
-<tr>
-<td width="33%" align="center"><img src="docs/images/todo.png" width="270" alt="ToDo with a compact segmented title bar and checkboxes"><br><strong>ToDo</strong></td>
-<td width="33%" align="center"><img src="docs/images/clock.png" width="270" alt="Clock with a large analog face"><br><strong>Clock</strong></td>
-<td width="33%" align="center"><img src="docs/images/sokoban.png" width="270" alt="Sokoban with a worker, crates and brick walls"><br><strong>Sokoban</strong></td>
-</tr>
-</table>
-
-<details>
-<summary><strong>Clock alarm, sliding puzzle and system updates</strong></summary>
-<br>
-<img src="docs/images/alarm.png" width="260" alt="Integrated alarm card with hour and minute controls"> <img src="docs/images/sliding-puzzle.png" width="260" alt="Direct two-dimensional fifteen-tile puzzle"> <img src="docs/images/system-update.png" width="260" alt="System Update with GitHub release check">
 </details>
 
-*These are current native software renders with original demo content.
-Each individual screen is 600 × 800 pixels. They are software previews;
-physical E-Ink appearance and response time depend on the Kindle.*
+*Native LUMEN 9.0 screenshots with demo content, presented in a fictional
+2030 Kindle concept with thin bezels and rounded display corners. The concept
+is for illustration only; supported hardware is listed below.*
 
-## Install LUMEN
+## Install or update
 
-Already running LUMEN? Use **Settings → System → Update** on the Kindle. The steps below cover first installation and USB recovery.
+**Supported target:** the 2014 Kindle Touch 2 (KT2), firmware **5.12.2.2**,
+ARMv7. Other models, including the 2026 Kindle Basic, aren't validated.
+See [Kindle compatibility](docs/kindle-porting.md).
 
-**Supported installation target — Kindle Touch 2 (KT2), firmware 5.12.2.2, ARMv7.**
-The 2026 Kindle Basic and other Kindle models are pending physical validation.
-[Kindle compatibility](docs/kindle-porting.md)
+**Already running LUMEN?** Open **Settings → System → Update** for the latest
+stable release. Turn on **Beta updates** there to try newer prereleases.
+Wireless updates install LUMEN, not Amazon firmware. They verify the download
+and can roll back a failed startup.
 
-A compatible jailbreak, the Kindle .sh launcher and FBInk must already be
-installed. LUMEN's installer checks these prerequisites.
+**First installation:** LUMEN runs on top of Kindle firmware. It requires an
+already-prepared Kindle with a compatible jailbreak, the Kindle `.sh` launcher,
+and FBInk. Download the full ZIP from the
+[latest stable release](https://github.com/MerlinHof/Lumen/releases/latest),
+extract it, connect the Kindle by USB, and run `Install-LUMEN.command` on macOS
+or the Python installer:
 
-1. Download the full LUMEN ZIP from the [latest stable release](https://github.com/MerlinHof/Lumen/releases/latest)
-   and extract the complete folder.
-2. Connect the prepared Kindle over USB.
-3. Open **Install-LUMEN.command** on macOS, or run the Python installer with
-   the mounted Kindle's path.
-4. Wait for file verification, safely eject, disconnect USB and open LUMEN.
+```sh
+python3 Install-LUMEN.py --kindle /path/to/mounted/Kindle
+```
 
-~~~sh
-python3 Install-LUMEN.py --kindle /path/to/Kindle
-~~~
+Wait for verification, eject safely, then open **LUMEN** from the Kindle
+library. [Full installation and recovery instructions](docs/installation.md)
 
-Fresh installations use the illustrated Home, engraved icons, 24 px reading
-text, automatic time sync and independent keyboard language. The status bar
-shows time, Wi-Fi and a battery icon. Books and existing preferences survive updates.
+## Transfer files and build apps
 
-The USB installer prunes recognized runtime backups and preserves books, app data and unknown content.
+On the Kindle, open **Settings → Web Interface** and choose **Enable**. Scan
+the QR code or open the shown address on the same Wi-Fi. You can upload books
+and photos, export notes, and install custom apps. The server is off until you
+enable it and uses port 8080 with a 30-minute timeout.
 
-[Complete installation and recovery guide](docs/installation.md)
+LUMEN is written in native C for an E-Ink screen. Bundled and custom apps run
+as separate processes and use shared controls and system services. You can
+build and install a `.lumen-app` without rebuilding the rest of the system.
 
-## Transfer from your phone. Build something of your own.
+[Build guide](docs/building.md) · [Architecture](docs/architecture.md) ·
+[App packages and SDK](docs/app-packages.md) ·
+[Wireless transfer and updates](docs/wireless-updates.md) · [Agent guide](AGENTS.md)
 
-Open **Settings → Web Interface** on the Kindle (or **File Transfer** on older
-versions), then start the server. Scan the QR code or open the displayed address
-on the same Wi-Fi and pair with the four-character code.
+## Keep good hardware useful
 
-Upload books and photos, export notes, or open **Install custom apps**.
-That panel creates a prompt for an AI coding agent, including the live connection
-details and instructions for the app runtime, shared controls, engraved icons,
-translations and deployment.
+LUMEN is also a hobby project. An old Kindle can have a second life as a
+small, programmable computer that's still excellent at being a reader.
+Experimenting with that idea is part of the fun. If it makes an evening
+more enjoyable, that's a good enough reason to build it.
 
-Custom apps compile independently and install over Wi-Fi without rebuilding
-LUMEN. Full wireless system updates can update runtime assets and the launcher.
-The previous runtime is kept until the trial starts successfully.
-
-[Custom app and wireless installation guide](docs/wireless-updates.md)
-
-## Build and explore
-
-~~~sh
-git clone https://github.com/MerlinHof/Lumen.git
-cd Lumen
-python3 tools/setup.py host
-python3 compile.py host
-python3 tools/setup.py kindle
-python3 compile.py
-python3 tools/check.py
-python3 tools/package.py
-~~~
-
-Dependencies are pinned and checksum-checked. Build products, device reports,
-personal content and toolchains stay outside the tracked source tree.
-
-~~~text
-Lumen/
-├── compile.py
-├── lumen/
-│   ├── apps/         app models, views, state and adapters
-│   ├── system/       runtime, Reader engine, UI, input, storage and network
-│   └── assets/       artwork, fonts, dictionaries, certificates and web UI
-├── tools/            builds, packaging, installer, emulator and tests
-└── docs/             guides, release notes and native screenshots
-~~~
-
-[Architecture](docs/architecture.md) · [Build guide](docs/building.md) ·
-[Validation and limitations](docs/validation.md) · [Contributing principles](AGENTS.md)
-
-All 53 bundled apps run as independent native processes. Packages request
-device and document services through shared interfaces. The architecture
-check rejects direct app identities and compiled or included app code in the
-system. Supported Amazon imports reuse locally prepared copies. Other
-protection variants retain the original-reader fallback.
-
-## Credits & license
-
-Developed in late 2026 by **GPT-6.1 Sol**, under the supervision, prompting and
-license of **Merlin Hof**.
-
-Distributed under **[AGPL-3.0](LICENSE)**. Third-party notices are in
-[licenses](lumen/assets/licenses/), including MuPDF, fonts, libmobi, astronomy and scheduling
-components. Artwork shown here is included in the repository. Home Assistant
-and Wikipedia identities are credited in the bundled notices.
+Developed by **GPT-6.1 Sol** under the supervision of **Merlin Hof**. Licensed under
+[AGPL-3.0](LICENSE). See the [third-party notices](lumen/assets/licenses/)
+and [version history](docs/changelog.md).

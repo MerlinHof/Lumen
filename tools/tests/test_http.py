@@ -3,6 +3,9 @@ import sys,subprocess,urllib.request,urllib.error,urllib.parse,string,json,shuti
 sandbox=Path('build/tests/http-sandbox');shutil.rmtree(sandbox,ignore_errors=True)
 root=sandbox/'data';(root/'notes').mkdir(parents=True)
 (sandbox/'bin').mkdir();(sandbox/'bin/lumen').write_bytes(b'old executable')
+(sandbox/'.update').mkdir()
+(sandbox/'.update/system-ready').write_text('test fixture, never applied')
+(root/'release-check.txt').write_text('4 1700000000 v999.0\n')
 command='x'
 (root/'notes/123.txt').write_text('# Example\n\nA **bold** note.\n');(root/'notes/123-page-0.ink').write_bytes(bytes([255])*412800)
 p=subprocess.Popen([sys.argv[1]],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=open('build/tests/http-server.log','w'),text=True)
@@ -19,11 +22,35 @@ try:
  partial.sendall(('GET /api/books HTTP/1.1\r\nHost: '+address.netloc+'\r\nAuthorization: Bearer '+code+'\r\n').encode())
  started=time.monotonic()
  assert req('/api/books')[0]==200
+ if sys.platform.startswith('linux'):
+  status,state=req('/api/system/updates')
+  assert status==200 and json.loads(state)['state']==4 and json.loads(state)['version']=='v999.0'
+  assert req('/api/system/updates?action=shell','POST',b'')[0]==400
+  assert req('/api/system/updates?action=install','POST',b'payload')[0]==400
+  assert req('/api/system/updates?action=install','POST',b'')[0]==200
+  assert req('/api/system/updates?action=install','POST',b'')[0]==409
+  assert (sandbox/'.update/system-ready').is_file() and not (sandbox/'.update/relaunch').exists()
+ else:
+  assert req('/api/system/updates')[0]==503
+ (sandbox/'.update/system-ready').unlink()
+ (root/'release-check.txt').unlink()
+ assert b'systemUpdatePanel' in req('/')[1]
  assert json.loads(req('/api/terminal')[1])=={'enabled':False}
  assert req('/api/terminal','POST',b'echo unsafe')[0]==403
  assert req('/api/upload?name=Arrival.txt','PUT',b'Live library test.')[0]==201
  assert Path('build/tests/http-sandbox/data/books-changed').is_file()
- assert any(book['title']=='Arrival' for book in json.loads(req('/api/books')[1])['books'])
+ first=next(book for book in json.loads(req('/api/books')[1])['books'] if book['title']=='Arrival')
+ sidecars=root/'books';sidecars.mkdir(exist_ok=True)
+ original=sidecars/(str(first['id'])+'.notes-v1');original.write_text('fixture annotation')
+ assert req('/api/rename?id='+str(first['id'])+'&name=Renamed.txt','POST')[0]==200
+ renamed=next(book for book in json.loads(req('/api/books')[1])['books'] if book['title']=='Renamed')
+ moved=sidecars/(str(renamed['id'])+'.notes-v1')
+ assert not original.exists() and moved.read_text()=='fixture annotation'
+ original.write_text('pre-existing annotation')
+ assert req('/api/rename?id='+str(renamed['id'])+'&name=Arrival.txt','POST')[0]==409
+ assert original.read_text()=='pre-existing annotation' and moved.read_text()=='fixture annotation'
+ assert (sandbox/'books'/'Renamed.txt').exists()
+
  assert time.monotonic()-started<3, 'Idle browser connections blocked the server'
  partial.sendall(b'\r\n')
  assert b'200 OK' in partial.recv(1024)
@@ -66,7 +93,8 @@ try:
  assert req('/api/custom-app/install?sha256='+hashlib.sha256(binary).hexdigest(),'POST')[0]==200
  assert (sandbox/'.update/relaunch').is_file()
  command='u'
- for i in range(5):assert req('/api/books',auth='WRNG')[0]==401
+ assert req('/api/system/updates?action=install','POST',b'',auth='WRNG')[0]==401
+ for i in range(4):assert req('/api/books',auth='WRNG')[0]==401
  assert req('/api/books',auth='WRNG')[0]==429
  print('PASS HTTP: pairing, notes without phantom entries, TXT/PDF exports, study upload, secret setup allowlist, traversal rejection and rate limit.')
 finally:

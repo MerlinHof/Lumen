@@ -1458,6 +1458,15 @@ static int ui_dispatch_input(const Input *in) {
         app_tile_hold_release=0;
         return 2;
     }
+    /* Keep the browser connected during preparation; it is closed by normal
+     * shutdown only once the verified update is ready to activate. */
+    if(in->kind==INPUT_NETWORK && in->x==1) {
+        if(connect_release_request(!sleeping && !updating)==2) {
+            device_hold_awake(1);updating=1;update_error=NULL;full=1;pressed=-1;
+            return 1;
+        }
+        return 2;
+    }
     if(in->kind==INPUT_APP_SERVICE || in->kind==INPUT_STATUS)app_service_poll();
     if(in->kind==INPUT_STATUS) {
         if(!sleeping && !updating && finish_document_open())return 1;
