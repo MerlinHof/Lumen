@@ -66,6 +66,32 @@ static void test_ui_bounded_work(void) {
             assert(ui_pixels[y*WIDTH+x]==(overlay_contains(boxes[i],x,y) ? 0 : 173));
     }
 }
+static void test_notification_card(void) {
+    notification_dismiss();
+    ui_message("Notification test");
+    for(int i=0;i<200 && !notification_visible();i++){usleep(3000);notification_poll();}
+    assert(notification_visible());
+    memset(ui_pixels,255,sizeof(ui_pixels));
+    notification_draw();
+    assert(ui_pixels[149*WIDTH+280]==UI_SHADOW && ui_pixels[105*WIDTH+578]==UI_SHADOW);
+    assert(ui_pixels[151*WIDTH+579]==255 && ui_pixels[105*WIDTH+584]==255);
+    /* Shadow is paint only and must not catch the underlying pointer. */
+    Input shadow={.kind=INPUT_DOWN,.x=578,.y=105};
+    assert(notification_input(&shadow,1)==0);
+    Input press={.kind=INPUT_DOWN,.x=547,.y=98};
+    assert(ui_input(&press)==3 && ui_feedback_active());
+    const int paper=95*WIDTH+534;
+    assert(ui_pixels[paper]==255);
+    ui_feedback_draw();
+    assert(ui_pixels[paper]==0);
+    Input move={.kind=INPUT_MOVE,.x=480,.y=98};
+    assert(ui_input(&move)==1 && !ui_feedback_active());
+    move.x=547;
+    assert(ui_input(&move)==3 && ui_feedback_active());
+    Input release={.kind=INPUT_TAP,.x=547,.y=98};
+    assert(ui_input(&release)==1 && !notification_visible() && !ui_feedback_active());
+    puts("PASS notification: rounded shadow outside the hitbox, immediate X feedback, drag and dismiss.");
+}
 static void test_power_state(void) {
     assert(power_state_event("outOfScreenSaver 1")==POWER_AWAKE);
     assert(power_state_event("exitingScreenSaver")==POWER_AWAKE);
@@ -466,6 +492,7 @@ int main(int argc, char **argv) {
     assert(dictionary_translate("bonjour", 2, translation, sizeof(translation)));
     assert(!strncmp(translation, "fra-eng", 7));
 
+    test_notification_card();
     /* Real gallery entry, folder editor, long press assignment and timed playback. */
     char photo_path[2048];
     local_path(photo_path, sizeof(photo_path), "photos");
@@ -567,6 +594,23 @@ int main(int argc, char **argv) {
     control_surface(20, 20, 48, 48, 16, 0);
     assert(ui_pixels[20*WIDTH+20] == 0);
     options[OPT_ROUNDING] = 1;
+    /* Paint a real power menu over a known surface. Every uncovered pixel
+       inside all four corner boxes must retain the shared pattern and phase. */
+    const int panel_x=21,panel_y=203,panel_w=558,panel_h=425;
+    power_menu=1;
+    memset(ui_pixels,255,sizeof(ui_pixels));
+    widget_count=0;polish_draw();
+    const unsigned char *power_mask=corner_mask(RADIUS_LARGE,control_corner_profile);
+    for(int y=0;y<RADIUS_LARGE;y++)for(int x=0;x<RADIUS_LARGE;x++) {
+        if(power_mask[y*RADIUS_LARGE+x])continue;
+        int cx[2]={panel_x+x,panel_x+panel_w-1-x};
+        int cy[2]={panel_y+y,panel_y+panel_h-1-y};
+        for(int i=0;i<2;i++)for(int j=0;j<2;j++)
+            assert(ui_pixels[cy[i]*WIDTH+cx[j]]==((cx[j]+cy[i])%3 ? 255 : 0));
+    }
+    assert(ui_pixels[(panel_y+5)*WIDTH+300]==255);
+    power_menu=0;
+    puts("PASS power dialog: shared one-in-three hatch remains visible in all four superellipse corners.");
     activate_app(app_package_find("lumen.home"));
     options[OPT_DATE] = options[OPT_CLOCK] = options[OPT_WIFI] = 1;
     assert(ui_prepare_home());
@@ -759,7 +803,9 @@ int main(int argc, char **argv) {
     ui_draw();
     assert(ui_pixels[700*WIDTH+2]==0);
     assert(ui_pixels[205*WIDTH+300]==255);
-    assert(ui_input(&release_fixture)==1 && power_menu);
+    ui_full_refresh();
+    assert(ui_input(&release_fixture)==2 && power_menu && !sleeping);
+    assert(ui_input(&release_fixture)==2 && power_menu && !ui_full_refresh());
     tap17(290,566);
     assert(!power_menu);
 

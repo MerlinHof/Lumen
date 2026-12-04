@@ -41,7 +41,7 @@
 #include "theme.h"
 unsigned char ui_pixels[WIDTH * HEIGHT];
 static int ink_color, ui_y_offset;
-static int power_menu,power_hold,power_request;
+static int power_menu,power_request;
 
 #include "editor_state.h"
 static struct {
@@ -1452,6 +1452,9 @@ static void toggle_bookmark(void) {
     library_save_book(b);
 }
 static int ui_dispatch_input(const Input *in) {
+    /* The device emits sleep/wake separately from raw button edges. The
+       physical release after a handled long press changes no visible UI. */
+    if(in->kind==INPUT_POWER && in->x!=2)return 2;
     if(in->kind==INPUT_DOWN || in->kind==INPUT_CANCEL ||
        in->kind==INPUT_SLEEP || in->kind==INPUT_WAKE)app_tile_hold_release=0;
     if(app_tile_hold_release && (in->kind==INPUT_TAP || in->kind==INPUT_SWIPE)) {
@@ -1583,7 +1586,8 @@ static int ui_dispatch_input(const Input *in) {
     int lookup=dictionary_card_input(in);
     if(lookup)return lookup;
     int visible=notification_visible();
-    if(notification_input(in,visible)) { pressed=-1; return 1; }
+    int toast_input=notification_input(in,visible);
+    if(toast_input){pressed=-1;return toast_input;}
     if(package_overlays_allowed()) {
         if(in->kind==INPUT_SWIPE && in->dy>=65 && in->dy>abs(in->dx) &&
            in->y-in->dy<36 && status_open_sheet()){pressed=-1;return 1;}
@@ -2236,11 +2240,13 @@ static int app_handle_input(const Input *in) {
 }
 
 int ui_feedback_active(void) {
-    return pressed>=0 && pressed<widget_count && !widgets[pressed].quiet && !sleeping && !updating;
+    return !sleeping && !updating &&
+           ((notification_close_pressed && notification_visible()) ||
+            (pressed>=0 && pressed<widget_count && !widgets[pressed].quiet));
 }
 void ui_feedback_draw(void) {
     if(!ui_feedback_active())return;
-    Widget r=press_bounds;
+    Widget r=notification_close_pressed && notification_visible() ? notification_close_rect : press_bounds;
     if(r.paint_w>0 && r.paint_h>0) {
         r.x=r.paint_x;r.y=r.paint_y;r.w=r.paint_w;r.h=r.paint_h;
     }

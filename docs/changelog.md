@@ -1,5 +1,9 @@
 # Changelog
 
+## 9.0.4 beta
+
+- [Notification feedback and power menu polish](releases/9.0.4.md).
+
 ## 9.0.3 beta
 
 - [USB backup retention](releases/9.0.3.md), plus the charging fix, Web System Updates and System Monitor.

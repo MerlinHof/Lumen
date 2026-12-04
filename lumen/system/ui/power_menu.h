@@ -1,12 +1,7 @@
 static int polish_power(const Input *in) {
     if (in->kind == INPUT_POWER && in->x == 2) {
         if (sleeping && !device_wake()) return 1;
-        power_hold = 1;
         power_menu = 1;
-        return 1;
-    }
-    if (power_hold && in->kind == INPUT_POWER && in->x == 0) {
-        power_hold = 0;
         return 1;
     }
     if (!power_menu)
@@ -14,7 +9,6 @@ static int polish_power(const Input *in) {
     if (in->kind == INPUT_SLEEP) {
         /* The device layer already reconciles any sleep caused by a held
            gesture. An actual sleep event must still be honored. */
-        power_hold = 0;
         power_menu = 0;
         return 0;
     }
@@ -51,8 +45,10 @@ static void polish_draw(void) {
     if (!power_menu)
         return;
     ui_modal_hatch(0,HEIGHT);
-    rect(21, 203, 558, 425, 255);
-    key_outline(21, 203, 558, 425);
+    /* Paint exactly the rounded surface. A rectangular paper fill would
+       erase the hatch in the cutouts even with a rounded border. */
+    control_surface(21,203,558,425,RADIUS_LARGE,UI_PAPER);
+    outline_surface(21,203,558,425,RADIUS_LARGE,UI_INK);
     centered(28, 224, 544, 44, "Kindle", ui_font(UI_TITLE));
     icon_button(58, 298, IC_LOCK);
     button_h(116, 292, 416, 58, "Sperren", 0);

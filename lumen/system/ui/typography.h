@@ -19,8 +19,9 @@ static void type_centered(int x, int y, int w, int h, const char *text, TextRole
     ink_color = old;
 }
 /* Crisp offset edges add depth without gradients or screen animation. */
+enum { RAISED_SHADOW_X=3, RAISED_SHADOW_Y=4 };
 static void raised_surface(int x, int y, int w, int h) {
-    control_surface(x + 3, y + 4, w, h, 15, UI_SHADOW);
+    control_surface(x + RAISED_SHADOW_X, y + RAISED_SHADOW_Y, w, h, 15, UI_SHADOW);
     control_surface(x, y, w, h, 15, UI_INK);
     control_surface(x + 2, y + 2, w - 4, h - 4, 13, UI_PAPER);
 }
