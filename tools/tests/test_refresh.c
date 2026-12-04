@@ -70,9 +70,46 @@ static void test_damage_bands(void) {
         assert(got.top==expect.top && got.bottom==expect.bottom);
     }
 }
+static RefreshPlan theme_plan(int full,int dark) {
+    return refresh_plan_mode(before,after,W,H,BAR,1,full,dark);
+}
+static void same_result(RefreshPlan a,RefreshPlan b) {
+    assert(a.waveform==b.waveform);
+    assert(a.area.left==b.area.left && a.area.top==b.area.top &&
+           a.area.right==b.area.right && a.area.bottom==b.area.bottom);
+}
+static void test_dark_refresh(void) {
+    memset(before,0,sizeof(before));memset(after,0,sizeof(after));
+    same_result(theme_plan(0,1),plan(0));
+    assert(theme_plan(0,1).waveform==REFRESH_NONE);
+    assert(refresh_plan_mode(before,after,W,H,BAR,0,0,1).waveform==REFRESH_CLEAR);
+    after[100*W+17]=255;
+    assert(theme_plan(0,0).waveform==REFRESH_DU && theme_plan(0,1).waveform==REFRESH_GL16);
+    same_result(theme_plan(0,0),plan(0));
+    same_result(theme_plan(1,1),plan(1));
+
+    /* A real inverted page change erases old light glyphs in a dark area. */
+    memset(after,0,sizeof(after));
+    for(int y=170;y<530;y+=18)for(int x=54;x<495;x+=10)
+        for(int r=0;r<8;r++)for(int c=0;c<3;c++)
+            before[(y+r)*W+x+c]=220;
+    RefreshPlan light=theme_plan(0,0),dark=theme_plan(0,1);
+    same_result(light,plan(0));
+    assert(light.waveform==REFRESH_GL16 && dark.waveform==REFRESH_GC16);
+    assert(dark.area.left==light.area.left && dark.area.right==light.area.right &&
+           dark.area.top==light.area.top && dark.area.bottom==light.area.bottom);
+    same_result(theme_plan(1,1),plan(1));
+    /* Conversely, brightening dark content doesn't count as erasure. */
+    memcpy(after,before,sizeof(after));memset(before,0,sizeof(before));
+    assert(theme_plan(0,1).waveform==REFRESH_GL16);
+    /* A sparse, wide region is not enough on its own. */
+    memset(after,0,sizeof(after));before[0]=255;before[W*H-1]=255;
+    assert(theme_plan(0,1).waveform==REFRESH_GL16);
+}
 int main(void) {
     test_display_viewports();
     test_damage_bands();
+    test_dark_refresh();
     clear_frames();
     assert(plan(0).waveform==REFRESH_NONE && plan(1).waveform==REFRESH_GC16);
     assert(refresh_plan(before,after,W,H,BAR,0,0).waveform==REFRESH_CLEAR);

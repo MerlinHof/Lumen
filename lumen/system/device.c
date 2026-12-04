@@ -4,6 +4,7 @@
 #include "network.h"
 #include "connect.h"
 #include "refresh.h"
+#include "library.h"
 #include "display_viewport.h"
 #include "power_button.h"
 #include "battery_warning.h"
@@ -621,7 +622,7 @@ static RefreshPlan device_refresh_plan(const unsigned char *pixels,int full,int 
     guarded_power_restore=0;
     if(*restore)
         return (RefreshPlan){{0,0,WIDTH,HEIGHT},REFRESH_GL16};
-    return refresh_plan(previous,pixels,WIDTH,HEIGHT,STATUS_HEIGHT,initialized,full);
+    return refresh_plan_mode(previous,pixels,WIDTH,HEIGHT,STATUS_HEIGHT,initialized,full,options[OPT_INVERT]);
 }
 static void present_frame(const unsigned char *pixels, int full, int asynchronous) {
     if(asynchronous && device_refresh_busy())return;

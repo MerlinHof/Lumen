@@ -32,7 +32,7 @@ typedef struct {
     char process_hash[65],pending[65536],incoming[APP_FRAME_MAX],frame[APP_FRAME_MAX];
     char *requests[APP_REQUEST_LIMIT];
     unsigned request_first,request_count;
-    char failure[160],data_dir[2048],render_dir[64],execution_copy[64];
+    char failure[160],frame_back_title[192],view_title[128],data_dir[2048],render_dir[64],execution_copy[64];
 } AppProcess;
 
 enum { KEPT_APP_COUNT=3 };
@@ -361,7 +361,7 @@ static void process_close(AppProcess *p) {
  if(*p->render_dir) {package_remove(p->render_dir);p->render_dir[0]=0;}
  if(p->child>0){kill(-p->child,SIGTERM);kill(p->child,SIGTERM);waitpid(p->child,NULL,WNOHANG);}
  if(p->child>0 && waitpid(p->child,NULL,WNOHANG)==0)for(int i=0;i<64;i++)if(!retired[i]){retired[i]=p->child;break;}
- p->child=0;if(p->read_fd>=0)close(p->read_fd);if(p->write_fd>=0)close(p->write_fd);p->read_fd=p->write_fd=-1;p->active=-1;p->frame[0]=p->failure[0]=p->data_dir[0]=0;p->incoming_n=p->pending_n=0;p->frame_back=p->frame_ready=p->frame_tick=p->frame_loading=0;
+ p->child=0;if(p->read_fd>=0)close(p->read_fd);if(p->write_fd>=0)close(p->write_fd);p->read_fd=p->write_fd=-1;p->active=-1;p->frame[0]=p->failure[0]=p->frame_back_title[0]=p->view_title[0]=p->data_dir[0]=0;p->incoming_n=p->pending_n=0;p->frame_back=p->frame_ready=p->frame_tick=p->frame_loading=0;
 }
 static void flush_events(AppProcess *p) {
  while(p->write_fd>=0 && p->pending_n){ssize_t n=write(p->write_fd,p->pending,p->pending_n);if(n<=0)break;memmove(p->pending,p->pending+n,p->pending_n-n);p->pending_n-=n;}
@@ -496,6 +496,10 @@ static int process_poll(AppProcess *p) {
                }
            } else if(p!=service && p!=periodic_process && p!=system_query) {
                p->frame_back=wire_true("back");
+               p->frame_back_title[0]=0;
+               if(p->frame_back && !lumen_string("back_title",p->frame_back_title,sizeof(p->frame_back_title)))
+                   p->frame_back_title[0]=0;
+               p->frame_back_title[strcspn(p->frame_back_title,"\r\n\t")]=0;
                p->frame_ready=wire_true("ready");
                p->frame_tick=lumen_number("tick");
                const WireField *ready=wire_get("ready");
@@ -890,6 +894,20 @@ void app_process_flush(void){flush_events(&foreground);if(service)flush_events(s
 int app_process_send(const char *event){return process_send(&foreground,event);}
 int app_process_poll(void){return process_poll(&foreground);}
 int app_process_frame_back(void){return foreground.frame_back;}
+const char *app_process_frame_back_title(void){return foreground.frame_back_title;}
+void app_process_remember_view(AppId id,const char *title) {
+    if(foreground.active==(int)id)
+        snprintf(foreground.view_title,sizeof(foreground.view_title),"%s",title);
+}
+const char *app_process_kept_view(AppId id) {
+    /* Only show a subpage title if the process that owns the page still exists.
+       If evicted or restarted, the real destination is the app's entry page. */
+    for(int i=0;i<KEPT_APP_COUNT;i++)
+        if(kept_apps[i] && kept_apps[i]->active==(int)id && kept_apps[i]->child>0)
+            return kept_apps[i]->view_title;
+    return "";
+}
+
 int app_process_frame_ready(void){return foreground.frame_ready;}
 int app_process_frame_tick(void){return foreground.frame_tick;}
 int app_process_frame_loading(void){return foreground.frame_loading || !*foreground.frame;}

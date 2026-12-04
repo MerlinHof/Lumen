@@ -122,6 +122,9 @@ static void advance(int delta) {
     if(index/16!=page){page=index/16;ids[selected][0]=0;load();}
 }
 static void draw(void) {
+    if(lumen_back)lumen_set_back_title(confirm ? word("Foto","Photo","Photo") :
+        folder>0 && folder<=16 && *photo_catalog.folders[folder-1] ? photo_catalog.folders[folder-1] :
+        word("Alle Fotos","All photos","Toutes les photos"));
     fullscreen=view==PHOTO && (slideshow || (photo_fill && !photo_controls));
     lumen_fullscreen=fullscreen;
     if(view==PHOTO) {

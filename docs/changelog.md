@@ -1,5 +1,9 @@
 # Changelog
 
+## 9.0.7 beta
+
+- [Back destinations, short-spike monitoring and dark refresh](releases/9.0.7.md).
+
 ## 9.0.6 beta
 
 - [Larger Library covers, progress, embedded book details and icon polish](releases/9.0.6.md).

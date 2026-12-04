@@ -6,6 +6,19 @@ static const char *status_title(void) {
     const AppDefinition *app=app_definition(active_app());
     return app ? tr(app->name) : "";
 }
+static const char *status_navigation_title(void) {
+    /* Closing a shell field/menu reveals the same page. */
+    if(!can_back() || editor_ui.keyboard || dropdown || battery_popup)return status_title();
+    if(app_has_back()) {
+        const char *title=app_process_frame_back_title();
+        return *title ? title : tr("Zurück");
+    }
+    AppId id=shell_back_target(0);
+    const char *view=app_process_kept_view(id);
+    if(*view)return tr(view);
+    const AppDefinition *destination=app_definition(id);
+    return destination ? tr(destination->name) : tr("Zurück");
+}
 static void status_send(void) {
     typedef struct {
         int state[10];
@@ -32,7 +45,7 @@ static void status_send(void) {
     StatusSnapshot snapshot={.state={atoi(status_ui.battery),status_ui.battery_charging,
         !strcmp(status_ui.wifi,"Offline"),can_back(),status_sheet_open(),options[OPT_BATTERY],
         options[OPT_BATTERY_PERCENT],options[OPT_WIFI],options[OPT_CLOCK],options[OPT_DATE]}};
-    const char *name=status_title();
+    const char *name=status_navigation_title();
     if(alive && valid && !memcmp(sent.state,snapshot.state,sizeof(sent.state)) &&
        !strcmp(sent.name,name) && !strcmp(sent.date,date) && !strcmp(sent.clock,clock) &&
        !strcmp(sent.timer,timer_label))return;
@@ -72,7 +85,7 @@ static void header(void) {
     const OverlayAction *actions=overlay_slot_actions(app_provider_overlay_slot(PROVIDER_STATUS),&status_action_count);
     if(status_action_count>12)status_action_count=12;
     if(status_action_count)memcpy(status_actions,actions,(size_t)status_action_count*sizeof(*actions));
-    const char *title=status_title();
+    const char *title=status_navigation_title();
     overlay_title_x=overlay_title_width=0;
     if(*frame)overlay_paint(frame,(OverlayBounds){0,0,WIDTH,STATUS_HEIGHT},title);
     int back=can_back();

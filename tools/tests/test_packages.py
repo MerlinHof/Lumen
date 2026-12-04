@@ -161,6 +161,11 @@ for manifest in manifests:
   assert (manifest.parent/source).is_file() and (manifest.parent/source).resolve().is_relative_to(ROOT/'lumen/apps'),key
  if key=='lumen.quick-actions':
     frames,_=app_session(key,[dict(event='controls',brightness=50,bluetooth=-1,dark=0)])
+    controls=next(f['ui'] for f in frames if f.get('ui'))
+    assert any(c.get('text')=='Bluetooth' and c.get('ink')==145 for c in controls)
+    assert any(c.get('type')=='icon' and c.get('ink')==145 for c in controls)
+    assert any(c.get('type')=='surface' and c.get('outline')==160 for c in controls)
+    assert not any(c.get('command')=='bluetooth' or c.get('text')=='Unavailable' for c in controls)
  else:
     frames,_=app_session(key,[])
  assert any(isinstance(frame.get('ui'),list) for frame in frames),key
@@ -702,7 +707,13 @@ grid=next(f['ui'] for f in grid_frames if sum(c.get('type')=='book_cover' for c 
 covers=[c for c in grid if c.get('type')=='book_cover']
 assert all(c['w']==169 and c['h']==234 for c in covers)
 assert not any(c.get('id','').startswith('more-') or c.get('text','').startswith('Cover ') for c in grid)
-assert sum(c.get('type')=='line' and c.get('weight')==2 for c in grid)==12
+assert covers[3]['y']-covers[0]['y']==272
+assert any(c.get('text')=='My Library' for c in grid)
+for cover in covers:
+    tracks=[c for c in grid if c.get('type')=='surface' and c.get('h')==4 and
+            c['x']==cover['x']+17 and c['y']==cover['y']+cover['h']+9]
+    assert len(tracks)==2 and any(c['w']==135 and c['gray']==190 for c in tracks)
+    assert any(0<c['w']<=135 and c['gray']==0 for c in tracks)
 operations=[(f.get('operation'),f.get('text')) for f in grid_frames if f.get('operation') in ('detail','read')]
 assert operations==[('detail','0000000000000006'),('read','0000000000000006')]
 assert any(c.get('type')=='progress_ring' and c.get('value')==54 for f in grid_frames for c in f.get('ui',[]))
@@ -980,7 +991,7 @@ assert [f.get('text') for f in monitor_frames if f.get('operation')=='system_mon
     'sample 60','sample 60','range 300','range 1800','range 3600','record 1 3600','record 0 3600']
 monitor_ui=[f for f in monitor_frames if f.get('tick')==5000]
 for expected in ('Current 15%','Min 10%','Max 24%','Avg 17%','127 / 254 MiB',
-                 'On · 29:00 left · while awake only'):
+                 'On · 29:00 left · every second while awake'):
     assert any(c.get('text')==expected for f in monitor_ui for c in f.get('ui',[])),expected
 assert all(sum(c.get('type')=='line' for c in f.get('ui',[]))>=4 for f in monitor_ui)
 assert monitor_frames[-1]['tick']==0

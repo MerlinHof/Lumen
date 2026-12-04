@@ -28,6 +28,16 @@ static void markdown_preview(void) {
         "Aperçu indisponible."),0);
 }
 static void draw(void) {
+    if(lumen_back) {
+        const char *notes=word("Notizen","Notes","Notes");
+        const char *destination=folder && *folder_title ? folder_title : notes;
+        if(view==EDITOR && ink)destination=word("Notiz","Note","Note");
+        else if(view==LIST && folder && !delete_pending) {
+            int index=collection_index(&collection,parent);
+            destination=index>=0 ? collection.folder[index].name : notes;
+        }
+        lumen_set_back_title(destination);
+    }
     if(view==EDITOR) {
         editor_draw();
         if(ink)lumen_pointer_area(0,112,600,630);

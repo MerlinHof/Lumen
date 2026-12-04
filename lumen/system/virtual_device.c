@@ -2,6 +2,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "virtual_device.h"
 #include "refresh.h"
+#include "library.h"
 #include "power_button.h"
 #include <string.h>
 #include <errno.h>
@@ -57,7 +58,7 @@ static int write_all(const unsigned char *data, size_t remaining) {
 static void present(const unsigned char *pixels, int full) {
     static unsigned char previous[WIDTH * HEIGHT];
     static int initialized;
-    RefreshPlan plan=refresh_plan(previous,pixels,WIDTH,HEIGHT,STATUS_HEIGHT,initialized,full);
+    RefreshPlan plan=refresh_plan_mode(previous,pixels,WIDTH,HEIGHT,STATUS_HEIGHT,initialized,full,options[OPT_INVERT]);
     if(plan.waveform==REFRESH_NONE)return;
     /* Send only the changed rectangle over the emulated serial link. */
     static unsigned char frame[10+WIDTH*HEIGHT];

@@ -35,6 +35,7 @@ static void search(void) {
     if(!busy)unavailable();
 }
 static void draw(void) {
+    if(*deleting)lumen_set_back_title("Wikipedia");
     ui_paint_heading("Wikipedia",1);
     lumen_icon_action("search",528,74,IC_SEARCH);
     for(int i=0;i<7 && page*7+i<count;i++) {

@@ -71,6 +71,7 @@ static void review(int rating) {
     next_card();
 }
 static void draw(void) {
+    if(browse)lumen_set_back_title(word("Karteikarten","Flashcards","Cartes mémoire"));
     lumen_back=browse;
     ui_paint_heading(browse ? word("Kartenbibliothek","Card library","Bibliothèque de cartes") :
                      word("Karteikarten","Flashcards","Cartes mémoire"),browse ? 1 : 2);

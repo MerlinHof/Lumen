@@ -33,6 +33,7 @@ static void recipe_failed(void) {
     lumen_request("notify","",word("Rezept konnte nicht geladen werden.","Could not load the recipe.","Impossible de charger la recette."),0);
 }
 static void draw(void) {
+    if(searching)lumen_set_back_title(word("Rezepte","Recipes","Recettes"));
     ui_paint_heading(word("Rezepte","Recipes","Recettes"),1);
     lumen_icon_action("search",528,74,IC_SEARCH);
     lumen_text(30,135,540,36,searching ? word("Suchergebnisse","Search results","Résultats") :

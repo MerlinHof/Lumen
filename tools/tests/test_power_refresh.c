@@ -7,6 +7,7 @@
 
 pid_t fixture_no_spawn(void) { return -1; }
 int virtual_device_wake(void) { return 1; }
+int options[OPT_COUNT]={[OPT_INVERT]=1};
 
 static unsigned char pixels[WIDTH*HEIGHT];
 

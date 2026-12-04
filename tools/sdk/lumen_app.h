@@ -51,14 +51,26 @@ static int lumen_next(void) {
 static int lumen_is(const char *event) {
  char name[48];return lumen_string("event",name,sizeof(name)) && !strcmp(name,event);
 }
+/* Optional app-owned Back label. Set in draw(); old hosts ignore it. */
+static const char *lumen_back_title;
+static inline void lumen_set_back_title(const char *title){lumen_back_title=title;}
 static void lumen_begin(void){
- lumen_first=1;lumen_frame_tick=0;
+ lumen_first=1;lumen_frame_tick=0;lumen_back_title=NULL;
  printf("{\"back\":%s,\"geometry\":%d,\"ui\":[",lumen_back?"true":"false",lumen_relative);
 }
 static int lumen_position(int value,int extent) {
  return lumen_relative ? lumen_geometry_encode(value,extent) : value;
 }
-static void lumen_end(void){int idle=lumen_state_wait();if(idle && (!lumen_frame_tick || idle<lumen_frame_tick))lumen_frame_tick=idle;printf("],\"tick\":%d,\"fullscreen\":%d,\"ready\":%s}\n",lumen_frame_tick,lumen_fullscreen,lumen_ready ? "true" : "false");fflush(stdout);}
+static void lumen_end(void){
+ int idle=lumen_state_wait();
+ if(idle && (!lumen_frame_tick || idle<lumen_frame_tick))lumen_frame_tick=idle;
+ printf("],\"tick\":%d,\"fullscreen\":%d,\"ready\":%s",
+        lumen_frame_tick,lumen_fullscreen,lumen_ready ? "true" : "false");
+ if(lumen_back && lumen_back_title && *lumen_back_title) {
+  fputs(",\"back_title\":",stdout);lumen_json(lumen_back_title);
+ }
+ puts("}");fflush(stdout);
+}
 static void lumen_schedule(int milliseconds){lumen_frame_tick=milliseconds;}
 static void lumen_cmd(const char*type,int x,int y,int w,int h){if(!lumen_first)putchar(',');lumen_first=0;fputs("{\"type\":",stdout);lumen_json(type);printf(",\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d",lumen_position(x,WIDTH),lumen_position(y,HEIGHT),lumen_position(w,WIDTH),lumen_position(h,HEIGHT));}
 static void ui_paint_heading(const char*s,int actions){lumen_cmd("heading",28,74,544,44);fputs(",\"text\":",stdout);lumen_json(s);printf(",\"actions\":%d}",actions);}

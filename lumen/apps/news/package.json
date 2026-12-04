@@ -3,7 +3,7 @@
   "api": 2,
   "id": "lumen.news",
   "name": "News",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "sources": [
     "app.c"
   ],

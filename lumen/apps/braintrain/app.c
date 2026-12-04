@@ -245,6 +245,7 @@ static void brain_finish(void) {
     brain_phase = 4;
 }
 static void draw(void) {
+    if(brain_phase)lumen_set_back_title("BrainTrain");
     brain_init();
     heading_actions("BrainTrain", 1);
     lumen_icon_action("history",528,74,brain_phase ? IC_CLOSE : IC_HISTORY);

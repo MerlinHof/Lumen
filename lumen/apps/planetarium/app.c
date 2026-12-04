@@ -302,6 +302,7 @@ static void solar16(void) {
 }
 
 static void draw(void) {
+    if(settings)lumen_set_back_title("Planetarium");
     if(settings)sky_settings_draw();
     else if(solar)solar16();
     else sky_draw();

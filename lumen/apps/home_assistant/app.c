@@ -149,6 +149,7 @@ static void plot(const Device *d,int x,int y,int w,int h,int detail) {
     }
 }
 static void draw(void) {
+    if(view!=DASHBOARD)lumen_set_back_title("Home Assistant");
     if(view==CONFIG) {
         lumen_form("Home Assistant");
         lumen_form_choice("address",word("Serveradresse","Server address","Adresse du serveur"),*ha_url ? ha_url : "homeassistant.local");

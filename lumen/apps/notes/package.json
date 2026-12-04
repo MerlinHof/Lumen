@@ -3,7 +3,7 @@
   "api": 2,
   "id": "lumen.notes",
   "name": "Notizen",
-  "version": "1.5.6",
+  "version": "1.5.7",
   "operations": [
     "create_learning",
     "export_list",

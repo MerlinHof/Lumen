@@ -91,6 +91,8 @@ static void persist(void) {
     lumen_storage_write("calc-precision16.txt",state,strlen(state));
 }
 static void draw(void) {
+    if(page!=CALCULATOR)
+        lumen_set_back_title(page==RANGE ? tr("Funktionsgraph") : tr("Rechner"));
     if(page==HISTORY)app_calc_history();
     else if(page==GRAPH)calculator_graph();
     else if(page==RANGE)graph_range_screen();

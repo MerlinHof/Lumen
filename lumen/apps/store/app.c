@@ -119,6 +119,14 @@ static void set_view(int next,int next_page) {
     lumen_back=view!=FEATURED || depth>0;
 }
 static void draw(void) {
+    if(lumen_back) {
+        int destination=view==DETAIL ? previous_view : view==SOURCES ? saved_view : FEATURED;
+        if(view==DETAIL || view==SOURCES || !depth)
+            lumen_set_back_title(destination==RESULTS ? word("Suchergebnisse","Search results","Résultats") :
+                                 destination==SOURCES ? word("Store · Quellen","Store · Sources","Librairie · Sources") :
+                                 "Store");
+        /* OPDS parent URLs do not carry a trusted human-readable title. */
+    }
     if(job>0)lumen_schedule(250);
     if(view==DETAIL) {
         ui_paint_heading(word("Buch entdecken","Discover a book","Découvrir un livre"),0);

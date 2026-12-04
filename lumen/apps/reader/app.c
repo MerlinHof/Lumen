@@ -262,6 +262,15 @@ static void search_draw(void) {
         PAINT_BODY,4);
 }
 static void draw(void) {
+    if(lumen_back) {
+        static char back_destination[64];
+        if(view==CONTENTS && confirm>=0)
+            lumen_set_back_title(word("Inhalt","Contents","Sommaire"));
+        else if(total>0) {
+            snprintf(back_destination,sizeof(back_destination),word("Seite %d","Page %d","Page %d"),page+1);
+            lumen_set_back_title(back_destination);
+        } else lumen_set_back_title(word("Lesen","Reader","Lecture"));
+    }
     if(view==CONTEXT){context_draw();return;}
     if(view==SEARCH){search_draw();return;}
     lumen_fullscreen=view==BOOK && !chrome && total>0;

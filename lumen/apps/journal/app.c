@@ -132,6 +132,7 @@ static void open_day(int date) {
     for(int i=0;i<6;i++)entry.answers[i][8191]=0;
 }
 static void draw(void) {
+    if(entry.date)lumen_set_back_title("Journal");
     if(!entry.date) {
         ui_paint_heading("Journal",0);
         for(int i=0;i<PAGE_SIZE && page*PAGE_SIZE+i<count;i++) {

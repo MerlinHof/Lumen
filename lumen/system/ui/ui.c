@@ -65,6 +65,7 @@ static int package_ui_poll(void);
 static int package_exit_requested;
 static void package_ui_draw(void),package_clock_tick(void);
 static void system_monitor_status_tick(void),system_monitor_sleep_transition(void);
+static int system_monitor_wait(void);
 static int package_clock_wait(void);
 static int package_fullscreen,package_document_visible,package_caret_visible;
 static char package_view_title[128];
@@ -748,9 +749,26 @@ static AppId startup_app(void) {
     int id=app_package_find(app_package_provider(PROVIDER_STARTUP));
     return id;
 }
+static int app_has_back(void) {
+    return app_package_installed(active_app()) && app_process_owner()==(int)active_app() &&
+           app_process_frame_back();
+}
+static AppId shell_back_target(int consume) {
+    AppId target=startup_app();
+    int depth=history_count;
+    while(depth) {
+        AppId candidate=history[--depth];
+        if(candidate!=active_app() && app_package_foreground(candidate)) {
+            target=candidate;
+            break;
+        }
+    }
+    if(consume)history_count=depth;
+    return target;
+}
 static int can_back(void) {
-    return (app_package_installed(active_app()) && app_process_frame_back()) || editor_ui.keyboard || dropdown || battery_popup ||
-           history_count || active_app() != startup_app();
+    return app_has_back() || editor_ui.keyboard || dropdown || battery_popup ||
+           shell_back_target(0)!=active_app();
 }
 #include "image_sampling.h"
 #include "cover_cache.h"
@@ -1453,6 +1471,9 @@ static void toggle_bookmark(void) {
     library_save_book(b);
 }
 static int ui_dispatch_input(const Input *in) {
+    /* The sampler must run even when an app/overlay consumes the event.
+       A pending release or real sleep must never schedule its own wake. */
+    if(in->kind!=INPUT_SLEEP && in->kind!=INPUT_WAKE)system_monitor_status_tick();
     /* The device emits sleep/wake separately from raw button edges. The
        physical release after a handled long press changes no visible UI. */
     if(in->kind==INPUT_POWER && in->x!=2)return 2;
@@ -1644,7 +1665,6 @@ static int ui_dispatch_input(const Input *in) {
         return v1_sleep_tick() ? 1 : 2;
     if (in->kind == INPUT_STATUS) {
         package_clock_tick();
-        system_monitor_status_tick();
         int blink=caret_tick();
         if (refresh_status(in->x == -1))
             return 1;
@@ -1793,7 +1813,7 @@ static int ui_dispatch_input(const Input *in) {
     if(in->kind==INPUT_TAP && y<STATUS_HEIGHT && !editor_ui.keyboard &&
        !dropdown && !battery_popup && status_action(in))return 1;
     if (in->kind == INPUT_TAP && y < STATUS_HEIGHT && (active_app()!=document_provider() || reader_ui.reader_chrome || app_package_installed(document_provider()))) {
-        if(x<62 && app_package_installed(active_app()) && app_process_frame_back() && !editor_ui.keyboard && !dropdown){app_process_send("{\"event\":\"back\"}");return 2;}
+        if(x<62 && app_has_back() && !editor_ui.keyboard && !dropdown){app_process_send("{\"event\":\"back\"}");return 2;}
         if (x < 62 && can_back()) {
             apps_pause();
             if (editor_ui.keyboard || dropdown) {
@@ -1802,15 +1822,7 @@ static int ui_dispatch_input(const Input *in) {
                 editor_ui.keyboard = dropdown = 0;
                 return 1;
             }
-            AppId target=startup_app();
-            while (history_count) {
-                AppId candidate=history[--history_count];
-                if (candidate != active_app() && app_package_foreground(candidate)) {
-                    target = candidate;
-                    break;
-                }
-            }
-            activate_app(target);
+            activate_app(shell_back_target(1));
             package_back_results();
             if (active_app()==document_provider() && current<0 && !app_package_foreground(document_provider()))
                 activate_app(books_provider());
@@ -1983,7 +1995,7 @@ int ui_poll_interval(void) {
     if (sleeping)
         return v1_sleep_poll();
     if(pending_document>=0 || opening_until)return 24;
-    int wait=-1,other=extra_poll();
+    int wait=system_monitor_wait(),other=extra_poll();
     int tick=package_clock_wait();
     if(tick>=0 && (other<0 || tick<other))other=tick;
     int blink=caret_wait();

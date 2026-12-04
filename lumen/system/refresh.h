@@ -86,4 +86,28 @@ static inline RefreshPlan refresh_plan(const unsigned char *a,const unsigned cha
        refresh_binary(a,b,w,dirty))mode=REFRESH_DU;
     return (RefreshPlan){dirty,mode};
 }
+/* GC16 drives all gray levels and is safer on older Kindles than relying
+ * on optional panel-specific night waveforms. Restrict its use to partial
+ * inverted updates with actual bright-to-dark erasure, not bounding-box size
+ * or a periodic forced flash. Preserve the existing damage rectangle. */
+static inline RefreshPlan refresh_plan_mode(const unsigned char *a,const unsigned char *b,int w,int h,
+                                            int status_height,int initialized,int full,int dark) {
+    RefreshPlan plan=refresh_plan(a,b,w,h,status_height,initialized,full);
+    if(!dark || full || (plan.waveform!=REFRESH_DU && plan.waveform!=REFRESH_GL16))return plan;
+    plan.waveform=REFRESH_GL16;
+    int64_t minimum=(int64_t)w*h/240;
+    if(minimum<64)minimum=64;
+    RefreshBounds box=plan.area;
+    if((int64_t)(box.right-box.left)*(box.bottom-box.top)<minimum)return plan;
+    int64_t erasure=0;
+    for(int y=box.top;y<box.bottom;y++)
+        for(int x=box.left;x<box.right;x++) {
+            size_t i=(size_t)y*w+x;
+            if(a[i]>=128 && b[i]<=80 && a[i]-b[i]>=64 && ++erasure>=minimum) {
+                plan.waveform=REFRESH_GC16;
+                return plan;
+            }
+        }
+    return plan;
+}
 #endif

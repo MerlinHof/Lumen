@@ -138,6 +138,7 @@ static void language_check_written(const char *text) {
 }
 static void language_book(void);
 static void draw(void) {
+    if(glossary)lumen_set_back_title(tr("Sprachen"));
     language_init();
     static int started;
     if (!started) {

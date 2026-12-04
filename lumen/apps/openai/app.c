@@ -138,6 +138,8 @@ static void layout(void) {
     }
 }
 static void draw(void) {
+    if(view!=CHAT)lumen_set_back_title(view==MODELS ?
+        word("OpenAI · Einstellungen","OpenAI · Settings","OpenAI · Réglages") : "OpenAI");
     if(view==SETUP || view==MODELS) {
         if(view==SETUP) {
             lumen_form(word("OpenAI · Einstellungen","OpenAI · Settings","OpenAI · Réglages"));

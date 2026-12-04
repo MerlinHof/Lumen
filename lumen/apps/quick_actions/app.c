@@ -14,13 +14,15 @@ static void action(const char *command,int x,int y,int width,int height,const ch
     fputs(",\"intent\":",stdout);lumen_json(intent);
     putchar('}');
 }
+static void ink_icon(int x,int y,int icon,int ink) {
+    lumen_cmd("icon",x,y,44,44);
+    printf(",\"icon\":%d,\"ink\":%d}",icon,ink);
+}
 static void mode(int x,int icon,const char *label,int enabled,int available,const char *command) {
-    ui_paint_surface(x+35,77,MODE_SIZE,MODE_SIZE,MODE_CORNER_RADIUS,enabled ? 0 : 255,enabled ? -1 : 2);
-    lumen_cmd("icon",x+46,88,44,44);
-    printf(",\"icon\":%d,\"ink\":%d}",icon,enabled ? 255 : 0);
-    lumen_text(x,150,136,29,label,PAINT_BODY,0,0);
-    if(!available)
-        lumen_text(x,177,136,25,word("Nicht verfügbar","Unavailable","Indisponible"),PAINT_SECONDARY,0,0);
+    ui_paint_surface(x+35,77,MODE_SIZE,MODE_SIZE,MODE_CORNER_RADIUS,
+        enabled ? 0 : 255,!available ? 160 : enabled ? -1 : 2);
+    ink_icon(x+46,88,icon,!available ? 145 : enabled ? 255 : 0);
+    lumen_text(x,150,136,29,label,PAINT_BODY,available ? 0 : 145,0);
     if(available)action(command,x,69,136,130,"","");
 }
 static void shortcut(int center,int icon,const char *command,const char *app,const char *intent) {
@@ -37,12 +39,13 @@ static void draw(void) {
     mode(164,IC_BLUETOOTH,"Bluetooth",bluetooth>0 && !airplane,bluetooth>=0 && !airplane,"bluetooth");
     mode(300,IC_AIRPLANE,word("Flugmodus","Airplane","Mode avion"),airplane,1,"airplane");
     mode(436,IC_MOON,word("Dunkelmodus","Dark mode","Mode sombre"),dark,1,"dark");
-    ui_paint_icon_button(27,218,IC_BRIGHTNESS);
-    lumen_text(76,221,320,36,word("Helligkeit","Brightness","Luminosité"),PAINT_BODY,0,1);
-    char value[22];
-    if(brightness>=0)snprintf(value,sizeof(value),"%d%%",brightness);
-    lumen_text_right(385,221,184,36,brightness>=0 ? value :
-                     word("Nicht verfügbar","Unavailable","Indisponible"),PAINT_BODY);
+    ink_icon(27,218,IC_BRIGHTNESS,brightness>=0 ? 0 : 145);
+    lumen_text(76,221,320,36,word("Helligkeit","Brightness","Luminosité"),PAINT_BODY,
+               brightness>=0 ? 0 : 145,1);
+    if(brightness>=0) {
+        char value[22];snprintf(value,sizeof(value),"%d%%",brightness);
+        lumen_text_right(385,221,184,36,value,PAINT_BODY);
+    }
     lumen_slider_full("brightness",28,250,544,46,0,100,5,brightness,brightness>=0);
     if(brightness>=0)action("brightness-wide",28,250,544,46,"","");
     shortcut(262,IC_HOME,"home","","");

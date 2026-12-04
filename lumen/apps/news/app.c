@@ -33,6 +33,7 @@ static void date_label(char *out,size_t size,int value,const char *suffix) {
     snprintf(out,size,"%02d.%02d.%04d%s",value%100,value/100%100,value/10000,suffix);
 }
 static void draw(void) {
+    if(articles)lumen_set_back_title(word("Kuratierte Ausgaben","Curated editions","Éditions sélectionnées"));
     int busy=press_busy(),count=articles ? press_list.count : date_count,today=news_date();
     int per_page=articles ? 5 : 7,max_page=count ? (count-1)/per_page : 0;
     if(page<0 || page>max_page)page=0;

@@ -800,9 +800,9 @@ static void package_paint_frame_mode(const char *text,int mode) {
         else if(!strcmp(type,"dropdown"))dropdown_button(x,y,w,h,label);
         else if(!strcmp(type,"select")){char value[256];json_string(&j,json_get(&j,item,"value"),value,sizeof(value));select_row17(y,label,value);}
         else if(!strcmp(type,"icon")) {
-            int id=package_value(&j,item,"icon");
-            if(mode==PACKAGE_PAINT_OVERLAY && package_value(&j,item,"ink")==255)
-                icon_sized_tone(x+4,y+4,id,36,255);
+            int id=package_value(&j,item,"icon"),ink=package_value(&j,item,"ink");
+            if(mode==PACKAGE_PAINT_OVERLAY && ink>0 && ink<=255)
+                icon_sized_tone(x+4,y+4,id,36,ink);
             else icon_button(x,y,id);
         }
         else if(!strcmp(type,"hit"))region(x,y,w,h);
@@ -898,6 +898,7 @@ static void package_ui_draw(void) {
     const char*text=app_process_frame();
     if(app_process_frame_loading()) {heading(app_definition(active_app())->name);centered(28,340,544,60,*app_process_error()?tr(app_process_error()):tr("App wird geöffnet …"),ui_font(UI_BODY));return;}
     package_paint_frame(text);
+    app_process_remember_view(package_fullscreen_owner,package_view_title);
     if(!package_document_visible && active_app()==document_provider())reader_ui.reader_chrome=0;
 }
 static int package_slider_input(const Input *in) {

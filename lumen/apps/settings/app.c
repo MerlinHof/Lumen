@@ -392,6 +392,7 @@ static void draw_content(void) {
     else draw_system();
 }
 static void draw(void) {
+    if(screen!=HOME)lumen_set_back_title(reset || remove_row>=0 ? name(screen) : name(HOME));
     if((screen==WIFI && !tab && enabled) || (screen==SYSTEM && tab==0))lumen_schedule(2000);
     if(screen==SYSTEM && tab==SYSTEM_MONITOR_TAB && !reset)lumen_schedule(MONITOR_INTERVAL);
     if(reset || remove_row>=0) {

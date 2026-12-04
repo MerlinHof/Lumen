@@ -62,16 +62,18 @@ static int shelf_row(int index,int top,int featured) {
     return top+height;
 }
 static void shelf_grid(int top) {
-    enum { COVER_WIDTH=169,COVER_HEIGHT=234,ROW_HEIGHT=284 };
+    enum { COVER_WIDTH=169,COVER_HEIGHT=234,ROW_HEIGHT=272 };
     for(int i=0;i<6;i++) {
         const typeof(*books) *book=&books[i];
         if(!*book->id)continue;
         int x=32+(i%3)*184,y=top+6+(i/3)*ROW_HEIGHT;
         cover(x,y,COVER_WIDTH,COVER_HEIGHT,book->id);
         int progress=book->progress<0 ? 0 : book->progress>100 ? 100 : book->progress;
-        int line_y=y+COVER_HEIGHT+10,filled=COVER_WIDTH*progress/100;
-        ui_paint_line(x,line_y,x+COVER_WIDTH-1,line_y,2,190);
-        if(filled)ui_paint_line(x,line_y,x+filled-1,line_y,2,0);
+        enum { TRACK_WIDTH=135, TRACK_HEIGHT=4 };
+        int track_x=x+(COVER_WIDTH-TRACK_WIDTH)/2,track_y=y+COVER_HEIGHT+9;
+        int filled=(TRACK_WIDTH*progress+50)/100;
+        ui_paint_surface(track_x,track_y,TRACK_WIDTH,TRACK_HEIGHT,2,190,-1);
+        if(filled)ui_paint_surface(track_x,track_y,filled,TRACK_HEIGHT,2,0,-1);
         char id[16];
         snprintf(id,sizeof(id),"book-%d",i);
         lumen_rounded_action(id,x-4,y-4,COVER_WIDTH+8,COVER_HEIGHT+23,12);
@@ -85,7 +87,7 @@ static const char **layout_modes(void) {
 }
 static void shelf(void) {
     const int featured=*books[6].id!=0;
-    ui_paint_heading(word("Bibliothek","Library","Bibliothèque"),2);
+    ui_paint_heading(word("Meine Bibliothek","My Library","Ma bibliothèque"),2);
     lumen_icon_action("search",468,74,IC_SEARCH);
     lumen_icon_action("preferences",528,74,IC_SETTINGS);
     if(*query)lumen_text(28,119,544,25,query,PAINT_SECONDARY,-1,1);
@@ -158,6 +160,9 @@ static void draw_book_detail(void) {
     lumen_button_action("delete",28,707,264,48,word("Buch löschen","Delete book","Supprimer le livre"),0);
 }
 static void draw(void) {
+    if(lumen_back)lumen_set_back_title(view==BOOK_INFO || (view==DETAIL && confirm) ?
+        word("Buchdetails","Book details","Détails du livre") :
+        word("Meine Bibliothek","My Library","Ma bibliothèque"));
     if(view==PREFERENCES) {
         const char *modes[]={word("Titel","Title","Titre"),word("Autor","Author","Auteur"),
             word("Zuletzt gelesen","Last read","Dernière lecture"),word("Zuletzt hinzugefügt","Recently added","Ajout récent"),

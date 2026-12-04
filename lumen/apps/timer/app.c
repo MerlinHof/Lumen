@@ -84,6 +84,7 @@ static void draw_alarm(void) {
     fputs(",\"command\":\"dismiss\"}",stdout);
 }
 static void draw(void) {
+    if(fullscreen)lumen_set_back_title(timer_panel==1 ? "Timer" : tr("Uhr"));
     if(overlay_alarm){draw_alarm();return;}
     lumen_fullscreen=fullscreen;
     if(fullscreen==1)clock_face(1);
