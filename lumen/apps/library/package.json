@@ -3,7 +3,7 @@
   "api": 2,
   "id": "lumen.library",
   "name": "Bibliothek",
-  "version": "1.4.7",
+  "version": "1.4.8",
   "sources": [
     "app.c"
   ],

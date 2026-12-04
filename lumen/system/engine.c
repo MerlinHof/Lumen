@@ -19,7 +19,10 @@ static fz_stext_page *selection_text;
 static int selection_number = -1;
 static int count, reflow;
 static char error[256];
-static unsigned char render_cache[544 * 728];
+static unsigned char render_cache[READER_BODY_W * READER_BODY_MAX_H];
+static int doc_viewport_h=728;
+int engine_viewport_height(void){return doc_viewport_h;}
+static int valid_viewport(int height){return height>=728 && height<=READER_BODY_MAX_H ? height : 728;}
 static int cached_page = -1, cached_w, cached_h;
 static float cached_zoom, cached_x, cached_y;
 static void seterr(void) { snprintf(error, sizeof(error), "%s", fz_caught_message(ctx)); }
@@ -112,7 +115,7 @@ static void style(int leading,int margin) {
                    preferred_indent,leading,margin,preferred_book_default);
 }
 void engine_book_default(int enabled) {preferred_book_default=!!enabled;}
-int engine_reader_sample(const int values[11],int book_default,unsigned char *pixels) {
+int engine_reader_sample_viewport(const int values[11],int book_default,int height,unsigned char *pixels) {
     /* Invented words, not an excerpt from the user's book. The heading and
        paragraph elements are genuine and flow through the normal book styles. */
     static const char *const paragraphs[]={
@@ -155,7 +158,7 @@ int engine_reader_sample(const int values[11],int book_default,unsigned char *pi
                        values[2],values[3],book_default);
         /* Scale the whole page, including the real Reader's outer gutters. */
         const float scale=(float)READER_SAMPLE_W/600;
-        fz_layout_document(ctx,sample,544,728,
+        fz_layout_document(ctx,sample,READER_BODY_W,valid_viewport(height),
                            book_default ? FZ_DEFAULT_LAYOUT_EM : values[1]);
         p=fz_load_page(ctx,sample,0);
         pix=fz_new_pixmap_with_data(ctx,fz_device_gray(ctx),READER_SAMPLE_W,READER_SAMPLE_H,NULL,
@@ -173,8 +176,12 @@ int engine_reader_sample(const int values[11],int book_default,unsigned char *pi
     fz_catch(ctx) {ok=0;}
     return ok;
 }
-int engine_open(const char *path, int size, int leading, int margin) {
+int engine_reader_sample(const int values[11],int book_default,unsigned char *pixels) {
+    return engine_reader_sample_viewport(values,book_default,728,pixels);
+}
+int engine_open_viewport(const char *path,int size,int leading,int margin,int height) {
     engine_close();
+    doc_viewport_h=valid_viewport(height);
     error[0] = 0;
     int ok = 1;
     fz_try(ctx) {
@@ -184,7 +191,7 @@ int engine_open(const char *path, int size, int leading, int margin) {
                      "Dieses Buch benötigt ein Passwort oder ist geschützt.");
         reflow = fz_is_document_reflowable(ctx, doc);
         style(leading, margin);
-        fz_layout_document(ctx, doc, 544, 728, preferred_book_default && reflow ? FZ_DEFAULT_LAYOUT_EM : (float)size);
+        fz_layout_document(ctx, doc, READER_BODY_W, doc_viewport_h, preferred_book_default && reflow ? FZ_DEFAULT_LAYOUT_EM : (float)size);
         count = fz_count_pages(ctx, doc);
         if (count <= 0)
             fz_throw(ctx, FZ_ERROR_FORMAT, "Keine lesbaren Seiten gefunden.");
@@ -196,9 +203,16 @@ int engine_open(const char *path, int size, int leading, int margin) {
     }
     return ok;
 }
-int engine_relayout(int size, int leading, int margin, int oldpage) {
-    if (!doc || !reflow)
+int engine_open(const char *path,int size,int leading,int margin) {
+    return engine_open_viewport(path,size,leading,margin,728);
+}
+int engine_relayout_viewport(int size,int leading,int margin,int oldpage,int height) {
+    if(!doc)return oldpage;
+    if(!reflow) {
+        doc_viewport_h=valid_viewport(height);
+        cached_page=-1;
         return oldpage;
+    }
     ReaderPosition position;
     int anchored = engine_position(oldpage, &position);
     cached_page = -1;
@@ -206,19 +220,24 @@ int engine_relayout(int size, int leading, int margin, int oldpage) {
     selection_text = NULL;
     selection_number = -1;
     int page = oldpage;
+    int next_height=valid_viewport(height);
     fz_try(ctx) {
         style(leading, margin);
-        fz_layout_document(ctx, doc, 544, 728, preferred_book_default && reflow ? FZ_DEFAULT_LAYOUT_EM : (float)size);
+        fz_layout_document(ctx, doc, READER_BODY_W, next_height, preferred_book_default && reflow ? FZ_DEFAULT_LAYOUT_EM : (float)size);
+        doc_viewport_h=next_height;
         count = fz_count_pages(ctx, doc);
         if (anchored)
             page = engine_restore(&position);
     }
-    fz_catch(ctx) { seterr(); }
+    fz_catch(ctx) {seterr();}
     if (page < 0)
         page = 0;
     if (page >= count)
         page = count - 1;
     return page;
+}
+int engine_relayout(int size,int leading,int margin,int oldpage) {
+    return engine_relayout_viewport(size,leading,margin,oldpage,doc_viewport_h);
 }
 
 static fz_matrix cached_transform;
@@ -382,7 +401,7 @@ int engine_page_words(int number) {
     return words;
 }
 int engine_link_page(int number,int x,int y) {
-    if(!doc || cached_page!=number || cached_w!=544 || cached_h!=728 ||
+    if(!doc || cached_page!=number || cached_w!=READER_BODY_W || cached_h!=doc_viewport_h ||
        x<0 || x>=cached_w || y<0 || y>=cached_h)return -1;
     fz_page *p=NULL;
     fz_link *links=NULL;
@@ -969,7 +988,7 @@ void engine_selection_context(int number,float x0,float y0,float x1,float y1,flo
     fz_try(ctx) {
         p=fz_load_page(ctx,doc,number);
         fz_stext_page *text=selection_get(number,p);
-        fz_matrix inverse=fz_invert_matrix(text_transform(p,544,728,zoom,panx,pany));
+        fz_matrix inverse=fz_invert_matrix(text_transform(p,READER_BODY_W,doc_viewport_h,zoom,panx,pany));
         fz_point a=fz_transform_point(fz_make_point(x0,y0),inverse);
         fz_point b=fz_transform_point(fz_make_point(x1,y1),inverse);
         fz_snap_selection(ctx,text,&a,&b,FZ_SELECT_WORDS);

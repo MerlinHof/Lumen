@@ -609,7 +609,11 @@ static void package_paint_frame_mode(const char *text,int mode) {
         }
         else if(!strcmp(type,"reader_sample") && mode==PACKAGE_PAINT_FOREGROUND &&
                 active_app()==document_provider() && w==READER_SAMPLE_W && h==READER_SAMPLE_H) {
-            document_style_sample(x,y,package_value(&j,item,"book_default")==1,label);
+            char metrics[120]="",times[180]="";
+            json_string(&j,json_get(&j,item,"metrics"),metrics,sizeof(metrics));
+            json_string(&j,json_get(&j,item,"times"),times,sizeof(times));
+            document_style_sample(x,y,package_value(&j,item,"book_default")==1,label,
+                                  package_value(&j,item,"footer"),metrics,times);
         }
         else if(!strcmp(type,"reader_tap_map") && mode==PACKAGE_PAINT_FOREGROUND &&
                 active_app()==document_provider() && w==READER_MAP_W && h==READER_MAP_H) {

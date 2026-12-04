@@ -11,7 +11,7 @@ static TextRect locate(const char *text) {
 }
 
 int main(int argc,char **argv) {
-    assert(argc==3 && engine_init());
+    assert(argc==4 && engine_init());
     engine_options(0,0,0,READER_PARAGRAPH_AUTO,0);
     assert(engine_open(argv[1],26,145,12));
     TextRect plain_a=locate("First"),plain_b=locate("Second");
@@ -75,6 +75,17 @@ int main(int argc,char **argv) {
     assert(locate("First").x0==native_a.x0 && locate("Second").y0==native_b.y0);
     engine_book_default(0);
     assert(engine_relayout(26,145,12,0)==0 && locate("First").x0==custom_a.x0);
+    engine_options(0,0,0,0,0);
+    int line=reader_body_size(READER_FOOTER_LINE),bar=reader_body_size(READER_FOOTER_BAR_ONLY);
+    assert(engine_open_viewport(argv[3],26,145,12,line));
+    assert(engine_viewport_height()==line && engine_count()>3);
+    int old_words=engine_page_words(0);
+    ReaderPosition footer_anchor;
+    assert(engine_position(2,&footer_anchor) && *footer_anchor.quote);
+    int restored=engine_relayout_viewport(26,145,12,2,bar);
+    assert(engine_viewport_height()==bar && bar>line && engine_page_words(0)>old_words);
+    assert(restored==engine_restore(&footer_anchor));
     engine_shutdown();
+    puts("PASS Reader dynamic footer grows a real EPUB/HTML viewport, fits more words, and remaps its text anchor.");
     puts("PASS Reader paragraph defaults, explicit publisher zero spacing and indentation, user overrides, isolated sample previews, and Book Default.");
 }

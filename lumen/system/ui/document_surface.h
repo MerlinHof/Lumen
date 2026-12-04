@@ -3,7 +3,7 @@ enum { PREVIEW_W=344, PREVIEW_H=459,
        PREVIEW_PAGE_X=(28*PREVIEW_W+WIDTH/2)/WIDTH,
        PREVIEW_PAGE_Y=(12*PREVIEW_H+HEIGHT/2)/HEIGHT,
        PREVIEW_PAGE_W=(544*PREVIEW_W+WIDTH/2)/WIDTH,
-       PREVIEW_PAGE_H=(728*PREVIEW_H+HEIGHT/2)/HEIGHT };
+       PREVIEW_PAGE_H_MAX=(READER_BODY_MAX_H*PREVIEW_H+HEIGHT/2)/HEIGHT };
 static struct { int page,valid,image; unsigned char pixels[PREVIEW_W*PREVIEW_H]; } preview_tiles[3];
 static int preview_epoch=-1;
 static int document_preview_target=-1,document_preview_epoch=-1,document_preview_highlight;
@@ -20,6 +20,7 @@ static void document_previews(void) {
         memset(preview_tiles,0,sizeof(preview_tiles));preview_epoch=reader_ui.layout_epoch;
         preview_zoom=zoom;preview_panx=panx;preview_pany=pany;
     }
+    int body_h=(engine_viewport_height()*PREVIEW_H+HEIGHT/2)/HEIGHT;
     int center=document_preview_number();
     for(int delta=-1;delta<=1;delta++) {
         int number=center+delta;
@@ -32,7 +33,7 @@ static void document_previews(void) {
             preview_tiles[id].image=engine_full_image(number,pixels,PREVIEW_W,PREVIEW_H);
             preview_tiles[id].valid=preview_tiles[id].image ||
                 engine_render(number,pixels+PREVIEW_PAGE_Y*PREVIEW_W+PREVIEW_PAGE_X,
-                              PREVIEW_W,PREVIEW_PAGE_W,PREVIEW_PAGE_H,zoom,
+                              PREVIEW_W,PREVIEW_PAGE_W,body_h,zoom,
                               panx*PREVIEW_W/WIDTH,pany*PREVIEW_H/HEIGHT);
         }
         if(!preview_tiles[id].valid)continue;
@@ -57,17 +58,17 @@ static void document_previews(void) {
         if(!delta && !preview_tiles[id].image && document_preview_highlight &&
            document_search_epoch==reader_ui.layout_epoch && document_preview_epoch==reader_ui.layout_epoch) {
             TextSelection hits;
-            if(engine_find_text(number,document_search_query,PREVIEW_PAGE_W,PREVIEW_PAGE_H,zoom,
+            if(engine_find_text(number,document_search_query,PREVIEW_PAGE_W,body_h,zoom,
                                 panx*PREVIEW_W/WIDTH,pany*PREVIEW_H/HEIGHT,&hits)) {
-                unsigned char mask[PREVIEW_PAGE_H][(PREVIEW_PAGE_W+7)/8]={0};
+                unsigned char mask[PREVIEW_PAGE_H_MAX][(PREVIEW_PAGE_W+7)/8]={0};
                 for(int i=0;i<hits.count;i++) {
                     TextRect r=hits.rects[i];
                     int x0=(int)fmaxf(0,floorf(r.x0)),x1=(int)fminf(PREVIEW_PAGE_W,ceilf(r.x1));
-                    int y0=(int)fmaxf(0,floorf(r.y0)),y1=(int)fminf(PREVIEW_PAGE_H,ceilf(r.y1));
+                    int y0=(int)fmaxf(0,floorf(r.y0)),y1=(int)fminf(body_h,ceilf(r.y1));
                     for(int yy=y0;yy<y1;yy++)for(int xx=x0;xx<x1;xx++)
                         mask[yy][xx/8]|=(unsigned char)(1u<<(xx%8));
                 }
-                for(int yy=0;yy<PREVIEW_PAGE_H;yy++)for(int xx=0;xx<PREVIEW_PAGE_W;xx++) {
+                for(int yy=0;yy<body_h;yy++)for(int xx=0;xx<PREVIEW_PAGE_W;xx++) {
                     if(!(mask[yy][xx/8]&(1u<<(xx%8))))continue;
                     unsigned char *p=&ui_pixels[(y+PREVIEW_PAGE_Y+yy)*WIDTH+x+PREVIEW_PAGE_X+xx];
                     *p=selection_tone(*p);
@@ -153,23 +154,26 @@ static int document_surface(void) {
         memcpy(ui_pixels,full_image,sizeof(full_image));
         return 1;
     }
-    if (!engine_render(page, ui_pixels + 12 * WIDTH + 28, WIDTH, 544, 728, zoom, panx, pany))
+    int body_h=engine_viewport_height();
+    if (!engine_render(page, ui_pixels+READER_BODY_Y*WIDTH+READER_BODY_X, WIDTH,
+                       READER_BODY_W,body_h,zoom,panx,pany))
         ui_message("Dieses Buch konnte nicht geöffnet oder dargestellt werden.");
     TextSelection matches;
     int has_matches=page==document_match_page && document_search_epoch==reader_ui.layout_epoch &&
-        engine_find_text(page,document_search_query,544,728,zoom,panx,pany,&matches);
+        engine_find_text(page,document_search_query,READER_BODY_W,body_h,zoom,panx,pany,&matches);
     annotations_draw_with_matches(has_matches ? &matches : NULL);
     if (rounding_profile() && engine_reflowable()) {
         TextRect images[64];
         int n = engine_image_rects(images, 64);
         for (int i=0; i<n; i++) {
             TextRect r = images[i];
-            if (r.x0 < 0 || r.y0 < 0 || r.x1 > 544 || r.y1 > 728) continue;
+            if (r.x0 < 0 || r.y0 < 0 || r.x1 > 544 || r.y1 > body_h) continue;
             int x = (int)ceilf(r.x0), y = (int)ceilf(r.y0);
             rounded_clip_apply(28+x,12+y,(int)floorf(r.x1)-x,(int)floorf(r.y1)-y,255);
         }
     }
-    rect(0, 744, 600, 56, 255);
+    int end=READER_BODY_Y+body_h;
+    rect(0,end,WIDTH,HEIGHT-end,255);
     return 0;
 }
 
@@ -223,17 +227,66 @@ static void document_concept_render(int x,int y,int w,int h,const unsigned char 
     }
     document_concept_mark(x+w/2,y+h,chin);
 }
-static void document_style_sample(int x,int y,int book_default,const char *profile) {
+static void document_sample_footer(unsigned char *pixels,int flags,const char *metrics,const char *times) {
+    int reserve=reader_footer_reserve(flags);
+    if(!reserve)return;
+    const int top=HEIGHT-reserve,x=READER_BODY_X,w=READER_BODY_W;
+    unsigned char saved[WIDTH * READER_FOOTER_FULL];
+    int bytes=WIDTH*reserve,previous_ink=ink_color;
+    /* Draw with the actual e-ink UI font, then scale exactly like the page.
+       The staging strip is restored before the device preview is painted. */
+    memcpy(saved,ui_pixels+top*WIDTH,(size_t)bytes);
+    memset(ui_pixels+top*WIDTH,255,(size_t)bytes);
+    int arrows=!!(flags&(1<<FOOTER_ARROWS)),pad=arrows ? 48 : 4;
+    ink_color=0;
+    if(*metrics && *times) {
+        centered(x+pad,top,w-2*pad,21,metrics,ui_font(UI_BODY));
+        centered(x+pad,top+22,w-2*pad,22,times,ui_font(UI_BODY));
+    } else if(*metrics || *times)
+        centered(x+pad,top,w-2*pad,reserve==READER_FOOTER_LINE ? 34 : 44,
+                 *metrics ? metrics : times,ui_font(UI_BODY));
+    if(arrows) {
+        icon_sized(x+4,top+4,IC_PREV,36);
+        icon_sized(x+w-40,top+4,IC_NEXT,36);
+    }
+    if(flags&(1<<FOOTER_BAR)) {
+        int line_y=top+reserve-7;
+        ui_paint_line(x,line_y,x+w-1,line_y,3,200);
+        ui_paint_line(x,line_y,x+(w-1)*42/120,line_y,3,0);
+    }
+    for(int yy=0;yy<READER_SAMPLE_H;yy++) {
+        int y0=yy*HEIGHT/READER_SAMPLE_H,y1=(yy+1)*HEIGHT/READER_SAMPLE_H;
+        if(y0<top)continue;
+        for(int xx=0;xx<READER_SAMPLE_W;xx++) {
+            int x0=xx*WIDTH/READER_SAMPLE_W,x1=(xx+1)*WIDTH/READER_SAMPLE_W,ink=0;
+            for(int sy=y0;sy<y1;sy++)
+                for(int sx=x0;sx<x1;sx++)ink+=ui_pixels[sy*WIDTH+sx];
+            pixels[yy*READER_SAMPLE_W+xx]=(unsigned char)(ink/((x1-x0)*(y1-y0)));
+        }
+    }
+    memcpy(ui_pixels+top*WIDTH,saved,(size_t)bytes);
+    ink_color=previous_ink;
+}
+static void document_style_sample(int x,int y,int book_default,const char *profile,
+                                  int footer,const char *metrics,const char *times) {
     static struct {
-        int valid,book_default,values[READER_STYLE_FIELDS];
+        int valid,book_default,footer,values[READER_STYLE_FIELDS];
+        char metrics[120],times[180];
         unsigned char pixels[READER_SAMPLE_W*READER_SAMPLE_H];
     } sample;
     int values[READER_STYLE_FIELDS];
-    if(!reader_style_parse(profile,values))return;
-    if(!sample.valid || sample.book_default!=book_default || memcmp(sample.values,values,sizeof(values))) {
-        sample.valid=engine_reader_sample(values,book_default,sample.pixels);
+    if(!reader_style_parse(profile,values) || footer<0 || footer>=(1<<FOOTER_COUNT))return;
+    if(!sample.valid || sample.book_default!=book_default || sample.footer!=footer ||
+       strcmp(sample.metrics,metrics) || strcmp(sample.times,times) ||
+       memcmp(sample.values,values,sizeof(values))) {
+        int body_h=reader_body_size(reader_footer_reserve(footer));
+        sample.valid=engine_reader_sample_viewport(values,book_default,body_h,sample.pixels);
         sample.book_default=book_default;
+        sample.footer=footer;
+        snprintf(sample.metrics,sizeof(sample.metrics),"%s",metrics);
+        snprintf(sample.times,sizeof(sample.times),"%s",times);
         memcpy(sample.values,values,sizeof(values));
+        if(sample.valid)document_sample_footer(sample.pixels,footer,metrics,times);
     }
     if(sample.valid)document_concept_render(x,y,READER_SAMPLE_W,READER_SAMPLE_H,sample.pixels,0);
 }

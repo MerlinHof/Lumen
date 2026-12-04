@@ -226,8 +226,8 @@ static void icon_native(int x, int y, int kind) {
         for (int i=-1;i<=1;i++)disc(c,d+i*10,2,0);
         break;
     case IC_WIFI:
-        for(int radius=7;radius<=19;radius+=6)aa_arc(c,d+11,radius,217,323,2);
-        disc(c,d+11,2,0);
+        for(int radius=8;radius<=24;radius+=8)aa_arc(c,d+12,radius,217,323,3);
+        disc(c,d+12,3,0);
         break;
     case IC_BOOKMARK:
         stroke(c-10,d-13,c+10,d-13,2);

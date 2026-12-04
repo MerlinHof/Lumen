@@ -40,7 +40,9 @@ without leaving the page, or preview another page without losing your place.
 Use reading presets, type and spacing controls, and margin options to make the
 page feel right. General previews the tap zones and progress indicator. Pick a
 preset and it applies immediately; Advanced starts from that style so you can
-make it your own and save a new copy.
+make it your own and save a new copy. The preset preview includes your reading
+footer. By default it shows chapter time and progress; hiding footer items can
+give the book more room on each page.
 
 **Use it for the small stuff.** Take notes in text or ink, keep a to-do list,
 check the weather, use the calendar or scientific calculator, and play a game
@@ -73,14 +75,15 @@ or account you configure yourself.
 </tr>
 <tr>
 <td width="50%" align="center"><img src="docs/images/intentional-wifi.png" width="290" alt="Wi-Fi settings with the virtual Kindle connected to LUMEN Test Wi-Fi"><br><strong>Wi-Fi</strong></td>
-<td width="50%" align="center"><img src="docs/images/intentional-calculator.png" width="290" alt="Calculator displaying an example expression"><br><strong>Calculator</strong></td>
+<td width="50%" align="center"><img src="docs/images/intentional-settings.png" width="290" alt="Settings with icons for Wi-Fi and Bluetooth, appearance, battery, and other sections"><br><strong>Settings</strong></td>
 </tr>
 <tr>
 <td width="50%" align="center"><img src="docs/images/intentional-reader-general.png" width="290" alt="Reader General settings showing equal tap zones and progress preview"><br><strong>Reader · General</strong></td>
 <td width="50%" align="center"><img src="docs/images/intentional-reader-presets.png" width="290" alt="Reader Presets showing a full sample page in a thin-bezel Kindle preview"><br><strong>Reader · Presets</strong></td>
 </tr>
 <tr>
-<td colspan="2" align="center"><img src="docs/images/intentional-reader-advanced.png" width="290" alt="Reader Advanced settings using Balanced as a starting point"><br><strong>Reader · Advanced</strong></td>
+<td width="50%" align="center"><img src="docs/images/intentional-reader-advanced.png" width="290" alt="Reader Advanced settings using Balanced as a starting point"><br><strong>Reader · Advanced</strong></td>
+<td width="50%" align="center"><img src="docs/images/intentional-calculator.png" width="290" alt="Calculator displaying an example expression"><br><strong>Calculator</strong></td>
 </tr>
 <tr>
 <td width="50%" align="center"><img src="docs/images/intentional-notes.png" width="290" alt="LUMEN Notes open in a thin-bezel Kindle concept frame"><br><strong>Notes</strong></td>

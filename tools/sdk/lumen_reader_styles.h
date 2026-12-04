@@ -28,9 +28,27 @@ static inline int reader_tap_zone(ReaderTapLayout layout,int x,int y,int width,i
     return READER_TOOLS;
 }
 /* Preview at 48% of the physical 600 × 800 display, including its gutters. */
-enum { READER_SAMPLE_W=288, READER_SAMPLE_H=384, READER_SAMPLE_Y=261, READER_MAP_Y=296 };
+enum { READER_SAMPLE_W=288, READER_SAMPLE_H=384, READER_SAMPLE_Y=280, READER_MAP_Y=246 };
 /* Concept device proportions per 600 px of screen width. */
 enum { READER_CASE_SIDE=38, READER_CASE_CHIN=138, READER_CASE_SCREEN_RADIUS=19 };
+enum { READER_BODY_W=544, READER_BODY_X=28, READER_BODY_Y=12, READER_BODY_MAX_H=776,
+       READER_FOOTER_EMPTY=0, READER_FOOTER_BAR_ONLY=12, READER_FOOTER_LINE=44, READER_FOOTER_FULL=56 };
+enum { FOOTER_PAGES,FOOTER_BAR,FOOTER_PERCENT,FOOTER_CHAPTER,FOOTER_BOOK,FOOTER_ARROWS,FOOTER_CLOCK,
+       FOOTER_COUNT };
+static inline int reader_footer_reserve_valid(int h) {
+    return h==READER_FOOTER_EMPTY || h==READER_FOOTER_BAR_ONLY ||
+           h==READER_FOOTER_LINE || h==READER_FOOTER_FULL;
+}
+static inline int reader_footer_reserve(int flags) {
+    int metrics=flags&((1<<FOOTER_PAGES)|(1<<FOOTER_PERCENT)|(1<<FOOTER_CLOCK));
+    int times=flags&((1<<FOOTER_CHAPTER)|(1<<FOOTER_BOOK));
+    if((metrics && times) || (flags&(1<<FOOTER_ARROWS)))return READER_FOOTER_FULL;
+    if(metrics || times)return READER_FOOTER_LINE;
+    return (flags&(1<<FOOTER_BAR)) ? READER_FOOTER_BAR_ONLY : READER_FOOTER_EMPTY;
+}
+static inline int reader_body_size(int reserve) {
+    return 800-READER_BODY_Y-(reserve+4>12 ? reserve+4 : 12);
+}
 enum { READER_FONT_SIZE_COUNT=7 };
 static const int lumen_reader_font_sizes[READER_FONT_SIZE_COUNT]={16,18,20,23,26,30,34};
 

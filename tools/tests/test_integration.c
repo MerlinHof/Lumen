@@ -553,14 +553,14 @@ int main(int argc, char **argv) {
     int choice=drop_y+5+2*48+24;
     tap17(drop_x+70,choice);
     assert(strstr(app_process_frame(),"Gleich große Zonen"));
-    int map_x=(WIDTH-READER_MAP_W)/2;
+    int map_x=59;
     assert(ui_pixels[(READER_MAP_Y+4)*WIDTH+map_x+26]==DOCUMENT_ZONE_INK);
     assert(ui_pixels[(READER_MAP_Y+READER_MAP_H-7)*WIDTH+map_x+26]==DOCUMENT_ZONE_INK);
     assert(ui_pixels[(READER_MAP_Y+54)*WIDTH+map_x+26]==225);
     assert(ui_pixels[(READER_MAP_Y+54)*WIDTH+map_x+78]==DOCUMENT_ZONE_INK);
     assert(ui_pixels[(READER_MAP_Y+54)*WIDTH+map_x+130]==255);
     tap_component17("footer-arrows");
-    tap_component17("footer-chapter");
+    tap_component17("footer-clock");
     tap_component17("footer-book");
     tap_component17("setting-7");   /* Disable swipe-to-turn. */
     tap17(18,23);
@@ -580,6 +580,23 @@ int main(int argc, char **argv) {
     assert(page==1 && !reader_ui.reader_chrome);
     tap_component17("footer-prev");
     assert(page==0 && !reader_ui.reader_chrome);
+    assert(engine_viewport_height()==reader_body_size(READER_FOOTER_FULL));
+    int compact_words=engine_page_words(0);
+    tap17(300,50);
+    tap_component17("settings");
+    tap_component17("footer-arrows");
+    tap_component17("footer-clock");
+    tap_component17("footer-book");
+    tap_component17("footer-chapter");
+    /* Toggling the preview does not repaginate until returning to the book. */
+    assert(engine_viewport_height()==reader_body_size(READER_FOOTER_FULL));
+    tap17(300,150);
+    assert(strstr(app_process_frame(),"\"footer\":2"));
+    tap17(18,23);
+    assert(engine_viewport_height()==reader_body_size(READER_FOOTER_BAR_ONLY));
+    assert(page==0 && engine_page_words(0)>=compact_words);
+    puts("PASS footer presets mirror configuration; returning to the book grows the viewport.");
+
     activate_app(app_package_find("lumen.calendar"));
     settle_app();
     ui_draw();

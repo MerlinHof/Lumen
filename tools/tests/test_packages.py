@@ -707,7 +707,7 @@ grid_frames,_=app_session('lumen.library',grid_events,profile='library-fresh-gri
 assert any(f.get('operation')=='query' and f.get('text','').startswith('0 6 -1 1\n') for f in grid_frames)
 grid=next(f['ui'] for f in grid_frames if sum(c.get('type')=='book_cover' for c in f.get('ui',[]))==6)
 covers=[c for c in grid if c.get('type')=='book_cover']
-assert all(c['w']==169 and c['h']==241 and c['cover_mode']==1 for c in covers)
+assert all(c['w']==169 and c['h']==245 and c['cover_mode']==1 for c in covers)
 assert not any(c.get('id','').startswith('more-') or c.get('text','').startswith('Cover ') for c in grid)
 assert covers[3]['y']-covers[0]['y']==272
 assert any(c.get('text')=='My Library' for c in grid)
@@ -741,7 +741,8 @@ fit,fit_state=app_session('lumen.library',grid_events[:2]+[
 assert any(f.get('anchor')=='covers' and f.get('options')==['Crop to fill','Original ratio'] for f in fit)
 assert (fit_state/'shelf-cover-fit').read_bytes()==struct.pack('=i',1)
 fit_reopen,_=app_session('lumen.library',grid_events[:2],profile='library-original-ratio')
-assert all(c.get('cover_mode')==2 for c in fit_reopen[-1]['ui'] if c.get('type')=='book_cover')
+fit_covers=[c for c in fit_reopen[-1]['ui'] if c.get('type')=='book_cover']
+assert len(fit_covers)==6 and all(c['w']==169 and c['h']==241 and c['cover_mode']==2 for c in fit_covers)
 print('PASS taller cover shelf, persistent fit options, details-before-read, metadata and file actions.')
 
 
@@ -827,7 +828,7 @@ assert any(f.get('operation')=='setting' and f.get('text')=='10 1' for f in fram
 for label in ('Tiny','Small','Medium','Large'):
     assert any(label in json.dumps(f,ensure_ascii=False) for f in frames), label
 
-assert struct.unpack('=i',(reader_state/'reader-footer-v1').read_bytes())==(7,)
+assert struct.unpack('=i',(reader_state/'reader-footer-v1').read_bytes())==(14,)
 opening,_=app_session('lumen.reader',[
     dict(event='intent',operation='open',text=''),
     dict(event='service',action=1,ok=1,title='Opened book',total=7)])
@@ -916,7 +917,7 @@ assert any(f.get('anchor')=='setting-5' and f.get('options')==[
 assert ('tap','100 400 -1') in ops and ('tap','500 400 1') in ops
 assert not any(op=='tap' and data.startswith('300 400') for op,data in ops)
 assert any(c.get('text')=='Starting style: Balanced' for f in polished for c in f.get('ui',[]))
-assert any(c.get('type')=='icon' and c.get('y')==558 for f in polished for c in f.get('ui',[]))
+assert any(c.get('type')=='icon' and c.get('y')==536 for f in polished for c in f.get('ui',[]))
 assert any(0<f.get('tick',0)<=60000 and f.get('fullscreen') for f in polished)
 assert struct.unpack('=iii',(state_dir/'reader-controls').read_bytes())==(1,2,3)
 assert (state_dir/'reader-footer-v1').read_bytes()==struct.pack('=i',97)
@@ -938,7 +939,7 @@ for mode in (3,4):
     assert any(c.get('type')=='reader_tap_map' and c.get('layout')==mode for f in tap_layouts for c in f.get('ui',[]))
 assert any(c.get('text')=='12 minutes left in chapter' and c.get('ink')==0
            for f in tap_layouts for c in f.get('ui',[]))
-assert any(c.get('text')=='42 / 120' and c.get('ink')==0 and c.get('y')==558
+assert any(c.get('text')=='42 / 120' and c.get('ink')==0 and c.get('y') in (536,542)
            for f in tap_layouts for c in f.get('ui',[]))
 assert any(c.get('text')=='No footer items' and c.get('ink')==0
            for f in tap_layouts for c in f.get('ui',[]))
@@ -962,15 +963,29 @@ for ui in previews:
     if len(flags)!=7:continue
     mask=sum(bool(flags[id])<<i for i,id in enumerate(all_footer_ids))
     seen.add(mask)
-    content=[c for c in ui if c.get('type') in ('text','icon') and 558<=c.get('y',0)<610]
+    content=[c for c in ui if c.get('type') in ('text','icon') and 536<=c.get('y',0)<600]
     assert all(c['x']>=44 and c['x']+c['w']<=556 for c in content)
     assert bool([c for c in content if c['type']=='icon'])==bool(mask&32)
-    assert bool([c for c in ui if c.get('type')=='line' and c.get('y')==605])==bool(mask&2)
+    assert bool([c for c in ui if c.get('type')=='line' and c.get('y') in (563,579,585)])==bool(mask&2)
     if mask==127:
         assert any('42 / 120' in c.get('text','') and '14:30' in c.get('text','') for c in content)
         assert any('Chapter: 12 min' in c.get('text','') and 'Book: 48 min' in c.get('text','') for c in content)
 assert seen==set(range(128)),seen
-print('PASS Reader named typography, custom presets, legacy footer migration and all 128 footer layouts.')
+new_footer,state922=app_session('lumen.reader',[
+    dict(style_fixture,setting9=0,footer_layout=45),tap(300,70),component('settings'),
+    component('footer-chapter','changed','0'),
+    component('reading-tab','selected','1'),component('reading-tab','selected','0'),
+    dict(event='back'),dict(style_fixture,setting9=0,footer_layout=13)],
+    profile='reader-footer-layout-922')
+first_footer=next(f['ui'] for f in new_footer if any(c.get('type')=='reader_tap_map' for c in f.get('ui',[])))
+ids={c['id'] for c in first_footer if c.get('type')=='switch_row' and c.get('checked')}
+assert {'footer-bar','footer-chapter'} <= ids and 'footer-pages' not in ids
+assert any(c.get('type')=='reader_sample' and c.get('footer')==2 and not c.get('metrics') and not c.get('times')
+    for f in new_footer for c in f.get('ui',[]))
+assert [(f['operation'],f['text']) for f in new_footer if f.get('operation')=='state']==[
+    ('state',''),('state','44'),('state','12')]
+assert (state922/'reader-footer-v1').read_bytes()==struct.pack('=i',2)
+print('PASS Reader named typography, footer defaults and migration, viewport signals and all 128 footer layouts.')
 
 flip_events,_=app_session('lumen.reader',[
     dict(event='service',action=1,ok=1,title='Book fixture',total=7,page=3),tap(300,70),

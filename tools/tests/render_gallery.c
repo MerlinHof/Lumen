@@ -127,12 +127,6 @@ int main(void) {
         for(int i=0;i<40;i++){usleep(5000);package_ui_poll();}
         assert(app_process_send("{\"event\":\"component\",\"id\":\"settings\",\"gesture\":\"clicked\"}"));
         assert(app_process_send("{\"event\":\"select\",\"action\":18,\"value\":2}"));
-        const char *footer_demo[]={"footer-chapter","footer-percent","footer-clock","footer-arrows"};
-        for(size_t i=0;i<sizeof(footer_demo)/sizeof(*footer_demo);i++) {
-            char enable[128];
-            snprintf(enable,sizeof(enable),"{\"event\":\"component\",\"id\":\"%s\",\"gesture\":\"changed\",\"text\":\"1\"}",footer_demo[i]);
-            assert(app_process_send(enable));
-        }
         picture("reader-general");
         assert(strstr(app_process_frame(),"reader_tap_map") && strstr(app_process_frame(),"12 minutes left in chapter"));
         assert(app_process_send("{\"event\":\"component\",\"id\":\"reading-tab\",\"gesture\":\"selected\",\"text\":\"1\"}"));

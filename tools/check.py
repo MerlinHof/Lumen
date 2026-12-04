@@ -72,7 +72,11 @@ def check_reader_spacing():
                     '<link rel="stylesheet" type="text/css" href="style.css" /></head>'
                     '<body><p>First line of text.</p><p>Second line of text.</p></body></html>')
                 z.writestr('style.css','p { margin: 0; text-indent: 1em; }' if styled else '')
-        subprocess.run([str(binary),*names],check=True)
+        long=Path(directory)/'footer-layout.html'
+        long.write_text('<!doctype html><meta charset="utf-8"><body>'+
+                        ''.join(f'<p>Marker {i:03d} is a short reading line.</p>' for i in range(160))+
+                        '</body>',encoding='utf-8')
+        subprocess.run([str(binary),*names,str(long)],check=True)
 def run(http=False,native_only=False):
     os.chdir(ROOT);OUT.mkdir(parents=True,exist_ok=True)
     version=(ROOT/'VERSION').read_text().strip()

@@ -1043,6 +1043,10 @@ void ui_init(void) {
     status_ui.battery_charging = device_charging();
     status_ui.status_time = status_ui.charging_checked = time(NULL);
 }
+static int reader_system_reserve(void) {
+    int reserve=options[OPT_READER_FOOTER_RESERVE];
+    return reader_footer_reserve_valid(reserve) ? reserve : READER_FOOTER_LINE;
+}
 static void position_signature(int *v) {
     v[0] = settings.size;
     v[1] = settings.leading;
@@ -1057,6 +1061,10 @@ static void position_signature(int *v) {
     if(options[OPT_READER_BOOK_DEFAULT] && engine_reflowable()) {
         memset(v,0,6*sizeof(*v));v[6]=4000;
     }
+    /* Legacy positions had a 56 px footer. Use their exact signature there,
+       and restore the text anchor rather than the old page number elsewhere. */
+    if(engine_reflowable())
+        v[6]+=(READER_FOOTER_FULL-reader_system_reserve())*10000;
 }
 static void save_anchor(const Book *book, int page, int bookmark) {
     ReaderPosition p;
@@ -1116,10 +1124,10 @@ void ui_save(void) {
     }
     library_settings_save();
 }
-static int reader_layout[9], reader_layout_valid;
-static void current_layout(int values[9]) {
+static int reader_layout[10], reader_layout_valid;
+static void current_layout(int values[10]) {
     ReaderPreferences p = preferences_reader();
-    int v[9] = {p.size, p.leading, p.margin, p.font, p.alignment, p.letterspace, p.paragraph, p.indent, p.book_default};
+    int v[10] = {p.size, p.leading, p.margin, p.font, p.alignment, p.letterspace, p.paragraph, p.indent, p.book_default, reader_system_reserve()};
     if(p.book_default)memset(v,0,8*sizeof(*v));
     memcpy(values, v, sizeof(v));
 }
@@ -1127,7 +1135,7 @@ static void apply_reading_settings(void) {
     library_settings_save();
     if (current < 0 || !engine_count())
         return;
-    int next[9];
+    int next[10];
     current_layout(next);
     if (reader_layout_valid && !memcmp(reader_layout, next, sizeof(next)))
         return;
@@ -1135,7 +1143,7 @@ static void apply_reading_settings(void) {
     ReaderPreferences p = preferences_reader();
     engine_options(p.font, p.alignment, p.letterspace, p.paragraph, p.indent);
     engine_book_default(p.book_default);
-    page = engine_relayout(p.size, p.leading, p.margin, page);
+    page=engine_relayout_viewport(p.size,p.leading,p.margin,page,reader_body_size(reader_system_reserve()));
     memcpy(reader_layout, next, sizeof(next));
     reader_layout_valid = 1;
     reader_ui.chapter_count = engine_outline(reader_ui.chapters, 256);
@@ -1204,7 +1212,8 @@ static int open_document_now(int index) {
         b->protected_format=0;
     }
     engine_book_default(options[OPT_READER_BOOK_DEFAULT]);
-    if (!engine_open(readerpath, settings.size, settings.leading, settings.margin)) {
+    if(!engine_open_viewport(readerpath,settings.size,settings.leading,settings.margin,
+                             reader_body_size(reader_system_reserve()))) {
         selected = -1;
         ui_message("Dieses Buch konnte nicht geöffnet oder dargestellt werden.");
         return 0;
@@ -1732,10 +1741,10 @@ static int ui_dispatch_input(const Input *in) {
         return intercepted;
 
     if (!sleeping && active_app()==document_provider() && package_document_visible && in->kind == INPUT_HOLD && !reader_ui.reader_chrome && in->y > 60 &&
-        in->y < 735) {
+        in->y < READER_BODY_Y+engine_viewport_height()) {
         reader_ui.selection_last_x = reader_ui.selection_x = in->x;
         reader_ui.selection_last_y = reader_ui.selection_y = in->y;
-        if (engine_select(page, in->x - 28, in->y - 12, in->x - 27, in->y - 11, 544, 728, zoom,
+        if (engine_select(page, in->x - 28, in->y - 12, in->x - 27, in->y - 11, READER_BODY_W, engine_viewport_height(), zoom,
                           panx, pany, &reader_ui.selection))
             reader_ui.selecting = 1;
         else {
@@ -1756,7 +1765,7 @@ static int ui_dispatch_input(const Input *in) {
             return 2;
         reader_ui.selection_last_x = in->x;
         reader_ui.selection_last_y = in->y;
-        engine_select(page, reader_ui.selection_x - 28, reader_ui.selection_y - 12, in->x - 28, in->y - 12, 544, 728,
+        engine_select(page, reader_ui.selection_x - 28, reader_ui.selection_y - 12, in->x - 28, in->y - 12, READER_BODY_W, engine_viewport_height(),
                       zoom, panx, pany, &reader_ui.selection);
         if(in->kind!=INPUT_MOVE)reader_ui.selecting=reader_ui.selection.count ? 2 : 0;
         pressed = -1;

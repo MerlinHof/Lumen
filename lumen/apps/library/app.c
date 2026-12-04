@@ -70,21 +70,22 @@ static int shelf_row(int index,int top,int featured) {
     return top+height;
 }
 static void shelf_grid(int top) {
-    enum { COVER_WIDTH=169,COVER_HEIGHT=241,ROW_HEIGHT=272 };
+    enum { COVER_WIDTH=169,COVER_HEIGHT=241,CROP_COVER_HEIGHT=245,ROW_HEIGHT=272 };
+    int cover_height=original_cover ? COVER_HEIGHT : CROP_COVER_HEIGHT;
     for(int i=0;i<6;i++) {
         const typeof(*books) *book=&books[i];
         if(!*book->id)continue;
         int x=32+(i%3)*184,y=top+6+(i/3)*ROW_HEIGHT;
-        lumen_book_cover_grid(x,y,COVER_WIDTH,COVER_HEIGHT,book->id,original_cover);
+        lumen_book_cover_grid(x,y,COVER_WIDTH,cover_height,book->id,original_cover);
         int progress=book->progress<0 ? 0 : book->progress>100 ? 100 : book->progress;
         enum { TRACK_WIDTH=135, TRACK_HEIGHT=4 };
-        int track_x=x+(COVER_WIDTH-TRACK_WIDTH)/2,track_y=y+COVER_HEIGHT+9;
+        int track_x=x+(COVER_WIDTH-TRACK_WIDTH)/2,track_y=y+cover_height+9;
         int filled=(TRACK_WIDTH*progress+50)/100;
         ui_paint_surface(track_x,track_y,TRACK_WIDTH,TRACK_HEIGHT,2,190,-1);
         if(filled)ui_paint_surface(track_x,track_y,filled,TRACK_HEIGHT,2,0,-1);
         char id[16];
         snprintf(id,sizeof(id),"book-%d",i);
-        lumen_rounded_action(id,x-4,y-4,COVER_WIDTH+8,COVER_HEIGHT+23,12);
+        lumen_rounded_action(id,x-4,y-4,COVER_WIDTH+8,cover_height+23,12);
     }
 }
 static const char **layout_modes(void) {

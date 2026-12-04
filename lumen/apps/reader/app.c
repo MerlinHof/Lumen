@@ -14,9 +14,8 @@ static int view,chrome,page,total,preferences[READER_STYLE_FIELDS],reflowable=1,
 enum { PRESET_LIMIT=12, PRESET_NAME=49, PRESET_SELECT=22, PRESET_DELETE=23, PRESET_SAVE=92, PRESET_APPLY=8 };
 enum { GENERAL, PRESETS, ADVANCED };
 static int settings_tab,book_default,profile_pending,requested_style,preferred_style=-1,remove_style=-1;
-enum { FOOTER_PAGES,FOOTER_BAR,FOOTER_PERCENT,FOOTER_CHAPTER,FOOTER_BOOK,FOOTER_ARROWS,FOOTER_CLOCK,
-       FOOTER_COUNT };
-static int footer_flags=-1,legacy_clock;
+static int footer_flags=-1,legacy_clock,legacy_footer_explicit,host_footer_reserve=-1;
+static int footer_mask(void);
 static const char *const footer_ids[]={"footer-pages","footer-bar","footer-percent",
     "footer-chapter","footer-book","footer-arrows","footer-clock"};
 static struct SavedStyles {
@@ -31,7 +30,15 @@ static const char *word(const char *de,const char *en,const char *fr) {
 static void request(const char *operation,const char *data,int action) {
     lumen_service("document",operation,data,action);
 }
-static void state(void){request("state","",1);}
+static void state(void) {
+    char reserve[16]="";
+    if(host_footer_reserve>=0) {
+        int wanted=reader_footer_reserve(footer_mask());
+        if(wanted!=host_footer_reserve)lumen_ready=0;
+        snprintf(reserve,sizeof(reserve),"%d",wanted);
+    }
+    request("state",reserve,1);
+}
 static void contents(void) {
     char value[32];snprintf(value,sizeof(value),"%d %d",category,list_page);
     request("contents",value,2);
@@ -66,7 +73,10 @@ static void import_controls(void) {
             text[length]=0;
             char *end;
             long value=strtol(text,&end,10);
-            if(end!=text && value>=0 && value<=7)preferences[9]=(int)value;
+            if(end!=text && value>=0 && value<=7) {
+                preferences[9]=(int)value;
+                legacy_footer_explicit=1;
+            }
         }
     }
     preferences_loaded=1;
@@ -151,7 +161,9 @@ static int footer_mask(void) {
         (1<<FOOTER_PAGES)|(1<<FOOTER_ARROWS),1<<FOOTER_PERCENT,1<<FOOTER_PAGES,
         1<<FOOTER_BOOK,0,1<<FOOTER_BAR,1<<FOOTER_CHAPTER};
     int old=preferences[9];
-    return (old>=0 && old<8 ? modes[old] : modes[0]) | (legacy_clock ? 1<<FOOTER_CLOCK : 0);
+    int fallback=(1<<FOOTER_BAR)|(1<<FOOTER_CHAPTER);
+    if(old>=0 && old<8 && (old!=0 || legacy_footer_explicit))fallback=modes[old];
+    return fallback | (legacy_clock ? 1<<FOOTER_CLOCK : 0);
 }
 static int footer_index(const char *id) {
     for(int i=0;i<FOOTER_COUNT;i++)if(!strcmp(footer_ids[i],id))return i;
@@ -183,44 +195,53 @@ static void footer_time(char *out,size_t cap,int left,int chapter,int compact) {
         word("Noch %d Minuten im Buch","%d minutes left in book","%d minutes restantes dans le livre");
     snprintf(out,cap,format,left);
 }
-static void draw_footer(int x,int y,int w,int page,int total,int minutes,int remaining,int preview) {
-    int m=footer_mask();
-    if(!m) {
-        if(preview)lumen_text(x,y,w,42,word("Keine Anzeige","No footer items","Aucun élément affiché"),
-            PAINT_SECONDARY,0,0);
-        return;
-    }
-    int arrows=!!(m&(1<<FOOTER_ARROWS)),pad=arrows ? 48 : 4;
-    int content_x=x+pad,content_w=w-2*pad;
-    char metrics[120]="",times[180]="",part[100];
+static void footer_words(char metrics[120],char times[180],int m,int page,int total,
+                         int minutes,int remaining,int preview) {
+    metrics[0]=times[0]=0;
+    char part[100];
     if(m&(1<<FOOTER_PAGES)) {
         snprintf(part,sizeof(part),"%d / %d",page+1,total);
-        footer_join(metrics,sizeof(metrics),part);
+        footer_join(metrics,120,part);
     }
     if(m&(1<<FOOTER_PERCENT)) {
         int percent=total>1 ? (int)((long long)page*100/(total-1)) : 100;
         snprintf(part,sizeof(part),"%d%%",percent);
-        footer_join(metrics,sizeof(metrics),part);
+        footer_join(metrics,120,part);
     }
     if(m&(1<<FOOTER_CLOCK)) {
-        if(preview)footer_join(metrics,sizeof(metrics),"14:30");
+        if(preview)footer_join(metrics,120,"14:30");
         else {
             time_t now=time(NULL);
             struct tm local;
             if(localtime_r(&now,&local) && strftime(part,sizeof(part),"%H:%M",&local)) {
-                footer_join(metrics,sizeof(metrics),part);
+                footer_join(metrics,120,part);
                 lumen_schedule((60-(local.tm_sec%60))*1000);
             }
         }
     }
     int chapter=!!(m&(1<<FOOTER_CHAPTER)),book=!!(m&(1<<FOOTER_BOOK));
-    if(chapter) {footer_time(part,sizeof(part),remaining,1,book);footer_join(times,sizeof(times),part);}
-    if(book) {footer_time(part,sizeof(part),minutes,0,chapter);footer_join(times,sizeof(times),part);}
+    if(chapter) {footer_time(part,sizeof(part),remaining,1,book);footer_join(times,180,part);}
+    if(book) {footer_time(part,sizeof(part),minutes,0,chapter);footer_join(times,180,part);}
+}
+static void draw_footer(int x,int y,int w,int page,int total,int minutes,int remaining,int preview) {
+    int m=footer_mask(),reserve=reader_footer_reserve(m);
+    if(!m) {
+        if(preview)lumen_text(x,y+7,w,42,word("Keine Anzeige","No footer items","Aucun élément affiché"),
+            PAINT_SECONDARY,0,0);
+        return;
+    }
+    if(!preview)y=800-reserve;
+    else y+=(56-reserve)/2;
+    int arrows=!!(m&(1<<FOOTER_ARROWS)),pad=arrows ? 48 : 4;
+    int content_x=x+pad,content_w=w-2*pad;
+    char metrics[120],times[180];
+    footer_words(metrics,times,m,page,total,minutes,remaining,preview);
     if(*metrics && *times) {
         lumen_text(content_x,y,content_w,21,metrics,PAINT_BODY,0,0);
         lumen_text(content_x,y+22,content_w,22,times,PAINT_BODY,0,0);
     } else if(*metrics || *times)
-        lumen_text(content_x,y,content_w,44,*metrics ? metrics : times,PAINT_BODY,0,0);
+        lumen_text(content_x,y,content_w,reserve==READER_FOOTER_LINE ? 34 : 44,
+                   *metrics ? metrics : times,PAINT_BODY,0,0);
     if(arrows) {
         if(!preview && page>0)lumen_icon_action("footer-prev",x,y,IC_PREV);
         else if(preview)ui_paint_icon_button(x,y,IC_PREV);
@@ -228,8 +249,9 @@ static void draw_footer(int x,int y,int w,int page,int total,int minutes,int rem
         else if(preview)ui_paint_icon_button(x+w-44,y,IC_NEXT);
     }
     if((m&(1<<FOOTER_BAR)) && total>0) {
-        ui_paint_line(x,y+47,x+w-1,y+47,3,200);
-        ui_paint_line(x,y+47,x+(int)((long long)(w-1)*(page+1)/total),y+47,3,0);
+        int line_y=y+reserve-7;
+        ui_paint_line(x,line_y,x+w-1,line_y,3,200);
+        ui_paint_line(x,line_y,x+(int)((long long)(w-1)*(page+1)/total),line_y,3,0);
     }
 }
 static void footer_settings(void) {
@@ -239,11 +261,11 @@ static void footer_settings(void) {
         {"Buchzeit","Book time","Temps du livre"},{"Seitenpfeile","Page arrows","Flèches de page"},
         {"Uhrzeit","Clock","Heure"}
     };
-    lumen_text(28,510,544,38,word("Lesefußzeile","Reading footer","Pied de page"),PAINT_HEADING,-1,1);
-    ui_paint_surface(28,551,544,63,12,255,170);
-    draw_footer(44,558,512,41,120,48,12,1);
+    lumen_text(28,473,544,45,word("Lesefußzeile","Reading footer","Pied de page"),PAINT_HEADING,-1,1);
+    ui_paint_surface(28,527,544,74,12,255,170);
+    draw_footer(44,536,512,41,120,48,12,1);
     for(int i=0;i<FOOTER_COUNT;i++)
-        lumen_switch_row(footer_ids[i],(i%2) ? 312 : 28,620+(i/2)*44,260,44,
+        lumen_switch_row(footer_ids[i],(i%2) ? 312 : 28,613+(i/2)*46,260,44,
             word(labels[i][0],labels[i][1],labels[i][2]),!!(footer_mask()&(1<<i)));
 }
 static void draw_presets(void) {
@@ -270,20 +292,19 @@ static void draw_presets(void) {
     char data[64];const int *v=profile>=0 ? style_values(profile) : preferences;
     if(v && lumen_reader_style_valid(v)) {
         style_encode(v,data);
+        const int flags=footer_mask();
+        char metrics[120],times[180];
+        footer_words(metrics,times,flags,41,120,48,12,1);
         lumen_cmd("reader_sample",(600-READER_SAMPLE_W)/2,READER_SAMPLE_Y,READER_SAMPLE_W,READER_SAMPLE_H);
         fputs(",\"text\":",stdout);lumen_json(data);
-        printf(",\"book_default\":%d}",profile==READER_STYLE_BOOK);
+        fputs(",\"metrics\":",stdout);lumen_json(metrics);
+        fputs(",\"times\":",stdout);lumen_json(times);
+        printf(",\"book_default\":%d,\"footer\":%d}",profile==READER_STYLE_BOOK,flags);
     }
-    lumen_text(28,716,544,27,profile==READER_STYLE_BOOK ?
-        word("Beispiel · Das Layout hängt vom Buch ab.","Sample · Layout depends on the book.",
-            "Exemple · La mise en page dépend du livre.") :
-        word("Leseprobe","Sample page","Page d’exemple"),PAINT_SECONDARY,-1,0);
     if(!profile_pending && saved_styles.count)
-        lumen_button_action("delete-style",142,748,316,42,
+        lumen_button_action("delete-style",142,747,316,44,
             word("Vorlage löschen","Delete preset","Supprimer le préréglage"),0);
-    else if(!profile_pending)
-        lumen_text(28,748,544,35,word("Eigene Vorlagen unter Erweitert speichern.",
-            "Save your own presets in Advanced.","Enregistrez vos préréglages dans Avancé."),PAINT_SECONDARY,-1,0);
+
 }
 static int choice_index(int id) {
     if(id==1) {
@@ -392,9 +413,16 @@ static void draw_settings(void) {
     if(settings_tab==GENERAL) {
         draw_setting(7,184);
         lumen_list_divider(28,234,572);
-        draw_setting(8,238);
-        draw_tap_map((600-READER_MAP_W)/2,READER_MAP_Y);
-        lumen_list_divider(28,509,572);
+        draw_tap_map(59,READER_MAP_Y);
+        int n=0;
+        const char **layouts=choices(8,&n);
+        int selected=preferences[8];
+        lumen_text(235,266,337,41,setting_label(8),PAINT_HEADING,-1,1);
+        lumen_dropdown_action("setting-8",235,320,337,49,layouts[selected>=0 && selected<n ? selected : 0]);
+        lumen_wrapped(235,384,337,69,word("Menü-Zonen öffnen die Lesewerkzeuge.",
+            "Tap a Tools zone to open reading controls.","Touchez une zone Outils pour ouvrir les commandes."),
+            PAINT_SECONDARY,3);
+        lumen_list_divider(28,465,572);
         footer_settings();
         return;
     }
@@ -782,6 +810,8 @@ static int activate(const char *id) {
 }
 static int input(const Input *in) {
     if(in->kind==INPUT_OPEN) {
+        host_footer_reserve=-1;
+        legacy_footer_explicit=0;
         if(lumen_number("api"))private_preferences=!!lumen_number("reader_preferences");
         if(!app_state_load("reader-clock-v1",&legacy_clock,sizeof(legacy_clock)) ||
            (legacy_clock!=0 && legacy_clock!=1))legacy_clock=0;
@@ -933,6 +963,13 @@ static int input(const Input *in) {
             /* An older host doesn't send this flag: keep its original UI. */
             reflowable=lumen_number("reflowable")==1;
             if(private_preferences && !preferences_loaded)import_controls();
+            if(in->x==1) {
+                int reserve=lumen_number("footer_layout")-1;
+                if(reader_footer_reserve_valid(reserve)) {
+                    host_footer_reserve=reserve;
+                    if(reserve!=reader_footer_reserve(footer_mask()))state();
+                }
+            }
             if(in->x==2) {
                 count=lumen_number("count");list_page=lumen_number("list_page");
                 for(int i=0;i<8;i++){

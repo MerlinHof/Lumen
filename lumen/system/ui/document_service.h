@@ -172,6 +172,16 @@ static int package_document(const char *operation,const char *data,int action) {
         document_preview_highlight=!strcmp(operation,"preview_match");
         return package_acknowledge(action,1);
     }
+    if(!strcmp(operation,"state") && *data) {
+        char *end;long reserve=strtol(data,&end,10);
+        if(*end || reserve<0 || reserve>READER_FOOTER_FULL || !reader_footer_reserve_valid((int)reserve))
+            return package_acknowledge(action,0);
+        if((int)reserve!=reader_system_reserve()) {
+            options[OPT_READER_FOOTER_RESERVE]=(int)reserve;
+            document_excerpt_close();
+            apply_reading_settings();
+        }
+    }
     if(!strcmp(operation,"profile")) {
         int values[READER_STYLE_FIELDS];
         if(current<0 || !engine_reflowable())return package_acknowledge(action,0);
@@ -238,7 +248,7 @@ static int package_document(const char *operation,const char *data,int action) {
     if(!out)return 0;
     int total=selected>=0 && current>=0 ? engine_count() : 0;
     package_field(out,"title",total>0 ? library[selected].title : "");
-    fprintf(out,",\"page\":%d,\"total\":%d",page,total);
+    fprintf(out,",\"page\":%d,\"total\":%d,\"footer_layout\":%d",page,total,reader_system_reserve()+1);
     if(total && strcmp(operation,"contents")) {
         int end=total;
         for(int i=0;i<reader_ui.chapter_count;i++)

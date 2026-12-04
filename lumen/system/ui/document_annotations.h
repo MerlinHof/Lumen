@@ -21,15 +21,15 @@ typedef struct { int x0,y0,x1,y1; } HighlightBounds;
 static int highlight_bound(HighlightBounds *box,TextRect r) {
     if(!isfinite(r.x0) || !isfinite(r.y0) || !isfinite(r.x1) || !isfinite(r.y1))return 0;
     *box=(HighlightBounds){
-        28+(int)floorf(fmaxf(0,fminf(544,r.x0))),12+(int)floorf(fmaxf(0,fminf(728,r.y0))),
-        28+(int)ceilf(fmaxf(0,fminf(544,r.x1))),12+(int)ceilf(fmaxf(0,fminf(728,r.y1)))};
+        28+(int)floorf(fmaxf(0,fminf(544,r.x0))),12+(int)floorf(fmaxf(0,fminf(engine_viewport_height(),r.y0))),
+        28+(int)ceilf(fmaxf(0,fminf(544,r.x1))),12+(int)ceilf(fmaxf(0,fminf(engine_viewport_height(),r.y1)))};
     return box->x0<box->x1 && box->y0<box->y1;
 }
 static void paint_highlight_union(const TextSelection *saved,const TextSelection *active,
                                   const TextSelection *matches) {
     const TextSelection *selections[]={saved,active,matches};
     HighlightBounds bounds[192];
-    int count=0,y0=740,y1=12;
+    int count=0,y0=READER_BODY_Y+engine_viewport_height(),y1=READER_BODY_Y;
     for(unsigned set=0;set<3;set++)if(selections[set]) {
         const TextSelection *group=selections[set];
         for(int i=0;i<group->count && i<64;i++)
@@ -70,7 +70,7 @@ static void annotations_draw_with_matches(const TextSelection *matches) {
             for (int i = 0; i < reader_ui.annotation_count && reader_ui.saved_shading.count < 64; i++)
                 if (reader_ui.annotations[i].position.chapter == pos.chapter) {
                     TextSelection found;
-                    if (engine_find_text(page, reader_ui.annotations[i].text, 544, 728, zoom, panx, pany,
+                    if (engine_find_text(page, reader_ui.annotations[i].text, READER_BODY_W, engine_viewport_height(), zoom, panx, pany,
                                          &found))
                         for (int j = 0; j < found.count && reader_ui.saved_shading.count < 64; j++)
                             reader_ui.saved_shading.rects[reader_ui.saved_shading.count++] = found.rects[j];
