@@ -1,0 +1,20 @@
+name: Documentation screenshots
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  gallery:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      ASAN_OPTIONS: detect_leaks=0
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y clang make build-essential pkg-config python3-pil fonts-dejavu-core
+      - run: python3 tools/setup.py host && python3 tools/build.py host
+      - run: python3 tools/screenshots.py --readme-only
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lumen-readme-screenshots
+          path: docs/images/intentional-*.png
+          if-no-files-found: error

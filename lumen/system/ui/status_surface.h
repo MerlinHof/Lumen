@@ -7,13 +7,14 @@ static const char *status_title(void) {
     return app ? tr(app->name) : "";
 }
 static const char *status_navigation_title(void) {
-    /* Closing a shell field/menu reveals the same page. */
-    if(!can_back() || editor_ui.keyboard || dropdown || battery_popup)return status_title();
+    /* Dropdowns are anchored to the current page; they do not rename it. */
+    if(editor_ui.keyboard || battery_popup)return status_title();
     if(app_has_back()) {
         const char *title=app_process_frame_back_title();
         return *title ? title : tr("Zurück");
     }
     AppId id=shell_back_target(0);
+    if(id==active_app())return status_title();
     const char *view=app_process_kept_view(id);
     if(*view)return tr(view);
     const AppDefinition *destination=app_definition(id);

@@ -96,6 +96,24 @@ static void quality_tests(void) {
     memset(ui_pixels, 255, sizeof(ui_pixels));
     cover_size(&book, 28, 150, 140, 191);
     assert(memcmp(cached, ui_pixels, sizeof(cached)));
+    /* A 2:1 source fits the slot without cropping or stretching, aligned
+       close to the progress meter. Crop to fill uses the same slot instead. */
+    unsigned char wide[120*60+32];
+    const char *wide_header="P5\n120 60\n255\n";
+    size_t wide_head=strlen(wide_header);
+    memcpy(wide,wide_header,wide_head);
+    memset(wide+wide_head,80,120*60);
+    assert(atomic_write(path,wide,wide_head+120*60));
+    memset(ui_pixels,255,sizeof(ui_pixels));
+    cover_draw_mode(&book,28,150,169,241,0,COVER_FIT);
+    assert(ui_pixels[(150+130)*WIDTH+112]==255);
+    assert(ui_pixels[(150+200)*WIDTH+112]<150);
+    memcpy(cached,ui_pixels,sizeof(cached));
+    memset(ui_pixels,255,sizeof(ui_pixels));
+    cover_draw_mode(&book,28,150,169,241,0,COVER_FIT);
+    assert(!memcmp(cached,ui_pixels,sizeof(cached)));
+    cover_draw_mode(&book,28,150,169,241,0,COVER_CROP);
+    assert(ui_pixels[(150+130)*WIDTH+112]<150);
     unlink(path);
     cover_tiles_clear();
     assert(app_package_installed(app_package_find("lumen.2048")));

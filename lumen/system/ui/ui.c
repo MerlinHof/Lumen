@@ -811,14 +811,18 @@ static void cover_bounds(const unsigned char *p, int cw, int ch, int *x0, int *y
         *y1 = bottom;
     }
 }
-static void cover_draw_file(Book *b,int x,int y,int w,int h,int fill,FILE *f) {
-    if(!fill)rounded_clip_begin(x,y,w,h);
+enum {COVER_LEGACY,COVER_CROP,COVER_FIT};
+static void cover_draw_file(Book *b,int x,int y,int w,int h,int fill,int mode,FILE *f) {
+    int fit=mode==COVER_FIT;
+    int crop=mode==COVER_CROP || (!fit && options[OPT_COVER_CROP]);
+    int policy=fit ? 2+4*rounding_profile() : crop;
+    if(!fill && !fit)rounded_clip_begin(x,y,w,h);
     if (f) {
         struct stat source;
         int cacheable = !fill && !fstat(fileno(f), &source);
-        if (cacheable && cover_tile_get(&source, x, y, w, h)) {
+        if (cacheable && cover_tile_get(&source, x, y, w, h, policy)) {
             fclose(f);
-            if (!fill) rounded_clip_end(x, y, w, h);
+            if (!fill && !fit) rounded_clip_end(x, y, w, h);
             return;
         }
         char magic[3];
@@ -830,38 +834,55 @@ static void cover_draw_file(Book *b,int x,int y,int w,int h,int fill,FILE *f) {
             size_t pixels = (size_t)cw * ch;
             if (fread(pix, 1, pixels, f) == pixels) {
                 int x0, y0, x1, y1;
-                cover_bounds(pix, cw, ch, &x0, &y0, &x1, &y1, fill);
+                if(fit){x0=y0=0;x1=cw;y1=ch;}
+                else cover_bounds(pix, cw, ch, &x0, &y0, &x1, &y1, fill || mode==COVER_CROP);
                 int sw = x1 - x0, sh = y1 - y0;
-                if (fill || options[OPT_COVER_CROP]) {
+                if (fill || crop) {
                     if (sw * h > sh * w) {
                         int nw = sh * w / h;
-                        x0 += (sw - nw) / 2;
-                        sw = nw;
+                        x0 += (sw - (nw>0 ? nw : 1)) / 2;
+                        sw = nw>0 ? nw : 1;
                     } else {
                         int nh = sw * h / w;
-                        y0 += (sh - nh) / 2;
-                        sh = nh;
+                        y0 += (sh - (nh>0 ? nh : 1)) / 2;
+                        sh = nh>0 ? nh : 1;
                     }
                 }
-                for (int j = 0; j < h; j++)
-                    for (int i = 0; i < w; i++) {
-                        int u = ((2 * i + 1) * sw * 128 / w) - 128,
-                            v = ((2 * j + 1) * sh * 128 / h) - 128;
+                int ox=x,oy=y,dw=w,dh=h;
+                if(fit) {
+                    if(sw*h>sh*w)dh=sh*w/sw;
+                    else dw=sw*h/sh;
+                    if(dw<1)dw=1;
+                    if(dh<1)dh=1;
+                    ox=x+(w-dw)/2;
+                    oy=y+h-dh;
+                    rect(x,y,w,h,255);
+                    rounded_clip_begin(ox,oy,dw,dh);
+                }
+                for (int j = 0; j < dh; j++)
+                    for (int i = 0; i < dw; i++) {
+                        int u = ((2 * i + 1) * sw * 128 / dw) - 128,
+                            v = ((2 * j + 1) * sh * 128 / dh) - 128;
                         int value = image_bilinear(pix + y0 * cw + x0, cw, sw, sh, u, v);
-                        int px = x + i, py = y + j + ui_y_offset;
+                        int px = ox + i, py = oy + j + ui_y_offset;
                         if (px >= 0 && px < WIDTH && py >= 0 && py < HEIGHT)
                             ui_pixels[py * WIDTH + px] =
-                                theme_gray(image_tone(value, x + i, y + j));
+                                theme_gray(image_tone(value, ox + i, oy + j));
                     }
+                if(fit) {
+                    rounded_clip_end(ox,oy,dw,dh);
+                    outline_surface(ox,oy,dw,dh,RADIUS_LARGE,198);
+                }
                 if (cacheable)
-                    cover_tile_put(&source, x, y, w, h);
-                if (!fill) rounded_clip_end(x, y, w, h);
+                    cover_tile_put(&source, x, y, w, h, policy);
+                if (!fill && !fit) rounded_clip_end(x, y, w, h);
                 fclose(f);
                 return;
             }
         }
         fclose(f);
     }
+    if(fit)rounded_clip_begin(x,y,w,h);
     int tone = 238 + (int)(b->id % 3) * 5;
     rect(x, y, w, h, tone);
     rect(x + 8, y + 12, 2, h - 24, tone - 18);
@@ -884,15 +905,29 @@ static void cover_draw_file(Book *b,int x,int y,int w,int h,int fill,FILE *f) {
         centered(x + 12, y + h - 42, w - 24, 26, b->format, &caption);
     if (!fill) rounded_clip_end(x, y, w, h);
 }
-static void cover_draw(Book *b, int x, int y, int w, int h, int fill) {
+static void cover_draw_mode(Book *b,int x,int y,int w,int h,int fill,int mode) {
     char path[2048];
     library_cover_path(b, path, sizeof(path));
     char hd[2048];
     snprintf(hd, sizeof(hd), "%s/covers/%016llx.hi.pgm", data_root, (unsigned long long)b->id);
     int small=!fill && w<=75 && h<=105;
-    FILE *f = fopen(small ? path : hd, "rb");
-    if (!f)f=fopen(small ? hd : path, "rb");
-    cover_draw_file(b,x,y,w,h,fill,f);
+    FILE *f=NULL;
+    if(mode==COVER_FIT) {
+        char native[2048],readable[2048]={0};
+        snprintf(native,sizeof(native),"%s/covers/%016llx.native.pgm",data_root,(unsigned long long)b->id);
+        f=fopen(native,"rb");
+        if(!f) {
+            const char *source=library_import_path(b,readable,sizeof(readable)) ? readable :
+                (!strcasecmp(b->format,"epub") || !strcasecmp(b->format,"pdf")) ? b->path : NULL;
+            if(source && engine_cover_native(source,native))f=fopen(native,"rb");
+        }
+    }
+    if(!f)f=fopen(small ? path : hd,"rb");
+    if(!f)f=fopen(small ? hd : path,"rb");
+    cover_draw_file(b,x,y,w,h,fill,mode,f);
+}
+static void cover_draw(Book *b,int x,int y,int w,int h,int fill) {
+    cover_draw_mode(b,x,y,w,h,fill,COVER_LEGACY);
 }
 static void cover_size(Book *b, int x, int y, int w, int h) {
     cover_draw(b,x,y,w,h,0);

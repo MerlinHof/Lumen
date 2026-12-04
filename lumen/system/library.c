@@ -243,7 +243,12 @@ static void scan(const char *dir, int depth) {
         }
         char hd[2048], original[2048];
         snprintf(hd, sizeof(hd), "%s/covers/%016llx.hi.pgm", data_root, (unsigned long long)b->id);
-        if (changed) unlink(hd);
+        if(changed) {
+            char native[2048];
+            snprintf(native,sizeof(native),"%s/covers/%016llx.native.pgm",data_root,(unsigned long long)b->id);
+            unlink(native);
+            unlink(hd);
+        }
         if (access(hd, F_OK)) {
             int ready = 0;
             if (library_import_path(b, original, sizeof(original)))

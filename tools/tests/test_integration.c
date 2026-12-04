@@ -240,6 +240,11 @@ int main(int argc, char **argv) {
     tap_component17("history");
     assert(app_has_back());
     assert(!strcmp(status_navigation_title(),tr("Rechner")));
+    static const char *status_choices[]={"One","Two"};
+    open_dropdown(0,status_choices,2,0,320,250,242);
+    assert(dropdown && !strcmp(status_navigation_title(),tr("Rechner")));
+    tap17(20,20);
+    assert(!dropdown && app_has_back() && !strcmp(status_navigation_title(),tr("Rechner")));
     char return_page[128];snprintf(return_page,sizeof(return_page),"%s",status_title());
     assert(*return_page && strcmp(return_page,tr("Rechner")));
     AppIntent across_apps={.app=app_package_find("lumen.periodic-table"),.kind=INTENT_OPEN};
@@ -252,7 +257,12 @@ int main(int argc, char **argv) {
     assert(!strcmp(status_navigation_title(),tr("Startseite")));
     tap17(20,20);
     assert(active_app()==startup_app());
-    puts("PASS status Back names Calculator from History and Home from Calculator.");
+    char home_title[128];snprintf(home_title,sizeof(home_title),"%s",status_navigation_title());
+    open_dropdown(0,status_choices,2,0,320,250,242);
+    assert(!strcmp(status_navigation_title(),home_title));
+    tap17(20,20);
+    assert(!dropdown && active_app()==startup_app());
+    puts("PASS status Back labels follow navigation and stay the same with a dropdown open.");
     activate_app(app_package_find("lumen.periodic-table"));settle_app();ui_draw();
     assert(package_component_count==118);
     int element=-1;
@@ -500,28 +510,55 @@ int main(int argc, char **argv) {
     tap17(300,150);
     assert(strstr(app_process_frame(),"reader_sample"));
     shot17("reader-presets");
+    int sample_left=(WIDTH-READER_SAMPLE_W)/2;
+    assert(ui_pixels[260*WIDTH+WIDTH/2]==25);
+    assert(ui_pixels[260*WIDTH+sample_left-7]==255);
+    assert(ui_pixels[267*WIDTH+sample_left]==25);
+    assert(ui_pixels[267*WIDTH+WIDTH/2]==255);
+
     int previous_size=settings.size, previous_page=page;
     static unsigned char ordinary_sample[READER_SAMPLE_W*READER_SAMPLE_H];
     for(int y=0;y<READER_SAMPLE_H;y++)
-        memcpy(ordinary_sample+y*READER_SAMPLE_W,ui_pixels+(315+y)*WIDTH+60,READER_SAMPLE_W);
+        memcpy(ordinary_sample+y*READER_SAMPLE_W,ui_pixels+(267+y)*WIDTH+(WIDTH-READER_SAMPLE_W)/2,READER_SAMPLE_W);
+    char reader_back[128];snprintf(reader_back,sizeof(reader_back),"%s",status_navigation_title());
     tap_component17("preset-select");
-    assert(dropdown && drop_first==0 && drop_count==6);
+    assert(dropdown && drop_first==0 && drop_count==6 && !strcmp(status_navigation_title(),reader_back));
     assert(settings.size==previous_size && page==previous_page);
     tap17(drop_x+70,drop_y+25);
     assert(options[OPT_READER_BOOK_DEFAULT] && settings.size==previous_size &&
            page>=0 && page<engine_count());
     int different=0;
     for(int y=0;y<READER_SAMPLE_H;y++)
-        different|=memcmp(ordinary_sample+y*READER_SAMPLE_W,ui_pixels+(315+y)*WIDTH+60,READER_SAMPLE_W)!=0;
+        different|=memcmp(ordinary_sample+y*READER_SAMPLE_W,ui_pixels+(267+y)*WIDTH+(WIDTH-READER_SAMPLE_W)/2,READER_SAMPLE_W)!=0;
     assert(different);
+    tap_component17("preset-select");
+    tap17(drop_x+70,drop_y+25+50); /* Balanced */
+    assert(!options[OPT_READER_BOOK_DEFAULT] && settings.size==26 &&
+           options[OPT_PARAGRAPH]==READER_BALANCED_SPACING);
     tap17(494,150);
     assert(strstr(app_process_frame(),"Schriftfamilie") && strstr(app_process_frame(),"Erstzeileneinzug"));
+    assert(strstr(app_process_frame(),"Ausgangsstil: Ausgewogen") && strstr(app_process_frame(),"8 px"));
     shot17("reader-advanced");
     tap17(130,150);
     assert(strstr(app_process_frame(),"Lesefortschritt"));
-    tap17(480,512);
+    tap_component17("setting-9");
     assert(dropdown && drop_target==2001);
-    dropdown = 0;
+    dropdown=0;
+    tap_component17("setting-8");
+    assert(dropdown && drop_count==3);
+    int choice=drop_y+2*50+25;
+    tap17(drop_x+70,choice);
+    assert(strstr(app_process_frame(),"Gleich große Zonen"));
+    tap_component17("setting-9");
+    tap17(drop_x+70,drop_y+5+48+23); /* Page arrows */
+    tap_component17("setting-7");   /* Disable swipe-to-turn. */
+    tap17(18,23);
+    int before_swipe=page;
+    Input disabled_swipe={.kind=INPUT_SWIPE,.x=420,.y=340,.dx=-90,.dy=0};
+    ui_input(&disabled_swipe);settle_app();ui_draw();
+    assert(page==before_swipe && !reader_ui.reader_chrome);
+    tap17(300,400);
+    assert(reader_ui.reader_chrome && page==before_swipe);
     activate_app(app_package_find("lumen.calendar"));
     settle_app();
     ui_draw();

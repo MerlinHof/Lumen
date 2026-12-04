@@ -2,6 +2,7 @@
 #define LUMEN_ENGINE_H
 #include <stddef.h>
 #include <stdint.h>
+#include "../../tools/sdk/lumen_reader_styles.h"
 typedef struct {
     char title[256];
     int page, depth;
@@ -28,14 +29,14 @@ int engine_link_page(int page,int x,int y);
 int engine_outline(Chapter *items, int max);
 int engine_thumbnail(const char *path, const char *output);
 int engine_cover_fill(const char *, unsigned char *, int, int);
+int engine_cover_native(const char *, const char *);
 int engine_thumbnail_hd(const char *, const char *);
 const char *engine_error(void);
 int engine_image_fit(const char *path, const char *output, int width, int height);
 int engine_photo_thumbnail(const char *, const char *);
 int engine_image_thumbnail(const char *path, const char *output);
 void engine_book_default(int enabled);
-enum { READER_SAMPLE_W=480, READER_SAMPLE_H=167 };
-int engine_reader_sample(const int values[11], int book_default, int language, unsigned char *pixels);
+int engine_reader_sample(const int values[11], int book_default, unsigned char *pixels);
 void engine_options(int font, int align, int letterspace, int paragraph, int indent);
 #include "contracts.h"
 typedef struct {

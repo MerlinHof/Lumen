@@ -7,9 +7,9 @@
 LUMEN turns a Kindle into an intentional computing device.<br>
 Read, learn, write, organize, and explore on a paper screen.
 
-[Download LUMEN 9.0](https://github.com/MerlinHof/Lumen/releases/tag/v9.0) ·
+[Download LUMEN 9.1](https://github.com/MerlinHof/Lumen/releases/tag/v9.1) ·
 [Installation](docs/installation.md) ·
-[Release notes](docs/releases/9.0.md) ·
+[Release notes](docs/releases/9.1.md) ·
 [Build from source](docs/building.md)
 
 </div>
@@ -33,11 +33,14 @@ instead of my phone?**
 
 ## What you can do
 
-**Read first.** Browse your covers, pick up where you left off, and read EPUBs,
+**Read first.** Browse taller covers, cropped or kept in their original proportions.
+Pick up where you left off and read EPUBs,
 PDFs, articles, and personal documents. Search inside a book, look up a word
 without leaving the page, or preview another page without losing your place.
 Use reading presets, type and spacing controls, and margin options to make the
-page feel right.
+page feel right. General previews the tap zones and progress indicator. Pick a
+preset and it applies immediately; Advanced starts from that style so you can
+make it your own and save a new copy.
 
 **Use it for the small stuff.** Take notes in text or ink, keep a to-do list,
 check the weather, use the calendar or scientific calculator, and play a game
@@ -61,9 +64,16 @@ or account you configure yourself.
 </table>
 
 <details>
-<summary>See Notes and ToDo</summary>
+<summary>See Reader Settings, Notes and ToDo</summary>
 <br>
 <table>
+<tr>
+<td width="50%" align="center"><img src="docs/images/intentional-reader-general.png" width="290" alt="Reader General settings showing equal tap zones and progress preview"><br><strong>Reader · General</strong></td>
+<td width="50%" align="center"><img src="docs/images/intentional-reader-presets.png" width="290" alt="Reader Presets showing a full sample page in a thin-bezel Kindle preview"><br><strong>Reader · Presets</strong></td>
+</tr>
+<tr>
+<td colspan="2" align="center"><img src="docs/images/intentional-reader-advanced.png" width="290" alt="Reader Advanced settings using Balanced as a starting point"><br><strong>Reader · Advanced</strong></td>
+</tr>
 <tr>
 <td width="50%" align="center"><img src="docs/images/intentional-notes.png" width="290" alt="LUMEN Notes open in a thin-bezel Kindle concept frame"><br><strong>Notes</strong></td>
 <td width="50%" align="center"><img src="docs/images/intentional-todo.png" width="290" alt="LUMEN ToDo with a checklist in a thin-bezel Kindle concept frame"><br><strong>ToDo</strong></td>
@@ -71,9 +81,12 @@ or account you configure yourself.
 </table>
 </details>
 
-*Native LUMEN 9.0 screenshots with demo content, presented in a fictional
+*Native LUMEN 9.1 screenshots with demo content, presented in a fictional
 2030 Kindle concept with thin bezels and rounded display corners. The concept
-is for illustration only; supported hardware is listed below.*
+is for illustration only; supported hardware is listed below.* The
+[documentation screenshot workflow](https://github.com/MerlinHof/Lumen/actions/workflows/screenshots.yml)
+rebuilds the native demo renders and applies their concept frames. Locally,
+run `python3 tools/screenshots.py --readme-only` after the host build.
 
 ## Install or update
 

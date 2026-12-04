@@ -6,7 +6,14 @@ ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT/'tools'))
 import build
 from check import compile_test,OUT
 from PIL import Image,ImageDraw,ImageFont
+import argparse
+parser=argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--readme-only',action='store_true',help='Only replace framed images used in the README')
+args=parser.parse_args()
 os.chdir(ROOT);folder=ROOT/'build/gallery';folder.mkdir(parents=True,exist_ok=True)
+for frame in folder.glob('*.pgm'):
+    frame.unlink()
+shutil.rmtree(folder/'books',ignore_errors=True)
 shutil.rmtree(folder/'apps',ignore_errors=True);shutil.rmtree(folder/'data',ignore_errors=True);(folder/'data').mkdir();(folder/'books').mkdir(exist_ok=True)
 books=[('The Quiet Hours','LUMEN Studio'),('Field Notes','LUMEN Studio'),('A Walk Through Light','LUMEN Studio'),('Small Worlds','LUMEN Studio')]
 serif=next(p for p in ['/System/Library/Fonts/Supplemental/Georgia.ttf','/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf'] if Path(p).exists())
@@ -41,6 +48,46 @@ for i,(title,author) in enumerate(books):
 OUT.mkdir(parents=True,exist_ok=True)
 binary=compile_test('gallery','tools/tests/render_gallery.c',True);subprocess.run([str(binary)],check=True)
 images=ROOT/'docs/images';images.mkdir(exist_ok=True)
+# Wrap genuine native renders at native size, with a lightly rounded display.
+def concept_device(name):
+    with Image.open(folder / f'{name}.pgm') as native:
+        screen = native.convert('RGB')
+    width, height = screen.size
+    edge, top, chin = 10, 10, 16
+    size = (width + 2 * edge, height + top + chin)
+
+    def mask(size, radius):
+        scale = 4
+        hi = Image.new('L', tuple(v * scale for v in size))
+        ImageDraw.Draw(hi).rounded_rectangle(
+            (0, 0, hi.width - 1, hi.height - 1), radius=radius * scale, fill=255)
+        return hi.resize(size, Image.Resampling.LANCZOS)
+
+    casing = Image.new('RGB', size, '#252523')
+    casing.paste(screen, (edge, top), mask(screen.size, 27))
+    casing.putalpha(mask(size, 37))
+    return casing
+
+views = ('home', 'reader', 'library', 'control-center', 'notes', 'todo',
+         'reader-general', 'reader-presets', 'reader-advanced')
+for name in views:
+    concept_device(name).save(images / f'intentional-{name}.png', optimize=True)
+hero = Image.new('RGB', (1488, 866), '#f2f0e9')
+ink = ImageDraw.Draw(hero)
+hero_small = ImageFont.truetype(sans, 26)
+ink.text((76, 46), 'LUMEN', font=ImageFont.truetype(serif, 62), fill='#181818')
+ink.text((80, 120), 'A calm personal computer for your Kindle', font=hero_small, fill='#55534d')
+ink.text((1408, 85), (ROOT / 'VERSION').read_text().strip(), anchor='rm', font=hero_small, fill='#55534d')
+for x, name, label in ((82, 'home', 'Home'), (541, 'reader', 'Reader'), (1000, 'notes', 'Notes')):
+    device = concept_device(name)
+    device.thumbnail((406, 600), Image.Resampling.LANCZOS)
+    hero.paste(device, (x, 201), device)
+    ink.text((x + device.width // 2, 772), label, font=hero_small, fill='#55534d', anchor='mm')
+hero.save(images / 'intentional-hero.png', optimize=True)
+if args.readme_only:
+    print('README concept screenshots regenerated:', images)
+    sys.exit(0)
+
 for p in folder.glob('*.pgm'):
     if not p.stem.startswith('face-'):Image.open(p).save(images/(p.stem+'.png'),optimize=True)
 # Preserve every screenshot pixel when laying out the public overview.

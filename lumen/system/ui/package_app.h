@@ -629,9 +629,11 @@ static void package_paint_frame_mode(const char *text,int mode) {
         else if(!strcmp(type,"book_cover")) {
             int book=package_book_index(label);
             if(book>=0 && x>=0 && x+w<=WIDTH && y+h<=HEIGHT && w>=25 && h>=30) {
-                cover_size(&library[book],x,y,w,h);
+                int cover_mode=package_value(&j,item,"cover_mode");
+                if(cover_mode!=COVER_CROP && cover_mode!=COVER_FIT)cover_mode=COVER_LEGACY;
+                cover_draw_mode(&library[book],x,y,w,h,0,cover_mode);
                 int outline=json_get(&j,item,"outline");
-                if(outline>=0) {
+                if(outline>=0 && cover_mode!=COVER_FIT) {
                     double gray=json_number(&j,outline);
                     if(gray>=0 && gray<=255)outline_surface(x,y,w,h,RADIUS_LARGE,(int)gray);
                 }
@@ -676,7 +678,7 @@ static void package_paint_frame_mode(const char *text,int mode) {
             char asset[256],path[2048];
             json_string(&j,json_get(&j,item,"asset"),asset,sizeof(asset));
             FILE *cover=app_package_asset(active_app(),asset,path,sizeof(path)) ? fopen(path,"rb") : NULL;
-            cover_draw_file(&placeholder,x,y,w,h,0,cover);
+            cover_draw_file(&placeholder,x,y,w,h,0,COVER_LEGACY,cover);
         }
         else if(!strcmp(type,"app_icon") && w==h && w>=24 && w<=76 && x>=0 && x+w<=WIDTH && y+h<=HEIGHT) {
             int id=app_package_find(label);
@@ -699,7 +701,9 @@ static void package_paint_frame_mode(const char *text,int mode) {
         else if(!strcmp(type,"pager")) {
             int page=package_value(&j,item,"page"), count=package_value(&j,item,"count");
             if(page>=0 && count>1 && count<=4096 && page<count && y+44<=HEIGHT) {
-                package_pager.y=y;package_pager.page=page;package_pager.count=count;
+                if(!package_value(&j,item,"preview")) {
+                    package_pager.y=y;package_pager.page=page;package_pager.count=count;
+                }
                 pager_draw(PAGER_X,y,PAGER_W,page,count);
             }
         }
@@ -1019,7 +1023,8 @@ static int package_ui_input(const Input*in) {
     }
     if(package_pager.count>1) {
         int next=-1;
-        if(in->kind==INPUT_SWIPE && abs(in->dx)>abs(in->dy))
+        /* Reader decides whether a swipe turns a page, even with footer arrows. */
+        if(active_app()!=document_provider() && in->kind==INPUT_SWIPE && abs(in->dx)>abs(in->dy))
             next=package_pager.page+(in->dx<0 ? 1 : -1);
         if(in->kind==INPUT_TAP && in->y>=package_pager.y && in->y<package_pager.y+44)
             next=pager_target(in->x,PAGER_X,PAGER_W,package_pager.page,package_pager.count);

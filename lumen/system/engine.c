@@ -111,18 +111,34 @@ static void style(int leading,int margin) {
                    preferred_indent,leading,margin,preferred_book_default);
 }
 void engine_book_default(int enabled) {preferred_book_default=!!enabled;}
-int engine_reader_sample(const int values[11],int book_default,int language,unsigned char *pixels) {
-    static const char *const markup[]={
-        "<p>Am Morgen lag das Tal still. Durch das offene Fenster strich kühle Luft, und irgendwo begann ein Vogel zu singen.</p><p>Auf dem Weg zum See schimmerte das Gras.</p>",
-        "<p>The valley was quiet in the morning. Cool air drifted through the open window, and somewhere a bird began to sing.</p><p>On the way to the lake, the grass shimmered.</p>",
-        "<p>Au matin, la vallée était calme. L’air frais entrait par la fenêtre ouverte et, quelque part, un oiseau se mit à chanter.</p><p>En allant vers le lac, l’herbe brillait.</p>"
+int engine_reader_sample(const int values[11],int book_default,unsigned char *pixels) {
+    /* Invented words, not an excerpt from the user's book. The heading and
+       paragraph elements are genuine and flow through the normal book styles. */
+    static const char *const paragraphs[]={
+        "Elovar tani vel sarin eloren naru sevidora. Erren nalo sestra vellan ashet novari melin. Vessa lennar tavia remon seli vanora devarin sethi arvel luminor.",
+        "Neris talve veno tasin. Esvara lemnari sol venetora milan saverin naletha maresa sen. Ivara rovene cavelin aretho meris valoran sethira.",
+        "Vestra elori novera fenn elaya savelin amarin tharessa nalor. Mera selin, mornas vela sinora. Tasher elenin ravessa thava ivora nores.",
+        "Larien mereth venora shalen feralis avela. Selven lathori, daven arrelar nodera sarin vellara. Erri mave noral evorin vala senari ithela.",
+        "Thalen ashen ava maren tovela sireli elvori. Rennis melar tesha savir lorena. Ovar lennora aravel senethi envar merin savera ovella.",
+        "Ravena taren evori malessan atheri lennar. Vala serevin rivora maelin. Elen avem nori tarvel saverin oshel nereth alarin tesvara shelven.",
+        "Arel vini nolaren, savora cendri sevara norelin naia. Veller anora tharen veras telin maresa evorin. Savi elenia thestari selvaren.",
+        "Vareth olarin envena meren selira selen. Senvereth mari velor lavin ossa thira roshel vaeri. Vessa lavera leni nora salen ethel.",
+        "Feral ava oravel aloran naris sarevin. Vesna elvaren roven ashet tasarin levora. Vareni salara sinara thelven naven velari aren maren sen.",
+        "Alesa sovan sevarin telara levora reni maris talora. Erevin narava naral telorin amaras. Solvena arin tavesha morin savera elvar."
     };
-    if(!ctx || !lumen_reader_style_valid(values) || language<0 || language>2)return 0;
-    char html[1024];
+    if(!ctx || !lumen_reader_style_valid(values))return 0;
+    char html[4096];
     int length=snprintf(html,sizeof(html),"<html xmlns=\"http://www.w3.org/1999/xhtml\"><head>"
-        "<meta charset=\"utf-8\"/><style>p{margin:0 0 .45em;} body{font-size:23px;} @page{margin:14px;}</style>"
-        "</head><body>%s</body></html>",markup[language]);
-    if(length<=0 || length>=(int)sizeof(html))return 0;
+        "<meta charset=\"utf-8\"/>%s</head><body><h1>Velora Saren</h1>",
+        book_default ? "<style>@page{margin:12px} body{font-size:1.75em} p{margin:0 0 .45em}</style>" : "");
+    for(size_t i=0;i<sizeof(paragraphs)/sizeof(*paragraphs);i++) {
+        if(length<=0 || length>=(int)sizeof(html))return 0;
+        int n=snprintf(html+length,sizeof(html)-(size_t)length,"<p>%s</p>",paragraphs[i]);
+        if(n<0)return 0;
+        length+=n;
+    }
+    if(length<=0 || length>=(int)sizeof(html)-14)return 0;
+    length+=snprintf(html+length,sizeof(html)-(size_t)length,"</body></html>");
     /* A sandboxed, in-memory sample, separate from the active book and its caches. */
     fz_stream *stream=NULL;
     fz_document *sample=NULL;
@@ -136,15 +152,16 @@ int engine_reader_sample(const int values[11],int book_default,int language,unsi
         sample=fz_open_document_with_stream(ctx,"xhtml",stream);
         style_document(sample,values[0],values[4],values[6],values[5],values[10],
                        values[2],values[3],book_default);
-        float scale=.82f;
-        fz_layout_document(ctx,sample,READER_SAMPLE_W/scale,(READER_SAMPLE_H+38)/scale,
+        /* Scale the whole page, including the real Reader's outer gutters. */
+        const float scale=(float)READER_SAMPLE_W/600;
+        fz_layout_document(ctx,sample,544,728,
                            book_default ? FZ_DEFAULT_LAYOUT_EM : values[1]);
         p=fz_load_page(ctx,sample,0);
         pix=fz_new_pixmap_with_data(ctx,fz_device_gray(ctx),READER_SAMPLE_W,READER_SAMPLE_H,NULL,
                                     0,READER_SAMPLE_W,pixels);
         fz_clear_pixmap_with_value(ctx,pix,255);
         dev=fz_new_draw_device(ctx,fz_identity,pix);
-        fz_run_page(ctx,p,dev,fz_scale(scale,scale),NULL);
+        fz_run_page(ctx,p,dev,fz_make_matrix(scale,0,0,scale,28*scale,12*scale),NULL);
         fz_close_device(ctx,dev);
         ok=1;
     }
@@ -419,7 +436,8 @@ int engine_outline(Chapter *items, int max) {
     return n;
 }
 /* A separate document handle leaves the active reader page and cache intact. */
-int engine_cover_fill(const char *path, unsigned char *pixels, int width, int height) {
+static int engine_cover_render(const char *path,unsigned char *pixels,int width,int height,
+                               const char *native_file) {
     fz_document *book = NULL;
     fz_page *page = NULL;
     fz_stext_page *text = NULL;
@@ -451,21 +469,27 @@ int engine_cover_fill(const char *path, unsigned char *pixels, int width, int he
                     area = size;
                 }
             }
-            if (!cover) fz_throw(ctx,FZ_ERROR_FORMAT,"No embedded cover on the first page");
-            w = cover->w;
-            h = cover->h;
+            if (!cover && !native_file)
+                fz_throw(ctx,FZ_ERROR_FORMAT,"No embedded cover on the first page");
+            if(cover){w=cover->w;h=cover->h;}
         }
         if (w <= 0 || h <= 0) fz_throw(ctx,FZ_ERROR_FORMAT,"Invalid cover dimensions");
-        pix = fz_new_pixmap_with_data(ctx,fz_device_gray(ctx),width,height,NULL,0,width,pixels);
+        if(native_file) {
+            float ratio=fminf(360/w,492/h);
+            width=(int)fmaxf(1,roundf(w*ratio));
+            height=(int)fmaxf(1,roundf(h*ratio));
+            pix=fz_new_pixmap(ctx,fz_device_gray(ctx),width,height,NULL,0);
+        } else pix=fz_new_pixmap_with_data(ctx,fz_device_gray(ctx),width,height,NULL,0,width,pixels);
         fz_clear_pixmap_with_value(ctx,pix,255);
         dev = fz_new_draw_device(ctx,fz_identity,pix);
-        float scale = fmaxf(width/w,height/h);
+        float scale = native_file ? fminf(width/w,height/h) : fmaxf(width/w,height/h);
         float x = (width-w*scale)/2, y = (height-h*scale)/2;
         if (cover)
             fz_fill_image(ctx,dev,cover,fz_make_matrix(w*scale,0,0,h*scale,x,y),1,fz_default_color_params);
         else
             fz_run_page(ctx,page,dev,fz_make_matrix(scale,0,0,scale,x-bounds.x0*scale,y-bounds.y0*scale),NULL);
         fz_close_device(ctx,dev);
+        if(native_file)fz_save_pixmap_as_pnm(ctx,pix,native_file);
         ok = 1;
     }
     fz_always(ctx) {
@@ -477,6 +501,21 @@ int engine_cover_fill(const char *path, unsigned char *pixels, int width, int he
     }
     fz_catch(ctx) { ok = 0; }
     return ok;
+}
+
+int engine_cover_fill(const char *path,unsigned char *pixels,int width,int height) {
+    return engine_cover_render(path,pixels,width,height,NULL);
+}
+int engine_cover_native(const char *path,const char *output) {
+    char temp[2100];
+    int n=snprintf(temp,sizeof(temp),"%s.tmp.XXXXXX",output);
+    if(n<=0 || (size_t)n>=sizeof(temp))return 0;
+    int fd=mkstemp(temp);
+    if(fd<0)return 0;
+    close(fd);
+    if(engine_cover_render(path,NULL,0,0,temp) && !rename(temp,output))return 1;
+    unlink(temp);
+    return 0;
 }
 
 int engine_thumbnail(const char *path, const char *output) {

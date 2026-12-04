@@ -252,6 +252,10 @@ static inline void lumen_book_cover_outline(int x,int y,int w,int h,const char *
  lumen_cmd("book_cover",x,y,w,h);fputs(",\"text\":",stdout);lumen_json(key);
  printf(",\"outline\":%d}",gray);
 }
+static inline void lumen_book_cover_grid(int x,int y,int w,int h,const char *key,int original) {
+ lumen_cmd("book_cover",x,y,w,h);fputs(",\"text\":",stdout);lumen_json(key);
+ printf(",\"outline\":198,\"cover_mode\":%d}",original ? 2 : 1);
+}
 static inline void lumen_book_progress(int x,int y,int w,const char *title,const char *author,int progress) {
  lumen_cmd("book_label",x,y,w,135);fputs(",\"text\":",stdout);lumen_json(title);
  fputs(",\"author\":",stdout);lumen_json(author);

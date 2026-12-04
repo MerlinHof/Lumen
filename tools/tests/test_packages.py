@@ -707,7 +707,7 @@ grid_frames,_=app_session('lumen.library',grid_events,profile='library-fresh-gri
 assert any(f.get('operation')=='query' and f.get('text','').startswith('0 6 -1 1\n') for f in grid_frames)
 grid=next(f['ui'] for f in grid_frames if sum(c.get('type')=='book_cover' for c in f.get('ui',[]))==6)
 covers=[c for c in grid if c.get('type')=='book_cover']
-assert all(c['w']==169 and c['h']==234 for c in covers)
+assert all(c['w']==169 and c['h']==241 and c['cover_mode']==1 for c in covers)
 assert not any(c.get('id','').startswith('more-') or c.get('text','').startswith('Cover ') for c in grid)
 assert covers[3]['y']-covers[0]['y']==272
 assert any(c.get('text')=='My Library' for c in grid)
@@ -735,7 +735,14 @@ missing,_=app_session('lumen.library',[
     profile='library-no-summary')
 assert any(c.get('text')=='This file does not include a summary.' for f in missing for c in f.get('ui',[]))
 assert not any(c.get('id')=='book-info' for f in missing for c in f.get('ui',[]))
-print('PASS cover-only shelf progress, details-before-read, metadata fallback and file actions.')
+fit,fit_state=app_session('lumen.library',grid_events[:2]+[
+    component('preferences'),component('covers'),dict(event='select',action=8,value=1),dict(event='back'),
+    grid_events[1]],profile='library-original-ratio')
+assert any(f.get('anchor')=='covers' and f.get('options')==['Crop to fill','Original ratio'] for f in fit)
+assert (fit_state/'shelf-cover-fit').read_bytes()==struct.pack('=i',1)
+fit_reopen,_=app_session('lumen.library',grid_events[:2],profile='library-original-ratio')
+assert all(c.get('cover_mode')==2 for c in fit_reopen[-1]['ui'] if c.get('type')=='book_cover')
+print('PASS taller cover shelf, persistent fit options, details-before-read, metadata and file actions.')
 
 
 home_assistant=base/'home-assistant-legacy'
@@ -855,7 +862,7 @@ again,_=app_session('lumen.reader',[
     dict(style_fixture,action=8,setting2=170)],profile='reader-presets-9010')
 assert any(f.get('anchor')=='preset-select' and f.get('options',[])[-1]=='Night reading' for f in again)
 assert [f.get('text') for f in again if f.get('operation')=='profile']==['1 28 170 12 0 25 4 1 1 3 2']
-assert (preset_state/'reader-controls').read_bytes()==struct.pack('=iii',1,1,3)
+assert not (preset_state/'reader-controls').exists()  # Typography must not restore General controls.
 deleted,_=app_session('lumen.reader',[
     dict(style_fixture,setting2=170),tap(300,70),component('settings'),component('reading-tab','selected','1'),
     component('delete-style'),component('keep-style'),component('delete-style'),dict(event='back'),
@@ -887,6 +894,28 @@ assert any(c.get('id')=='setting-7' for f in pdf_ui for c in f.get('ui',[]))
 assert not any(c.get('id') in ('save-style','setting-2') for f in pdf_ui for c in f.get('ui',[]))
 assert any(c.get('id')=='reading-tab' and c.get('labels')==['General','Presets','Advanced']
     for f in pdf_ui for c in f.get('ui',[]))
+polished,state_dir=app_session('lumen.reader',start_style+[
+    component('preset-select'),dict(event='select',action=22,value=1),
+    dict(style_fixture,action=8,setting0=0,setting1=26,setting5=8,setting6=0,setting10=0),
+    component('reading-tab','selected','2'),
+    component('setting-5'),dict(event='select',action=15,value=4),
+    dict(style_fixture,setting0=0,setting1=26,setting5=12,setting6=0,setting10=0),
+    component('save-style'),dict(event='text',action=92,text='Balanced plus'),
+    component('reading-tab','selected','0'),component('setting-8'),dict(event='select',action=18,value=2),
+    component('setting-9'),dict(event='select',action=19,value=1),
+    component('reading-clock','changed','1'),dict(event='back'),
+    tap(100,400),tap(500,400),tap(300,400),component('dismiss-preview'),dict(event='tick')
+],profile='reader-91-test')
+ops=[(f.get('operation'),f.get('text')) for f in polished if f.get('service')=='document']
+assert ('profile','0 26 145 12 0 8 0 1 1 3 0') in ops and ('setting','5 12') in ops,ops
+assert ('tap','100 400 -1') in ops and ('tap','500 400 1') in ops
+assert not any(op=='tap' and data.startswith('300 400') for op,data in ops)
+assert any(c.get('text')=='Starting style: Balanced' for f in polished for c in f.get('ui',[]))
+assert any(c.get('type')=='pager' and c.get('preview')==1 for f in polished for c in f.get('ui',[]))
+assert any(0<f.get('tick',0)<=60000 and f.get('fullscreen') for f in polished)
+assert struct.unpack('=iii',(state_dir/'reader-controls').read_bytes())==(1,2,1)
+assert (state_dir/'reader-clock-v1').read_bytes()==struct.pack('=i',1)
+assert b'Balanced plus' in (state_dir/'reader-presets-v1').read_bytes()
 print('PASS Reader settings tabs, instant preset application, persistence and protected deletion.')
 
 flip_events,_=app_session('lumen.reader',[

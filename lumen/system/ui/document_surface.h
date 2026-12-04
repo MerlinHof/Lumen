@@ -175,21 +175,35 @@ static int document_surface(void) {
 
 static void document_style_sample(int x,int y,int book_default,const char *profile) {
     static struct {
-        int valid,book_default,language,values[READER_STYLE_FIELDS];
+        int valid,book_default,values[READER_STYLE_FIELDS];
         unsigned char pixels[READER_SAMPLE_W*READER_SAMPLE_H];
     } sample;
-    if(x<0 || x>WIDTH-READER_SAMPLE_W || y<STATUS_HEIGHT || y>HEIGHT-READER_SAMPLE_H)
-        return;
-    int values[READER_STYLE_FIELDS],language=options[OPT_LANGUAGE];
-    if(!reader_style_parse(profile,values) || language<0 || language>2)return;
-    if(!sample.valid || sample.book_default!=book_default || sample.language!=language ||
-       memcmp(sample.values,values,sizeof(values))) {
-        sample.valid=engine_reader_sample(values,book_default,language,sample.pixels);
-        sample.book_default=book_default;sample.language=language;
+    enum { BEZEL_SIDE=7, BEZEL_TOP=7, BEZEL_BOTTOM=10, BEZEL_RADIUS=23, CASE_INK=25 };
+    if(x<BEZEL_SIDE || x>WIDTH-READER_SAMPLE_W-BEZEL_SIDE ||
+       y<STATUS_HEIGHT+BEZEL_TOP || y>HEIGHT-READER_SAMPLE_H-BEZEL_BOTTOM)return;
+    int values[READER_STYLE_FIELDS];
+    if(!reader_style_parse(profile,values))return;
+    if(!sample.valid || sample.book_default!=book_default || memcmp(sample.values,values,sizeof(values))) {
+        sample.valid=engine_reader_sample(values,book_default,sample.pixels);
+        sample.book_default=book_default;
         memcpy(sample.values,values,sizeof(values));
     }
     if(!sample.valid)return;
-    /* This frame is composited before the overall light/dark transform. */
-    for(int row=0;row<READER_SAMPLE_H;row++)
-        memcpy(ui_pixels+(y+row)*WIDTH+x,sample.pixels+row*READER_SAMPLE_W,READER_SAMPLE_W);
+    /* The device silhouette is round even when rounded system controls are off. */
+    rounded_surface_profile(x-BEZEL_SIDE,y-BEZEL_TOP,READER_SAMPLE_W+2*BEZEL_SIDE,
+                            READER_SAMPLE_H+BEZEL_TOP+BEZEL_BOTTOM,BEZEL_RADIUS,
+                            CASE_INK,3,CORNER_SUPERELLIPSE);
+    enum { SCREEN_RADIUS=16 };
+    const unsigned char *mask=corner_mask(SCREEN_RADIUS,CORNER_SUPERELLIPSE);
+    for(int row=0;row<READER_SAMPLE_H;row++) {
+        unsigned char *dest=ui_pixels+(y+row)*WIDTH+x;
+        memcpy(dest,sample.pixels+row*READER_SAMPLE_W,READER_SAMPLE_W);
+        int r=row<READER_SAMPLE_H/2 ? row : READER_SAMPLE_H-1-row;
+        if(r>=SCREEN_RADIUS)continue;
+        for(int i=0;i<SCREEN_RADIUS;i++) {
+            int alpha=mask[r*SCREEN_RADIUS+i],right=READER_SAMPLE_W-1-i;
+            dest[i]=corner_blend(CASE_INK,dest[i],alpha);
+            dest[right]=corner_blend(CASE_INK,dest[right],alpha);
+        }
+    }
 }

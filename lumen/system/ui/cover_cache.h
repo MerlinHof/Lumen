@@ -19,14 +19,14 @@ static int cover_tile_safe(int x, int y, int w, int h) {
     return x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= WIDTH && y + h <= HEIGHT &&
            w * h <= COVER_TILE_PIXELS;
 }
-static int cover_tile_get(const struct stat *source, int x, int y, int w, int h) {
+static int cover_tile_get(const struct stat *source, int x, int y, int w, int h,int crop) {
     int phase = (x & 3) + 4 * (y & 3);
     y += ui_y_offset;
     if (!cover_tile_safe(x, y, w, h))
         return 0;
     for (int i = 0; i < COVER_TILE_LIMIT; i++) {
         if (!cover_tiles[i].pixels || cover_tiles[i].w != w || cover_tiles[i].h != h ||
-            cover_tiles[i].crop != options[OPT_COVER_CROP] || cover_tiles[i].phase != phase)
+            cover_tiles[i].crop != crop || cover_tiles[i].phase != phase)
             continue;
         const struct stat *s = &cover_tiles[i].source;
         if (s->st_dev != source->st_dev || s->st_ino != source->st_ino ||
@@ -39,7 +39,7 @@ static int cover_tile_get(const struct stat *source, int x, int y, int w, int h)
     }
     return 0;
 }
-static void cover_tile_put(const struct stat *source, int x, int y, int w, int h) {
+static void cover_tile_put(const struct stat *source, int x, int y, int w, int h,int crop) {
     int phase = (x & 3) + 4 * (y & 3);
     y += ui_y_offset;
     if (!cover_tile_safe(x, y, w, h))
@@ -52,7 +52,7 @@ static void cover_tile_put(const struct stat *source, int x, int y, int w, int h
     cover_tiles[i].source = *source;
     cover_tiles[i].w = w;
     cover_tiles[i].h = h;
-    cover_tiles[i].crop = options[OPT_COVER_CROP];
+    cover_tiles[i].crop = crop;
     cover_tiles[i].phase = phase;
     for (int j = 0; j < h; j++)
         memcpy(cover_tiles[i].pixels + j * w, ui_pixels + (y + j) * WIDTH + x, w);

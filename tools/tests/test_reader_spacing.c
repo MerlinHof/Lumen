@@ -24,16 +24,34 @@ int main(int argc,char **argv) {
     assert(styled_a.x0>plain_a.x0+15 && styled_b.x0==styled_a.x0);
     assert(styled_b.y0-styled_a.y0 < plain_gap-5);
 
+    for(int i=1;i<READER_STYLE_COUNT;i++) {
+        const int *v=lumen_reader_styles[i];
+        assert(v[5]>0 && v[5]<READER_PARAGRAPH_AUTO);
+    }
+    engine_options(0,0,0,READER_BALANCED_SPACING,0);
+    assert(engine_relayout(26,145,12,0)==0);
+    TextRect balanced_a=locate("First"),balanced_b=locate("Second");
+    assert(balanced_b.y0-balanced_a.y0>styled_b.y0-styled_a.y0+5);
     engine_options(0,0,0,20,2);
     assert(engine_relayout(26,145,12,0)==0);
     TextRect custom_a=locate("First"),custom_b=locate("Second");
     assert(custom_a.x0>styled_a.x0+10 && custom_b.y0-custom_a.y0>plain_gap+8);
     static unsigned char first[READER_SAMPLE_W*READER_SAMPLE_H],second[sizeof(first)];
-    assert(engine_reader_sample(lumen_reader_styles[1],0,1,first));
-    assert(engine_reader_sample(lumen_reader_styles[5],0,1,second));
+    assert(engine_reader_sample(lumen_reader_styles[1],0,first));
+    assert(engine_reader_sample(lumen_reader_styles[5],0,second));
     unsigned ink1=0,ink2=0;
     for(size_t i=0;i<sizeof(first);i++){ink1+=first[i]<120;ink2+=second[i]<120;}
     assert(ink1>200 && ink2>200 && memcmp(first,second,sizeof(first)));
+    /* Sample is a full page, with ink in the heading, paragraphs and lower
+       half, while the actual Reader gutters remain entirely blank. */
+    int ink_top=0,ink_lower=0;
+    for(int y=0;y<READER_SAMPLE_H;y++)for(int x=0;x<READER_SAMPLE_W;x++) {
+        if(first[y*READER_SAMPLE_W+x]>=120)continue;
+        assert(x>=13 && x<READER_SAMPLE_W-13 && y>=5 && y<READER_SAMPLE_H-27);
+        ink_top+=y<70;ink_lower+=y>=READER_SAMPLE_H/2;
+    }
+    assert(ink_top>100 && ink_lower>200);
+
     assert(locate("First").x0==custom_a.x0);
     engine_book_default(1);
     assert(engine_relayout(34,190,30,0)==0);

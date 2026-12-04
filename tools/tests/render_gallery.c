@@ -31,12 +31,19 @@ int main(void) {
         library[0].total = 32;
         library_save_book(&library[0]);
     }
-    update_view();
     activate_app(app_package_find("lumen.library"));
     picture("library");
     activate_app(app_package_find("lumen.home"));
     assert(ui_prepare_home());
     picture("home");
+    assert(status_sheet_toggle("lumen.quick-actions"));
+    int slot=package_overlay_front(0);
+    assert(slot>=0);
+    int process=package_overlays[slot].process;
+    for(int i=0;i<200 && !*app_overlay_frame(process);i++){usleep(3000);package_overlay_poll(process);}
+    assert(*app_overlay_frame(process));
+    picture("control-center");
+    assert(status_sheet_toggle("lumen.quick-actions"));
     app_process_send("{\"event\":\"page\",\"page\":1}");
     picture("apps");
     activate_app(app_package_find("lumen.calculator"));
@@ -92,6 +99,20 @@ int main(void) {
         page = engine_count() > 1 ? 1 : 0;
         reader_ui.reader_chrome = 0;
         picture("reader");
+        Input tap={.kind=INPUT_TAP,.x=300,.y=70};
+        ui_input(&tap);
+        for(int i=0;i<40;i++){usleep(5000);package_ui_poll();}
+        assert(app_process_send("{\"event\":\"component\",\"id\":\"settings\",\"gesture\":\"clicked\"}"));
+        assert(app_process_send("{\"event\":\"select\",\"action\":18,\"value\":2}"));
+        picture("reader-general");
+        assert(strstr(app_process_frame(),"reading-tab"));
+        assert(app_process_send("{\"event\":\"component\",\"id\":\"reading-tab\",\"gesture\":\"selected\",\"text\":\"1\"}"));
+        assert(app_process_send("{\"event\":\"select\",\"action\":22,\"value\":1}"));
+        picture("reader-presets");
+        assert(strstr(app_process_frame(),"preset-select") && strstr(app_process_frame(),"Balanced"));
+        assert(app_process_send("{\"event\":\"component\",\"id\":\"reading-tab\",\"gesture\":\"selected\",\"text\":\"2\"}"));
+        picture("reader-advanced");
+        assert(strstr(app_process_frame(),"save-style") && strstr(app_process_frame(),"8 px"));
     }
     const char *demo_note="A little room to think\n\nWhat made today feel different?\n\n"
         "A walk without headphones.\nA chapter before breakfast.\nAn idea worth keeping.";
@@ -106,14 +127,21 @@ int main(void) {
     app_process_send("{\"event\":\"back\"}");
     picture("notes-list");
     activate_app(app_package_find("lumen.todo"));
+    app_process_open(active_app());
+    const char *tasks[]={"Pack a book for the train","Water the herbs","Make time for a walk"};
+    for(size_t i=0;i<sizeof(tasks)/sizeof(*tasks);i++) {
+        char event[160];
+        snprintf(event,sizeof(event),"{\"event\":\"text\",\"action\":1,\"text\":\"%s\"}",tasks[i]);
+        assert(app_process_send(event));
+    }
     picture("todo");
+    assert(strstr(app_process_frame(),"Water the herbs"));
     activate_app(app_package_find("lumen.openai"));
     picture("chat");
     activate_app(app_package_find("lumen.settings"));
-    wifi_ui.wifi_enabled = 1;
+    wifi_ui.enabled = 1;
     wifi_count = 3;
-    wifi_ui.wifi_page = 0;
-    snprintf(wifi_ui.wifi_ssid, sizeof(wifi_ui.wifi_ssid), "Home network");
+    snprintf(wifi_ui.ssid, sizeof(wifi_ui.ssid), "Home network");
     snprintf(wifi_networks[0].ssid, sizeof(wifi_networks[0].ssid), "Home network");
     wifi_networks[0].saved = 1;
     snprintf(wifi_networks[1].ssid, sizeof(wifi_networks[1].ssid), "A saved network");
