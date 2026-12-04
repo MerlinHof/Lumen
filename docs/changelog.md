@@ -1,5 +1,13 @@
 # Changelog
 
+## 9.2
+
+- [Reader polish, virtual Kindle and documentation](releases/9.2.md).
+
+## 9.1
+
+- [Reader presets, cover layout and Kindle screenshots](releases/9.1.md).
+
 ## 9.0.10 beta
 
 - [Reader settings and page-turn polish](releases/9.0.10.md).

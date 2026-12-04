@@ -21,6 +21,7 @@ import zlib
 
 import build
 import emulator_vm
+from gallery_books import seed_gallery_books
 
 ROOT = build.ROOT
 WIDTH, HEIGHT = 600, 800
@@ -62,7 +63,7 @@ def run_native(books, data, log, bluetooth=False):
     return process, os.fdopen(read_fd, "rb")
 
 
-def prepare_profile(profile):
+def prepare_profile(profile, demo_books=True, force_demo=False):
     books, data = profile / "books", profile / "data"
     books.mkdir(exist_ok=True)
     data.mkdir(exist_ok=True)
@@ -70,8 +71,15 @@ def prepare_profile(profile):
         target = profile / name
         if not target.exists() and not target.is_symlink():
             target.symlink_to(ROOT / "lumen/assets" / name, target_is_directory=True)
-    if not (profile / ".initialized").exists():
-        # Keep demo seeding independent of the screenshot/Pillow tooling.
+    initialized=profile / ".initialized"
+    first_run=not initialized.exists()
+    if demo_books and (force_demo or (first_run and not any(p.is_file() for p in books.iterdir()))):
+        try:
+            seed_gallery_books(books, ROOT / "build/demo-book-cache")
+        except (OSError, ValueError, RuntimeError) as error:
+            print(f"Demo library not available: {error}", file=sys.stderr)
+    if first_run and demo_books and not any(p.is_file() for p in books.iterdir()):
+        # An offline launch should still open the built-in sample.
         with zipfile.ZipFile(books / "The Quiet Hours.epub", "w") as book:
             book.writestr("mimetype", "application/epub+zip")
             book.writestr("META-INF/container.xml", """<container version="1.0"
@@ -89,7 +97,7 @@ def prepare_profile(profile):
             book.writestr("book.xhtml", '<html xmlns="http://www.w3.org/1999/xhtml">'
                           "<head><title>The Quiet Hours</title></head><body>"
                           "<h1>The Quiet Hours</h1>" + paragraphs + "</body></html>")
-        (profile / ".initialized").touch()
+    initialized.touch()
     return books, data
 
 
@@ -147,7 +155,7 @@ class Display:
         self.image = None
         self.snapshot = None
         self.waveform = ""
-        self.brightness = 70
+        self.brightness = 20
         self.input_lock = threading.Lock()
 
     def read(self, pipe, boot_log, speaker):
@@ -393,6 +401,9 @@ def main():
     parser.add_argument("--kernel", type=Path, help="Linux ARMv7 kernel with QEMU virt support")
     parser.add_argument("--qemu", default=os.environ.get("LUMEN_QEMU", "qemu-system-arm"))
     parser.add_argument("--rebuild", action="store_true", help="rebuild the standard Kindle artifacts before booting")
+    demo=parser.add_mutually_exclusive_group()
+    demo.add_argument("--no-demo-books", action="store_true", help="skip the first-run demo library")
+    demo.add_argument("--seed-demo-books", action="store_true", help="add the demo library to an existing profile")
     parser.add_argument("--bluetooth-speaker", metavar="ADDRESS",
                         help="allow this emulator session to connect an already paired Mac speaker")
     args = parser.parse_args()
@@ -425,7 +436,7 @@ def main():
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             parser.exit(1, "Der LUMEN-Emulator läuft bereits. Beende den ersten Starter.\n")
-        books, data = prepare_profile(profile)
+        books, data = prepare_profile(profile, not args.no_demo_books, args.seed_demo_books)
         durations = (0, 0, 0, 0) if args.instant else (
             args.du_ms, args.gl16_ms, args.gc16_ms, args.gc16_ms)
         display = Display(durations, panel)

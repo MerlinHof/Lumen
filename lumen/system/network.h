@@ -15,4 +15,5 @@ int network_forget(int index);
 /* 1 connected, 0 disconnected, -1 temporarily unavailable. */
 int network_status(char *ssid, int size);
 const char *network_error(void);
+void network_virtual_radio(int enabled);
 #endif

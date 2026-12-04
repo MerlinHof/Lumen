@@ -1,0 +1,115 @@
+{
+  "source": "Standard Ebooks",
+  "rights": "CC0 edition editorial and cover design; source artwork and text in the US public domain",
+  "license": "https://standardebooks.org/about/standard-ebooks-and-the-public-domain",
+  "books": [
+    {
+      "title": "Pride and Prejudice",
+      "author": "Jane Austen",
+      "edition": "https://standardebooks.org/ebooks/jane-austen/pride-and-prejudice",
+      "source_commit": "a77a2dbbc0d11a17d6c68c581f17e26a65bd8168",
+      "cover_sha256": "837aeab46d525a7d02391adc6335dee4e4e014d23502d1c4516f4259dc2d33f8",
+      "chapter": "text/chapter-1.xhtml",
+      "chapter_sha256": "78e777101e7a3d6dc723dbf6df5d851ae1ba6fd1ebaad29264b14607c9e23214"
+    },
+    {
+      "title": "The Wind in the Willows",
+      "author": "Kenneth Grahame",
+      "edition": "https://standardebooks.org/ebooks/kenneth-grahame/the-wind-in-the-willows",
+      "source_commit": "78d1d426c9a233532f50245a8b33495f78616047",
+      "cover_sha256": "1707609878c5c3ad9a65e9c14c7848b217c1733043b72af2d860ea5d276ea75e",
+      "chapter": "text/chapter-1.xhtml",
+      "chapter_sha256": "e934899ba4bb3de43a2df1df3a3e9266b129a6b2b341d302adb38a956794a88d"
+    },
+    {
+      "title": "Frankenstein",
+      "author": "Mary Shelley",
+      "edition": "https://standardebooks.org/ebooks/mary-shelley/frankenstein",
+      "source_commit": "9566fb298e3d9b99a730a6226a63462b1d8dc963",
+      "cover_sha256": "8971bc43f51e684c3a6b1f3d5ced90647d7535bd90f31b2b55614773a570d66e",
+      "chapter": "text/chapter-1.xhtml",
+      "chapter_sha256": "3dc161f1f60ad594583567b76040cbb7367106e51d24af213a19b2e893c67508"
+    },
+    {
+      "title": "The Adventures of Sherlock Holmes",
+      "author": "Arthur Conan Doyle",
+      "edition": "https://standardebooks.org/ebooks/arthur-conan-doyle/the-adventures-of-sherlock-holmes",
+      "source_commit": "dff50e0e659e6bf997857627cfa01b49a4efcb91",
+      "cover_sha256": "54e26cf8be9a0c74863f333dd4f03700eab2f47b948317ef7091ffe6a8b622cc",
+      "chapter": "text/a-scandal-in-bohemia.xhtml",
+      "chapter_sha256": "f43eb48c0e360f113ea47b9b9154f0a47d5946c38e5b3b82f0fa0bc665c182a1"
+    },
+    {
+      "title": "The Picture of Dorian Gray",
+      "author": "Oscar Wilde",
+      "edition": "https://standardebooks.org/ebooks/oscar-wilde/the-picture-of-dorian-gray",
+      "source_commit": "9f38f064e93a364504910bed04e24ae8eaf374e7",
+      "cover_sha256": "e7ea06475d5383146d9b28e69c3332b1ca9c06fbda22a0e9690746a6d6d9b59a",
+      "chapter": "text/chapter-1.xhtml",
+      "chapter_sha256": "0403ca9228d49638fb53439ceb63c4c93d4263438885342b9cb4a1275a1ee829"
+    },
+    {
+      "title": "Jane Eyre",
+      "author": "Charlotte Brontë",
+      "edition": "https://standardebooks.org/ebooks/charlotte-bronte/jane-eyre",
+      "source_commit": "c8f2dba4ad7fae8315289c1dd5594ae7a537ab31",
+      "cover_sha256": "9feb3ebe77060806fd56e87ee2d5193d06a2cf8e36917894fc3d5edc71e9fc05",
+      "chapter": "text/chapter-1.xhtml",
+      "chapter_sha256": "9085c026986d81a71de7df65452286607a44c533f54202b638c923cb8376b197"
+    },
+    {
+      "title": "Moby-Dick",
+      "author": "Herman Melville",
+      "edition": "https://standardebooks.org/ebooks/herman-melville/moby-dick",
+      "source_commit": "89725132954ec3f297e0d86f4a5ab636675d7f13",
+      "cover_sha256": "24de5f4a6c4b950cd2d8642db67516ba8dc5aead4577526cb0d21382e8287d31",
+      "chapter": "text/chapter-1.xhtml",
+      "chapter_sha256": "f8e8fae47616167274c293f0c0de27e51706f15c5e3ef9a980b4cb81a2c574e9"
+    },
+    {
+      "title": "The Jungle Book",
+      "author": "Rudyard Kipling",
+      "edition": "https://standardebooks.org/ebooks/rudyard-kipling/the-jungle-book",
+      "source_commit": "5691565fe75c68c934765355fba5854fd6ff0ca4",
+      "cover_sha256": "148d51aad676bb9efa6534566601ca9c077246f6d432d57815ca95417b3ca8d6",
+      "chapter": "text/mowglis-brothers.xhtml",
+      "chapter_sha256": "6e64ef25c551239580c7314cb42c426f3a39f458d4e4e4291fe726600aca2931"
+    },
+    {
+      "title": "The War of the Worlds",
+      "author": "H. G. Wells",
+      "edition": "https://standardebooks.org/ebooks/h-g-wells/the-war-of-the-worlds",
+      "source_commit": "696b09da16c4e9dffecf59de7a306b421f79b27c",
+      "cover_sha256": "47469d8b6289bc191266c24123fbe683a0a23fdbd9f705dcf072b32216cd0558",
+      "chapter": "text/chapter-1-1.xhtml",
+      "chapter_sha256": "2a3d267e4be1568508d1a1e2613516187807527d4ab4a2b5a4c99c06f0c56df8"
+    },
+    {
+      "title": "The Wonderful Wizard of Oz",
+      "author": "L. Frank Baum",
+      "edition": "https://standardebooks.org/ebooks/l-frank-baum/the-wonderful-wizard-of-oz",
+      "source_commit": "d32d58737c6a493e1a62c9c97e5a3e29aaed4203",
+      "cover_sha256": "9f76e4eecd93436f3636bce0f76cf9199f9da4f5708b81f9a6bf79b26e793e07",
+      "chapter": "text/chapter-1.xhtml",
+      "chapter_sha256": "f9fdf29b9000a11777afabb8ff3c5ef2819438a3a092976d39620ef4382316c0"
+    },
+    {
+      "title": "Treasure Island",
+      "author": "Robert Louis Stevenson",
+      "edition": "https://standardebooks.org/ebooks/robert-louis-stevenson/treasure-island",
+      "source_commit": "8bd59dd6644e732c748d17e89b7370aacda67d76",
+      "cover_sha256": "8fa74afdd369109828b495f3975087d77ded31c4fc419a362f8f7400920c31ac",
+      "chapter": "text/chapter-1.xhtml",
+      "chapter_sha256": "2ff716ce01bf03aa93480a14cfb13e622bbd603dbd530ad32eb0e96fcf4294fb"
+    },
+    {
+      "title": "Little Women",
+      "author": "Louisa May Alcott",
+      "edition": "https://standardebooks.org/ebooks/louisa-may-alcott/little-women",
+      "source_commit": "42705dbc72d16bd1cd3bcfddb60dd45696969f6a",
+      "cover_sha256": "54c2a7b11d4abc8183f46c41af0620820f422746097ec54299bdce882dc1e2c0",
+      "chapter": "text/chapter-1.xhtml",
+      "chapter_sha256": "f5560a6769bb77cc876e7b5ccc663199ae9eb11d6fb599bf569f3801de107097"
+    }
+  ]
+}

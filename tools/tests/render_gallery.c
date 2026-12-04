@@ -1,4 +1,4 @@
-/* Public documentation previews use generated demo books only. */
+/* Public documentation previews use the virtual Kindle and public demo books. */
 #define _GNU_SOURCE
 #include "../../lumen/system/ui/ui.c"
 #include <assert.h>
@@ -8,6 +8,10 @@ static void picture(const char *name) {
         app_process_open(active_app());
         for(int i=0;i<20;i++){usleep(5000);package_ui_poll();}
     }
+    ui_draw();
+    /* The status bar is a separate app. Give its response time to arrive
+       before taking the first frame of a freshly opened page. */
+    usleep(30000);
     ui_draw();
     char path[256];
     snprintf(path, sizeof(path), "build/gallery/%s.pgm", name);
@@ -20,28 +24,47 @@ static void picture(const char *name) {
 int main(void) {
     library_root = "build/gallery/books";
     data_root = "build/gallery/data";
+    int display=open("/dev/null",O_WRONLY);
+    assert(display>STDERR_FILENO);
+    char display_fd[24];
+    snprintf(display_fd,sizeof(display_fd),"%d",display);
+    assert(setenv("LUMEN_EMULATOR_DISPLAY_FD",display_fd,1)==0 && device_init());
+    DeviceCapabilities caps=device_capabilities();
+    char ssid[128];
+    assert(caps.brightness==20 && caps.bluetooth==1);
+    assert(network_status(ssid,sizeof(ssid))==1 && !strcmp(ssid,"LUMEN Test Wi-Fi"));
     assert(engine_init());
     library_scan();
+    assert(library_count==12);
+    int demo_book=-1;
+    for(int i=0;i<library_count;i++)
+        if(!strcmp(library[i].title,"Pride and Prejudice"))demo_book=i;
+    assert(demo_book>=0);
     ui_init();
     options[OPT_LANGUAGE] = 1;
     options[OPT_KEYBOARD_LANGUAGE] = 1;
-    if (library_count) {
-        library[0].lastread = time(NULL);
-        library[0].page = 14;
-        library[0].total = 32;
-        library_save_book(&library[0]);
-    }
+    library[demo_book].lastread=time(NULL);
+    library[demo_book].page=14;
+    library[demo_book].total=32;
+    library_save_book(&library[demo_book]);
     activate_app(app_package_find("lumen.library"));
     picture("library");
+    assert(app_process_send("{\"event\":\"page\",\"page\":1}"));
+    picture("library-more");
+    assert(package_pager.page==1);
     activate_app(app_package_find("lumen.home"));
     assert(ui_prepare_home());
+    assert(app_process_send("{\"event\":\"page\",\"page\":0}"));
     picture("home");
+    assert(package_pager.page==0);
     assert(status_sheet_toggle("lumen.quick-actions"));
     int slot=package_overlay_front(0);
     assert(slot>=0);
     int process=package_overlays[slot].process;
     for(int i=0;i<200 && !*app_overlay_frame(process);i++){usleep(3000);package_overlay_poll(process);}
-    assert(*app_overlay_frame(process));
+    assert(strstr(app_overlay_frame(process),"brightness-wide"));
+    assert(device_capabilities().brightness==20 && device_capabilities().bluetooth==1);
+    assert(!strcmp(status_ui.wifi,"WLAN"));
     picture("control-center");
     assert(status_sheet_toggle("lumen.quick-actions"));
     app_process_send("{\"event\":\"page\",\"page\":1}");
@@ -94,8 +117,8 @@ int main(void) {
     picture("frog-solitaire");
     activate_app(app_package_find("lumen.sokoban"));
     picture("sokoban");
-    if (library_count) {
-        ui_open(0);
+    {
+        assert(ui_open(demo_book));
         page = engine_count() > 1 ? 1 : 0;
         reader_ui.reader_chrome = 0;
         picture("reader");
@@ -140,19 +163,12 @@ int main(void) {
     activate_app(app_package_find("lumen.openai"));
     picture("chat");
     activate_app(app_package_find("lumen.settings"));
-    wifi_ui.enabled = 1;
-    wifi_count = 3;
-    snprintf(wifi_ui.ssid, sizeof(wifi_ui.ssid), "Home network");
-    snprintf(wifi_networks[0].ssid, sizeof(wifi_networks[0].ssid), "Home network");
-    wifi_networks[0].saved = 1;
-    snprintf(wifi_networks[1].ssid, sizeof(wifi_networks[1].ssid), "A saved network");
-    wifi_networks[1].saved = 1;
-    snprintf(wifi_networks[2].ssid, sizeof(wifi_networks[2].ssid), "Guest network");
-    snprintf(wifi_networks[2].flags, sizeof(wifi_networks[2].flags), "WPA2");
     app_process_open(app_package_find("lumen.settings"));
     app_process_send("{\"event\":\"component\",\"id\":\"wifi\",\"gesture\":\"clicked\"}");
     picture("wifi");
+    assert(strstr(app_process_frame(),"LUMEN Test Wi-Fi"));
     ui_close();
+    device_close();
     engine_shutdown();
     return 0;
 }

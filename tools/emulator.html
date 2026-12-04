@@ -209,7 +209,7 @@ async function frames() {
       const response = await fetch("frame?after=" + revision, {cache: "no-store"});
       if (response.status === 204) continue;
       if (!response.ok) throw new Error("Bildabruf fehlgeschlagen");
-      const brightness = Number(response.headers.get("X-Brightness") ?? 70);
+      const brightness = Number(response.headers.get("X-Brightness") ?? 20);
       canvas.style.filter = "brightness(" + (.82 + .18 * brightness / 100) + ")";
       const next = await createImageBitmap(await response.blob());
       bitmap?.close();

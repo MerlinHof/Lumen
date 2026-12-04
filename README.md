@@ -7,9 +7,9 @@
 LUMEN turns a Kindle into an intentional computing device.<br>
 Read, learn, write, organize, and explore on a paper screen.
 
-[Download LUMEN 9.1](https://github.com/MerlinHof/Lumen/releases/tag/v9.1) ·
+[Download LUMEN 9.2](https://github.com/MerlinHof/Lumen/releases/tag/v9.2) ·
 [Installation](docs/installation.md) ·
-[Release notes](docs/releases/9.1.md) ·
+[Release notes](docs/releases/9.2.md) ·
 [Build from source](docs/building.md)
 
 </div>
@@ -64,9 +64,17 @@ or account you configure yourself.
 </table>
 
 <details>
-<summary>See Reader Settings, Notes and ToDo</summary>
+<summary>See more Home, Library, Reader, and app screens</summary>
 <br>
 <table>
+<tr>
+<td width="50%" align="center"><img src="docs/images/intentional-apps.png" width="290" alt="The second Home page showing the app grid"><br><strong>Home · Page 2</strong></td>
+<td width="50%" align="center"><img src="docs/images/intentional-library-more.png" width="290" alt="The second Library page with more public-domain book covers"><br><strong>Library · Page 2</strong></td>
+</tr>
+<tr>
+<td width="50%" align="center"><img src="docs/images/intentional-wifi.png" width="290" alt="Wi-Fi settings with the virtual Kindle connected to LUMEN Test Wi-Fi"><br><strong>Wi-Fi</strong></td>
+<td width="50%" align="center"><img src="docs/images/intentional-calculator.png" width="290" alt="Calculator displaying an example expression"><br><strong>Calculator</strong></td>
+</tr>
 <tr>
 <td width="50%" align="center"><img src="docs/images/intentional-reader-general.png" width="290" alt="Reader General settings showing equal tap zones and progress preview"><br><strong>Reader · General</strong></td>
 <td width="50%" align="center"><img src="docs/images/intentional-reader-presets.png" width="290" alt="Reader Presets showing a full sample page in a thin-bezel Kindle preview"><br><strong>Reader · Presets</strong></td>
@@ -86,7 +94,19 @@ or account you configure yourself.
 and a deeper Kindle-style chin. The concept is for illustration only; supported hardware is listed below.* The
 [documentation screenshot workflow](https://github.com/MerlinHof/Lumen/actions/workflows/screenshots.yml)
 rebuilds the native demo renders and applies their concept frames. Locally,
-run `python3 tools/screenshots.py --readme-only` after the host build.
+run `python3 tools/screenshots.py --readme-only` after the host build. The virtual
+Kindle has Bluetooth, starts at 20% front light, and joins a simulated Wi-Fi
+network. The example library uses excerpts and real jackets from
+[Standard Ebooks](https://standardebooks.org/). The
+[demo catalog](tools/config/gallery-books.json) credits and links to the full editions.
+
+## Built-in apps
+
+- **Read and learn:** Library, Reader, Reading Statistics, Study, Flashcards, Languages, Wikipedia, Periodic Table, Planetarium, Quotes.
+- **Write and organize:** Notes, Journal, ToDo, Calendar, Clock, Calculator, Recipes, Photos.
+- **Connect and customize:** Browser, News, Weather, Home Assistant, OpenAI, Store (ebook catalogs), Terminal, Settings.
+- **Play:** 2048, Bingo, BrainTrain, Chess, Connect Four, Crossword, Frog Solitaire, Hangman, Hex, Knight’s Tour, Maze, Minesweeper, Nonograms, Sliding Puzzle, Snake, Sokoban, Solitaire, Sudoku, Tetris, Tic Tac Toe, Wordle.
+- **System surfaces:** Home, Control Center, Notifications, Status Bar, Keyboard, Lock Screen. Open Reader from Library; it isn’t a separate Home tile by default.
 
 ## Install or update
 
@@ -113,16 +133,24 @@ python3 Install-LUMEN.py --kindle /path/to/mounted/Kindle
 Wait for verification, eject safely, then open **LUMEN** from the Kindle
 library. [Full installation and recovery instructions](docs/installation.md)
 
-## Transfer files and build apps
+## Transfer files and install apps
 
-On the Kindle, open **Settings → Web Interface** and choose **Enable**. Scan
-the QR code or open the shown address on the same Wi-Fi. You can upload books
-and photos, export notes, and install custom apps. The server is off until you
-enable it and uses port 8080 with a 30-minute timeout.
+1. On the Kindle, open **Settings → Web Interface** and turn on **Enable**.
+   On the same Wi-Fi, scan the QR code or open the shown address. Enter the
+   displayed four-character pairing code if prompted. You can also use this
+   connection to upload books and photos or export notes.
+2. In the paired browser, open **Apps**. To install an existing app, select a
+   trusted `.lumen-app` file and choose **Install app**. Open it from **Home**
+   when the upload finishes. No restart needed.
+3. To make your own, choose **Create prompt → Copy prompt**, append your idea
+   under **MY APP IDEA:**, and give it to a coding agent you trust. If the agent
+   can reach your Kindle on the local network, it can upload the finished package
+   through the Web Interface. Otherwise install the resulting file manually.
 
-LUMEN is written in native C for an E-Ink screen. Bundled and custom apps run
-as separate processes and use shared controls and system services. You can
-build and install a `.lumen-app` without rebuilding the rest of the system.
+The prompt carries the active address and pairing code, so don’t post it
+publicly. Install only packages you trust: custom apps are native programs,
+not security-sandboxed. For a manual build see the [LUMEN SDK](docs/app-packages.md).
+The Web Interface is off until enabled and uses port 8080 with a 30-minute timeout.
 
 [Build guide](docs/building.md) · [Architecture](docs/architecture.md) ·
 [App packages and SDK](docs/app-packages.md) ·

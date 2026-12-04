@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Render real native app views with original demo books, never device data."""
-import html,os,shutil,subprocess,sys,zipfile
+"""Render the virtual Kindle with public-domain demo editions, never device data."""
+import os,shutil,subprocess,sys
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT/'tools'))
 import build
 from check import compile_test,OUT
+from gallery_books import seed_gallery_books
 from PIL import Image,ImageDraw,ImageFont
 import argparse
 parser=argparse.ArgumentParser(description=__doc__)
@@ -13,38 +14,13 @@ args=parser.parse_args()
 os.chdir(ROOT);folder=ROOT/'build/gallery';folder.mkdir(parents=True,exist_ok=True)
 for frame in folder.glob('*.pgm'):
     frame.unlink()
-shutil.rmtree(folder/'books',ignore_errors=True)
-shutil.rmtree(folder/'apps',ignore_errors=True);shutil.rmtree(folder/'data',ignore_errors=True);(folder/'data').mkdir();(folder/'books').mkdir(exist_ok=True)
-books=[('The Quiet Hours','LUMEN Studio'),('Field Notes','LUMEN Studio'),('A Walk Through Light','LUMEN Studio'),('Small Worlds','LUMEN Studio')]
+for name in ('books', 'apps', 'appdata', 'data'):
+    shutil.rmtree(folder/name, ignore_errors=True)
+(folder/'data').mkdir()
+(folder/'books').mkdir()
 serif=next(p for p in ['/System/Library/Fonts/Supplemental/Georgia.ttf','/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf'] if Path(p).exists())
 sans=next(p for p in ['/System/Library/Fonts/Supplemental/Arial.ttf','/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'] if Path(p).exists())
-for i,(title,author) in enumerate(books):
-    # Original book jackets, rendered at twice the demo cover's logical size.
-    cover=Image.new('RGB',(720,984),'white')
-    art=Image.open(ROOT/'lumen/apps/home/scene.pgm').convert('RGB')
-    if i%2:art=art.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
-    art=art.resize((720,485),Image.Resampling.LANCZOS)
-    cover.paste(art,(0,370))
-    jacket=ImageDraw.Draw(cover)
-    jacket.text((360,65),'L U M E N   E D I T I O N S',anchor='mt',
-                font=ImageFont.truetype(sans,18),fill='#666')
-    words=title.split()
-    split=1 if len(words)<=3 else 2
-    for line,text_line in enumerate([' '.join(words[:split]),' '.join(words[split:])]):
-        jacket.text((360,147+line*91),text_line,anchor='mt',
-                    font=ImageFont.truetype(serif,74),fill='#111')
-    jacket.line((280,906,440,906),fill='#555',width=2)
-    jacket.text((360,935),'L U M E N   S T U D I O',anchor='mt',
-                font=ImageFont.truetype(sans,18),fill='#333')
-    import io
-    cover_bytes=io.BytesIO()
-    cover.save(cover_bytes,format='PNG',optimize=True)
-    text='''<h1>The Quiet Hours</h1><p>There is a kind of morning that asks very little of us. A window, a cup of something warm, a page waiting to be turned.</p><p>We have grown used to the idea that everything must compete for our attention. The brighter screen. The newer notification. The story that never quite ends.</p><p>A book makes another offer. Stay here for a while. Follow one thought to its end. Let the room become quiet around you.</p><h2>A little room to think</h2><p>The best tools leave space for the thing we came to do. They make the ordinary action comfortable, the next step clear, and the interruption rare.</p>'''
-    with zipfile.ZipFile(folder/'books'/f'{i:02d}.epub','w') as z:
-        z.writestr('mimetype','application/epub+zip')
-        z.writestr('META-INF/container.xml','<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container" version="1.0"><rootfiles><rootfile full-path="book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>')
-        z.writestr('book.opf',f'<package xmlns="http://www.idpf.org/2007/opf" version="2.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">lumen-demo-{i}</dc:identifier><dc:title>{title}</dc:title><dc:creator>{author}</dc:creator><dc:language>en</dc:language><meta name="cover" content="cover"/></metadata><manifest><item id="cover" href="cover.png" media-type="image/png"/><item id="coverpage" href="cover.xhtml" media-type="application/xhtml+xml"/><item id="text" href="text.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="coverpage"/><itemref idref="text"/></spine></package>')
-        z.writestr('cover.png',cover_bytes.getvalue());z.writestr('cover.xhtml','<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Cover</title><style>body{margin:0;padding:0}img{width:100%;height:auto}</style></head><body><img src="cover.png"/></body></html>');z.writestr('text.xhtml','<html xmlns="http://www.w3.org/1999/xhtml"><head><title>'+title+'</title></head><body>'+text.replace('The Quiet Hours',title)*5+'</body></html>')
+seed_gallery_books(folder/'books',ROOT/'build/demo-book-cache')
 OUT.mkdir(parents=True,exist_ok=True)
 binary=compile_test('gallery','tools/tests/render_gallery.c',True);subprocess.run([str(binary)],check=True)
 images=ROOT/'docs/images';images.mkdir(exist_ok=True)
@@ -75,7 +51,8 @@ def concept_device(name):
     return casing
 
 views = ('home', 'reader', 'library', 'control-center', 'notes', 'todo',
-         'reader-general', 'reader-presets', 'reader-advanced')
+         'reader-general', 'reader-presets', 'reader-advanced', 'apps',
+         'library-more', 'wifi', 'calculator')
 for name in views:
     concept_device(name).save(images / f'intentional-{name}.png', optimize=True)
 hero = Image.new('RGB', (1488, 866), '#f2f0e9')

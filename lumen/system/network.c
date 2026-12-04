@@ -1,6 +1,7 @@
 #include "i18n.h"
 #define _GNU_SOURCE
 #include "network.h"
+#include "device.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -17,6 +18,27 @@ WifiNetwork wifi_networks[WIFI_LIMIT];
 int wifi_count;
 static char error[256];
 const char *network_error(void) { return error; }
+/* An isolated radio profile used only by the virtual Kindle, never by the
+ * connected host or a physical Kindle. The test network is saved at boot. */
+static const struct { const char *ssid,*security; int signal; } virtual_networks[]={
+    {"LUMEN Test Wi-Fi","[WPA2-PSK-CCMP][ESS]",-40},
+    {"Reading Room","[ESS]",-57},
+    {"Guest Wi-Fi","[WPA2-PSK-CCMP][ESS]",-72}
+};
+static int virtual_current=0,virtual_preferred=0;
+static unsigned virtual_saved=1;
+void network_virtual_radio(int enabled) {
+    virtual_current=enabled ? virtual_preferred : -1;
+}
+static void virtual_network_row(int index) {
+    WifiNetwork *n=&wifi_networks[wifi_count++];
+    snprintf(n->ssid,sizeof(n->ssid),"%s",virtual_networks[index].ssid);
+    snprintf(n->flags,sizeof(n->flags),"%s",virtual_networks[index].security);
+    n->signal=virtual_networks[index].signal;
+    n->saved=!!(virtual_saved & (1u<<index));
+    n->network_id=index;
+}
+
 #ifndef LUMEN_HOST
 /* wpa_supplicant's documented local control protocol. Never invoke a shell or put a password in
  * argv. */
@@ -74,6 +96,7 @@ static int command(const char *cmd, char *out, int size) {
 }
 #endif
 int network_scan(void) {
+    if(device_emulated())return device_wifi_enabled();
     char out[1024];
     error[0] = 0;
     if (!command("SCAN", out, sizeof(out))) {
@@ -143,6 +166,14 @@ static void firmware_saved(void) {
 #endif
 }
 int network_results(void) {
+    if(device_emulated()) {
+        wifi_count=0;error[0]=0;
+        if(!device_wifi_enabled())return 0;
+        if(virtual_current>=0)virtual_network_row(virtual_current);
+        for(int i=0;i<(int)(sizeof(virtual_networks)/sizeof(*virtual_networks));i++)
+            if(i!=virtual_current)virtual_network_row(i);
+        return 1;
+    }
     char result[16384], saved[8192];
     if (!command("SCAN_RESULTS", result, sizeof(result))) {
         snprintf(error, sizeof(error), "%s",
@@ -332,6 +363,19 @@ int network_connect(int index, const char *password) {
     if (index < 0 || index >= wifi_count)
         return 0;
     WifiNetwork *b = &wifi_networks[index];
+    if(device_emulated()) {
+        if(!device_wifi_enabled())return 0;
+        int target=b->network_id;
+        if(target<0 || target>=(int)(sizeof(virtual_networks)/sizeof(*virtual_networks)))return 0;
+        if(!b->saved && strstr(b->flags,"WPA") && (strlen(password)<8 || strlen(password)>63)) {
+            snprintf(error,sizeof(error),"%s",tr("WPA-Passwort: 8 bis 63 Zeichen."));
+            return 0;
+        }
+        virtual_current=virtual_preferred=target;
+        virtual_saved|=1u<<target;
+        error[0]=0;
+        return 1;
+    }
     if (b->saved && !*password && firmware_profile("cmConnect", b->ssid))
         return 1;
     char out[1024], cmd[1024];
@@ -413,12 +457,19 @@ fail:
     return 0;
 }
 int network_disconnect(void) {
+    if(device_emulated()){virtual_current=-1;return 1;}
     char out[1024];
     return command("DISCONNECT", out, sizeof(out));
 }
 int network_status(char *ssid, int size) {
-    char out[4096];
+    if(size<1)return -1;
     ssid[0] = 0;
+    if(device_emulated()) {
+        if(!device_wifi_enabled() || virtual_current<0)return 0;
+        snprintf(ssid,(size_t)size,"%s",virtual_networks[virtual_current].ssid);
+        return 1;
+    }
+    char out[4096];
     if (!command("STATUS", out, sizeof(out)))
         return -1;
     if (!strstr(out,"wpa_state=")) return -1;
@@ -455,6 +506,16 @@ int network_forget(int index) {
     if (index < 0 || index >= wifi_count || !wifi_networks[index].saved)
         return 0;
     WifiNetwork *n = &wifi_networks[index];
+    if(device_emulated()) {
+        int target=n->network_id;
+        if(target<0 || target>=(int)(sizeof(virtual_networks)/sizeof(*virtual_networks)))return 0;
+        virtual_saved&=~(1u<<target);
+        if(virtual_preferred==target)virtual_preferred=-1;
+        if(virtual_current==target)virtual_current=-1;
+        n->saved=0;
+        error[0]=0;
+        return 1;
+    }
     /* wifid owns persistent credentials and can recreate supplicant profiles.
        Removing only the supplicant ID is temporary and SAVE_CONFIG may be disabled. */
     int deleted = firmware_profile("deleteProfile", n->ssid);

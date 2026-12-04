@@ -32,9 +32,17 @@ It builds the standard Kindle target if those files are missing. Use
 `--rebuild` after changing the source.
 
 QEMU emulates an ARM CPU and boots generic Linux with a virtual display and
-touchscreen. The ARM guest uses temporary storage and stays offline. Wi-Fi controls
-show a simulated network. Frontlight changes affect the web preview.
+touchscreen. The ARM guest uses temporary storage and has no real internet
+connection. Both backends have Bluetooth and a front light starting at 20%.
+They start connected to `LUMEN Test Wi-Fi`, a simulated network that never
+changes your computer’s Wi-Fi. Front light changes affect the web preview.
 The Bluetooth tab can discover and connect a simulated speaker.
+
+A fresh emulator profile downloads a small library of public-domain demo
+samples with their real covers. If the sources are unreachable it can start
+with its built-in sample instead. To add the classics to an existing profile,
+run `./Emulator.command --seed-demo-books`. To start without downloading demo
+books, use `--no-demo-books`. The real Kindle package does not include them.
 
 On macOS, pass an already-paired speaker address to connect or disconnect
 that speaker through the host:

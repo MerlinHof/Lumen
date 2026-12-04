@@ -3,6 +3,7 @@
 #include "virtual_device.h"
 #include "refresh.h"
 #include "library.h"
+#include "network.h"
 #include "power_button.h"
 #include <string.h>
 #include <errno.h>
@@ -23,7 +24,7 @@
 enum { TOUCH_DOWN = 1, TOUCH_MOVE, TOUCH_UP, TOUCH_CANCEL, POWER_DOWN, POWER_UP, STOP, BLUETOOTH_RESULT };
 typedef struct { int32_t kind, x, y; } Packet;
 static int input_fd=STDIN_FILENO,display_fd=-1, timeout_ms = -1, asleep, pending_sleep, pending_wake, pending_power_release;
-static int brightness=70,bluetooth=1,wifi_on=1,bluetooth_remote,bluetooth_connection;
+static int brightness=20,bluetooth=1,wifi_on=1,bluetooth_remote,bluetooth_connection;
 static int touching, held, touch_x, touch_y, start_x, start_y;
 static PowerButton simulated_power;
 static int64_t touch_started;
@@ -260,7 +261,8 @@ int virtual_device_wait(Input *input) {
 }
 void virtual_device_status(char *battery, int size, char *wifi, int wifi_size) {
     snprintf(battery, size, "68");
-    snprintf(wifi, wifi_size, "Offline");
+    char ssid[128];
+    snprintf(wifi,wifi_size,"%s",network_status(ssid,sizeof(ssid))==1 ? "WLAN" : "Offline");
 }
 int virtual_device_charging(void) { return 0; }
 void virtual_device_activity(void) {}
@@ -286,7 +288,11 @@ int virtual_device_bluetooth_connect(int connect) {
     return 1;
 }
 int virtual_device_wifi_enabled(void) { return wifi_on; }
-int virtual_device_wifi(int enabled) { wifi_on=!!enabled;return 1; }
+int virtual_device_wifi(int enabled) {
+    wifi_on=!!enabled;
+    network_virtual_radio(wifi_on);
+    return 1;
+}
 void virtual_device_ip(char *address, int size) { snprintf(address, size, "127.0.0.1"); }
 void virtual_device_hold_awake(int enabled) { (void)enabled; }
 void virtual_device_finish_update(void) {}

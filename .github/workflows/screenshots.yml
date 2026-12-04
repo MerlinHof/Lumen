@@ -12,6 +12,10 @@ jobs:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y clang make build-essential pkg-config python3-pil fonts-dejavu-core
       - run: python3 tools/setup.py host && python3 tools/build.py host
+      - uses: actions/cache@v4
+        with:
+          path: build/demo-book-cache
+          key: gallery-books-${{ hashFiles('tools/config/gallery-books.json') }}
       - run: python3 tools/screenshots.py --readme-only
       - uses: actions/upload-artifact@v4
         with:

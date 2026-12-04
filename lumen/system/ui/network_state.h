@@ -34,6 +34,15 @@ static void wifi_join_poll(void) {
 static int wifi_join_start(int index,const char *password) {
     wifi_join_poll();
     if(wifi_join.child>0)return 0;
+    if(device_emulated()) {
+        /* Emulated radio state is in this process, not in a join worker. */
+        int ok=network_connect(index,password);
+        wifi_join.state=ok ? 2 : 3;
+        snprintf(wifi_join.reason,sizeof(wifi_join.reason),"%s",ok ? "" : network_error());
+        network_status(wifi_ui.ssid,sizeof(wifi_ui.ssid));
+        if(ok){network_results();status_ui.status_time=0;}
+        return 1;
+    }
     int channel[2];
     if(pipe(channel))return 0;
     fcntl(channel[0],F_SETFL,O_NONBLOCK);

@@ -18,7 +18,6 @@ static int settings_autostart(int enabled) {
     options[OPT_AUTOSTART]=enabled;library_settings_save();return 1;
 }
 static int emulator_bluetooth_discovery;
-static int emulator_wifi_connected=1;
 static int airplane_mode,airplane_loaded,airplane_wifi,airplane_bluetooth;
 static void settings_airplane_file(char path[2048]) {
     snprintf(path,2048,"%s/airplane-mode.txt",data_root);
@@ -82,30 +81,6 @@ static int settings_wifi_page(const char *data,int *page) {
     return sscanf(data,"%d %d",page,&requested)==2 && requested==LUMEN_WIFI_PAGE_SIZE ?
         LUMEN_WIFI_PAGE_SIZE : 6;
 }
-static int settings_emulated_wifi(const char *operation,const char *data,int action) {
-    int on=device_wifi_enabled();
-    if(!strcmp(operation,"wifi_power")) {
-        if(strcmp(data,"0") && strcmp(data,"1"))return package_acknowledge(action,0);
-        return package_acknowledge(action,device_wifi(*data=='1'));
-    }
-    if(!strcmp(operation,"wifi_connect")) {
-        if(!on || (strncmp(data,"LUMEN Demo",10) || (data[10] && data[10]!='\n')))
-            return package_acknowledge(action,0);
-        emulator_wifi_connected=1;
-        return package_acknowledge(action,1);
-    }
-    if(!strcmp(operation,"wifi_forget"))emulator_wifi_connected=0;
-    if(strcmp(operation,"wifi_list"))return package_acknowledge(action,1);
-    char *message=NULL;size_t length=0;FILE *out=package_reply(&message,&length,action,1);
-    if(!out)return 0;
-    int page,rows=settings_wifi_page(data,&page);
-    fprintf(out,",\"enabled\":%d,\"busy\":0,\"count\":%d,\"page\":0,\"page_size\":%d,\"connection\":%d",
-            on,on,rows,on && emulator_wifi_connected ? 2 : 3);
-    fprintf(out,",\"airplane\":%d",settings_airplane_enabled());
-    if(on)fputs(",\"name0\":\"LUMEN Demo\",\"locked0\":0",out);
-    if(on && emulator_wifi_connected)fputs(",\"saved0\":1,\"connected0\":1",out);
-    package_reply_end(out,&message);return 1;
-}
 static int settings_wifi_operation(const char *operation,const char *data,int action) {
     if(!strcmp(operation,"wifi_start")) {
         if(settings_airplane_enabled()) {
@@ -125,6 +100,7 @@ static int settings_wifi_operation(const char *operation,const char *data,int ac
         wifi_join.state=0;wifi_join.reason[0]=0;
         int enabled=*data=='1';
         if(!device_wifi(enabled))return package_acknowledge(action,0);
+        if(device_emulated())status_ui.status_time=0;
         wifi_ui.enabled=enabled;
         if(enabled)wifi_open();
         else {
@@ -141,7 +117,10 @@ static int settings_wifi_operation(const char *operation,const char *data,int ac
             if(!strcmp(operation,"wifi_forget")) {
                 int connected=!strcmp(wifi_networks[i].ssid,wifi_ui.ssid);
                 ok=network_forget(i);
-                if(ok && connected){connect_stop();network_disconnect();wifi_ui.ssid[0]=0;}
+                if(ok && connected){
+                    connect_stop();network_disconnect();wifi_ui.ssid[0]=0;
+                    if(device_emulated())status_ui.status_time=0;
+                }
             } else return package_acknowledge(action,wifi_join_start(i,end ? end+1 : ""));
             if(!ok)ui_message(network_error());
             return package_acknowledge(action,ok);
@@ -191,8 +170,7 @@ static int package_device(const char *operation,const char *data,int action,int 
        (!strcmp(operation,"wifi_connect") || !strcmp(operation,"wifi_scan") ||
         (!strcmp(operation,"wifi_power") && *data=='1') ||
         (!strcmp(operation,"bluetooth") && *data=='1')))return package_acknowledge(action,0);
-    if(!strncmp(operation,"wifi_",5))return device_emulated() ?
-        settings_emulated_wifi(operation,data,action) : settings_wifi_operation(operation,data,action);
+    if(!strncmp(operation,"wifi_",5))return settings_wifi_operation(operation,data,action);
     if(!strcmp(operation,"battery")) {
         int hours=168;
         char tail;

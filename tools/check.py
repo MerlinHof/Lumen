@@ -87,6 +87,7 @@ def run(http=False,native_only=False):
     binary=compile_test('fresh-settings','tools/tests/test_fresh_settings.c');subprocess.run([str(binary)],check=True)
     check_book_details()
     check_reader_spacing()
+    binary=compile_test('virtual-hardware','tools/tests/test_virtual_hardware.c');subprocess.run([str(binary)],check=True)
     sdk=OUT/'sdk'
     subprocess.run(['clang','-O1','-g','-fsanitize=address,undefined','tools/tests/test_sdk.c','-o',str(sdk)],check=True)
     with tempfile.TemporaryDirectory(dir=OUT) as data:
