@@ -947,19 +947,27 @@ print('PASS packaged Settings appearance, Wi-Fi & Bluetooth tabs, app visibility
 
 monitor_frames,_=app_session('lumen.settings',[
     component('system'),dict(event='tick'),component('tab','selected','3'),
-    dict(event='service',action=10,ok=1,cpu_percent=-1,ram_percent=49,ram_used_mib=124,
+    dict(event='service',action=10,ok=1,range=60,cpu_percent=-1,ram_percent=49,ram_used_mib=124,
          ram_total_mib=254,uptime_seconds=3790),
     dict(event='tick'),
-    dict(event='service',action=10,ok=1,cpu_percent=15,ram_percent=50,ram_used_mib=127,
-         ram_total_mib=254,uptime_seconds=3795),
+    dict(event='service',action=10,ok=1,range=60,cpu_percent=15,cpu_min=10,cpu_max=24,cpu_avg=17,
+         ram_percent=50,ram_min=49,ram_max=50,ram_avg=50,ram_used_mib=127,
+         ram_total_mib=254,uptime_seconds=3795,cpu_graph='-1,15,20',ram_graph='49,50'),
+    component('monitor-range','selected','1'),component('monitor-range','selected','2'),
+    component('monitor-range','selected','3'),
+    component('monitor-record','changed','1'),
+    dict(event='service',action=10,ok=1,range=3600,recording=1,recording_left=1740),
+    component('monitor-record','changed','0'),
     component('tab','selected','1'),dict(event='tick'),dict(event='back'),dict(event='tick')])
-assert [f.get('text') for f in monitor_frames if f.get('operation')=='system_monitor']==['start','sample']
+assert [f.get('text') for f in monitor_frames if f.get('operation')=='system_monitor']==[
+    'sample 60','sample 60','range 300','range 1800','range 3600','record 1 3600','record 0 3600']
 monitor_ui=[f for f in monitor_frames if f.get('tick')==5000]
-assert any(c.get('text')=='15%' for f in monitor_ui for c in f.get('ui',[]))
-assert any(c.get('text')=='127 / 254 MiB · 50%' for f in monitor_ui for c in f.get('ui',[]))
+for expected in ('Current 15%','Min 10%','Max 24%','Avg 17%','127 / 254 MiB',
+                 'On · 29:00 left · while awake only'):
+    assert any(c.get('text')==expected for f in monitor_ui for c in f.get('ui',[])),expected
 assert all(sum(c.get('type')=='line' for c in f.get('ui',[]))>=4 for f in monitor_ui)
 assert monitor_frames[-1]['tick']==0
-print('PASS System Monitor samples live CPU/RAM/history only on its Settings tab.')
+print('PASS System Monitor ranges and CPU/RAM summary, foreground scope and opt-in recording controls.')
 
 assert not (ROOT/'lumen/apps/transfer').exists()
 web,_=app_session('lumen.settings',[

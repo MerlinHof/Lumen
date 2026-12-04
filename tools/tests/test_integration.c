@@ -169,7 +169,26 @@ static void test_package_surfaces(void) {
     package_form.active=0;
 
 }
+static int monitor_cpu_fixture(int64_t when,int max_gap,char *line) {
+    FILE *f=fmemopen(line,strlen(line),"r");assert(f);
+    int cpu=system_monitor_sample_cpu(f,when,max_gap);fclose(f);return cpu;
+}
+static void monitor_host_tests(void) {
+    assert(monitor_cpu_fixture(5000,75000,"cpu 10 0 2 88 0 0 0 0")==-1);
+    assert(monitor_cpu_fixture(36000,75000,"cpu 20 0 2 103 0 0 0 0")==40);
+    assert(monitor_cpu_fixture(102000,75000,"cpu 26 0 2 129 0 0 0 0")==19);
+    assert(monitor_cpu_fixture(132001,15000,"cpu 36 0 2 149 0 0 0 0")==-1);
+    system_monitor_sleep_transition();
+    assert(monitor_cpu_fixture(133001,75000,"cpu 46 0 2 159 0 0 0 0")==-1);
+    assert(monitor_cpu_fixture(164001,75000,"cpu 56 0 2 174 0 0 0 0")==40);
+    monitor_recording_until=5000+MONITOR_RECORDING_MS;
+    assert(system_monitor_recording(5000+MONITOR_RECORDING_MS-1));
+    assert(!system_monitor_recording(5000+MONITOR_RECORDING_MS) && !monitor_recording_until);
+    system_monitor_sleep_transition();
+    puts("PASS System Monitor 31/66-second CPU deltas, sleep reset and 30-minute expiry.");
+}
 int main(int argc, char **argv) {
+    monitor_host_tests();
     (void)argv;
     library_root = "build/tests/fixtures";
     data_root = "build/tests/test-data";
@@ -729,6 +748,17 @@ int main(int argc, char **argv) {
     const int settings_app=app_package_find("lumen.settings");
     assert(active_app()==settings_app);
     assert(app_package_provider_id(PROVIDER_FILE_TRANSFER)==settings_app);
+    tap_component17("system");
+    tap17(501,154);
+    assert(strstr(app_process_frame(),"monitor-record") && strstr(app_process_frame(),"monitor-range"));
+    tap_component17("monitor-record");
+    assert(monitor_recording_until>system_monitor_now());
+    tap17(510,209);
+    assert(strstr(app_process_frame(),"1 h"));
+    shot17("system-monitor");
+    tap_component17("monitor-record");
+    assert(monitor_recording_until==0);
+    tap17(20,20);
     assert(!connect_running());
     tap_component17("web-interface");
     assert(strstr(app_process_frame(),"Weboberfläche") && !connect_running());

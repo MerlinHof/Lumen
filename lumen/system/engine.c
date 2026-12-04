@@ -41,6 +41,15 @@ void engine_close(void) {
     count = 0;
     fz_empty_store(ctx);
 }
+/* Release unreferenced decoded resources when leaving the Reader, without
+ * closing the book, losing selection position, or invalidating its bitmap. */
+void engine_trim_cache(void) {
+    if(!ctx || !doc)return;
+    fz_drop_stext_page(ctx,selection_text);
+    selection_text=NULL;
+    selection_number=-1;
+    fz_shrink_store(ctx,50);
+}
 void engine_shutdown(void) {
     engine_close();
     fz_drop_context(ctx);

@@ -31,6 +31,7 @@ def write_runtime_version():
 def build(target,jobs=None):
     jobs=jobs or min(os.cpu_count() or 1,4)
     write_runtime_version()
+    subprocess.run([os.sys.executable,str(ROOT/"tools/pack-ui-fonts.py")],check=True)
     subprocess.run([os.sys.executable,str(ROOT/"tools/embed-runtime.py")],check=True)
     subprocess.run([os.sys.executable,str(ROOT/"tools/gen-app-catalog.py")],check=True)
     mupdf,zig,libs=dependencies(target)

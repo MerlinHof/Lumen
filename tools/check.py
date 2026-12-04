@@ -45,6 +45,10 @@ def run(http=False,native_only=False):
     subprocess.run(['clang','-O1','-g','-fsanitize=address,undefined','tools/tests/test_device_poll.c','-o',str(device_poll)],check=True)
     subprocess.run([str(device_poll)],check=True)
     if sys.platform.startswith('linux'):
+        power_refresh=OUT/'power-refresh'
+        subprocess.run(['clang','-O1','-ffunction-sections','-fdata-sections','-Wl,--gc-sections',
+                        'tools/tests/test_power_refresh.c','-o',str(power_refresh)],check=True)
+        subprocess.run([str(power_refresh)],check=True)
         usb=OUT/'usb-event'
         subprocess.run(['clang','-O1','-ffunction-sections','-fdata-sections','-Wl,--gc-sections',
                         'tools/tests/test_usb_event.c','-o',str(usb)],check=True)

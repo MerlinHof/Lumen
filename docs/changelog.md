@@ -1,5 +1,9 @@
 # Changelog
 
+## 9.0.5 beta
+
+- [Smaller runtime, expanded System Monitor and power-release fix](releases/9.0.5.md).
+
 ## 9.0.4 beta
 
 - [Notification feedback and power menu polish](releases/9.0.4.md).

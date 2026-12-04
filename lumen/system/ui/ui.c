@@ -12,7 +12,7 @@
 #include "../app_packages.h"
 #include "../system_update.h"
 #include "../engine.h"
-#include "font_data.h"
+#include "ui_font_packed.h"
 #include "../i18n.h"
 #include "../library.h"
 #include "../network.h"
@@ -20,7 +20,6 @@
 #include "../services.h"
 #include "../app_runtime.h"
 #include "../app_storage.h"
-#include "../paper_font.h"
 #include "../unicode.h"
 #include "../text_edit.h"
 #include "../text_input.h"
@@ -65,6 +64,7 @@ static int app_send(const AppIntent *intent);
 static int package_ui_poll(void);
 static int package_exit_requested;
 static void package_ui_draw(void),package_clock_tick(void);
+static void system_monitor_status_tick(void),system_monitor_sleep_transition(void);
 static int package_clock_wait(void);
 static int package_fullscreen,package_document_visible,package_caret_visible;
 static char package_view_title[128];
@@ -332,8 +332,9 @@ static int glyph_advance(const Font *f, unsigned c) {
                                            f->w, f->h, f->bottom['H']+1)
                               ->advance;
 }
+#include "font_atlas.h"
 static const unsigned char *glyph_pixels(const Font *f, unsigned c) {
-    return c < 0x200000 ? f->pixels + c * f->w * f->h
+    return c < 0x200000 ? packed_glyph_pixels(f, c)
                         : ui_unicode_glyph(c - 0x200000, f->h - 12, f == &editorial || f == &title,
                                            f->w, f->h, f->bottom['H']+1)
                               ->pixels;
@@ -371,7 +372,7 @@ static const GlyphBounds *text_bounds(const Font *f, unsigned c) {
         b->right = 0;
         b->top = f->h;
         b->bottom = 0;
-        const unsigned char *pixels = f->pixels + c * f->w * f->h;
+        const unsigned char *pixels = glyph_pixels(f, c);
         for (int y = 0; y < f->h; y++)
             for (int x = 0; x < f->w; x++)
                 if (pixels[y * f->w + x] < 255) {
@@ -1542,6 +1543,7 @@ static int ui_dispatch_input(const Input *in) {
         connect_stop();
         ui_save();
         sleeping=1;
+        system_monitor_sleep_transition();
         battery_history_sleep();
         full=1;
         return 1;
@@ -1642,6 +1644,7 @@ static int ui_dispatch_input(const Input *in) {
         return v1_sleep_tick() ? 1 : 2;
     if (in->kind == INPUT_STATUS) {
         package_clock_tick();
+        system_monitor_status_tick();
         int blink=caret_tick();
         if (refresh_status(in->x == -1))
             return 1;
@@ -2131,6 +2134,7 @@ static void app_leave(AppId app, void *ctx) {
         document_excerpt_close();
         apps_checkpoint();
         ui_save();
+        engine_trim_cache();
     }
 }
 static int activate_app(AppId app) {

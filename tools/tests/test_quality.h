@@ -26,6 +26,20 @@ static void reference_text(int x, int y, const char *s, const Font *f, int maxw)
 static void quality_tests(void) {
     static unsigned char expected[WIDTH * HEIGHT], cached[WIDTH * HEIGHT];
     const Font *faces[] = {&small, &body, &title, &editorial, &caption};
+    /* Full atlas hashes from the canonical uncompressed font_data.h. This
+       ensures every packed pixel, including non-Latin glyphs, survives. */
+    const uint64_t raw_hash[]={UINT64_C(0x19a7c97d3dbe018f),UINT64_C(0x3febb0b13eb35337),
+        UINT64_C(0x74c873742d50c77c),UINT64_C(0x4381e60703be6664),UINT64_C(0xc01b6dc1b9410bfc)};
+    for(unsigned f=0;f<sizeof(faces)/sizeof(*faces);f++) {
+        const Font *font=faces[f];
+        uint64_t hash=UINT64_C(14695981039346656037);
+        for(unsigned c=0;c<sizeof(small_advance);c++) {
+            const unsigned char *p=glyph_pixels(font,c);
+            for(int i=0;i<font->w*font->h;i++)hash=(hash^p[i])*UINT64_C(1099511628211);
+        }
+        assert(hash==raw_hash[f]);
+    }
+    puts("PASS all packed font atlases reproduce the exact original pixels.");
     const char *texts[] = {"Ag Wi-Fi 07:04", "Öl, cœur, français · 20%", "sin(π/3) + √25", "    ",
                            "A\nB"};
     for (int f = 0; f < 5; f++)

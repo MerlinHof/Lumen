@@ -103,7 +103,7 @@ static uint16_t source_column[8192],source_row[8192];
 static struct input_absinfo ax, ay;
 static int xcode = ABS_MT_POSITION_X, ycode = ABS_MT_POSITION_Y;
 static unsigned char previous[WIDTH * HEIGHT];
-static int initialized;
+static int initialized,guarded_power_restore;
 static pid_t feedback_pid = -1;
 int device_refresh_busy(void) {
     if(virtual_hardware)return virtual_device_refresh_busy();
@@ -616,15 +616,23 @@ void device_ip(char *out, int size) {
     }
     freeifaddrs(ifs);
 }
+static RefreshPlan device_refresh_plan(const unsigned char *pixels,int full,int *restore) {
+    *restore=guarded_power_restore && initialized;
+    guarded_power_restore=0;
+    if(*restore)
+        return (RefreshPlan){{0,0,WIDTH,HEIGHT},REFRESH_GL16};
+    return refresh_plan(previous,pixels,WIDTH,HEIGHT,STATUS_HEIGHT,initialized,full);
+}
 static void present_frame(const unsigned char *pixels, int full, int asynchronous) {
     if(asynchronous && device_refresh_busy())return;
     if(!asynchronous)feedback_join();
-    RefreshPlan plan=refresh_plan(previous,pixels,WIDTH,HEIGHT,STATUS_HEIGHT,initialized,full);
+    int restore=0;
+    RefreshPlan plan=device_refresh_plan(pixels,full,&restore);
     if(plan.waveform==REFRESH_NONE)return;
     int clear=plan.waveform==REFRESH_CLEAR || !initialized;
     LumenRect damage=display_damage(&viewport,(LumenRect){plan.area.left,plan.area.top,
         plan.area.right-plan.area.left,plan.area.bottom-plan.area.top});
-    if(clear) {
+    if(clear || restore) {
         for(int y=0;y<viewport.panel_h;y++) {
             unsigned char *dest=fb+(size_t)(y+yoff)*stride+(size_t)xoff*pixel_bytes;
             memset(dest,255,(size_t)viewport.panel_w*pixel_bytes);
@@ -648,7 +656,7 @@ static void present_frame(const unsigned char *pixels, int full, int asynchronou
             for(int byte=0;byte<pixel_bytes;byte++)*dest++=(unsigned char)(sample>>(8*byte));
         }
     }
-    LumenRect dirty=clear ? (LumenRect){0,0,viewport.panel_w,viewport.panel_h} : damage;
+    LumenRect dirty=(clear || restore) ? (LumenRect){0,0,viewport.panel_w,viewport.panel_h} : damage;
     char region[100];
     snprintf(region,sizeof(region),"top=%d,left=%d,width=%d,height=%d",dirty.y,dirty.x,dirty.w,dirty.h);
     memcpy(previous, pixels, sizeof(previous));
@@ -736,6 +744,35 @@ static int parse_event(int fd,FirmwareEventSource source,Input *input) {
     }
     return 0;
 }
+/* A firmware screensaver intent is not proof the panel was overwritten.
+ * For a guarded hold, compare the actual framebuffer with our last render
+ * before invalidating it. Normal wake still always reacquires and redraws. */
+static int framebuffer_matches_previous(void) {
+    if(!initialized || !fb)return 0;
+    for(int y=0;y<viewport.panel_h;y++) {
+        const unsigned char *row=fb+(size_t)(y+yoff)*stride+(size_t)xoff*pixel_bytes;
+        int inside=y>=viewport.box.y && y<viewport.box.y+viewport.box.h;
+        int left=inside ? viewport.box.x : viewport.panel_w;
+        int right=inside ? left+viewport.box.w : viewport.panel_w;
+        for(int i=0;i<left*pixel_bytes;i++)if(row[i]!=255)return 0;
+        if(!inside)continue;
+        int sy=source_row[y-viewport.box.y];
+        const unsigned char *expected=previous+(size_t)sy*WIDTH;
+        const unsigned char *visible=row+left*pixel_bytes;
+        if(pixel_bytes==1 && viewport.box.w==WIDTH) {
+            if(memcmp(visible,expected,WIDTH))return 0;
+        } else {
+            for(int x=0;x<viewport.box.w;x++) {
+                uint32_t sample=gray_palette[expected[source_column[x]]];
+                for(int byte=0;byte<pixel_bytes;byte++)
+                    if(*visible++!=(unsigned char)(sample>>(8*byte)))return 0;
+            }
+        }
+        for(int i=right*pixel_bytes;i<viewport.panel_w*pixel_bytes;i++)
+            if(row[i]!=255)return 0;
+    }
+    return 1;
+}
 static int sync_power(Input *input) {
     PowerState state=emit_power;
     emit_power=POWER_UNKNOWN;
@@ -758,11 +795,21 @@ static int sync_power(Input *input) {
     int wake=0, interrupted=power_button.interrupted;
     state=power_button_observe(&power_button,state,now,&wake);
     if(wake)device_wake();
-    if(state==POWER_UNKNOWN || (state==power_state && !(state==POWER_AWAKE && interrupted)))return 0;
-    power_state=state;
-    if(state==POWER_AWAKE) {
+    if(state==POWER_UNKNOWN)return 0;
+    if(state==power_state) {
+        if(state!=POWER_AWAKE || !interrupted)return 0;
         reclaim_ui();
-        initialized=0;
+        if(framebuffer_matches_previous())return 0;
+        /* Firmware took pixels during a guarded transition; restore without
+           FBInk's explicit clearing flash. */
+        guarded_power_restore=initialized;
+    } else {
+        power_state=state;
+        guarded_power_restore=0;
+        if(state==POWER_AWAKE) {
+            reclaim_ui();
+            initialized=0;
+        }
     }
     input->kind=state==POWER_AWAKE ? INPUT_WAKE : INPUT_SLEEP;
     return 1;

@@ -34,6 +34,10 @@ to the installed runtime and is unpacked temporarily only when required.
 Local source/dependency copies already present under `.local/deps` are reused.
 The environment variables `MUPDF` and `ZIG` can override build dependency paths.
 
+The build also packs the checked-in UI font atlas losslessly into a generated
+header for both targets. The same canonical pixel data is used on Kindle and
+in the emulator; no extra runtime files or font tools are needed.
+
 ## Test
 
 ```sh

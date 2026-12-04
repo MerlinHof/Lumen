@@ -11,6 +11,7 @@ int engine_document_pdf(const char *html, const char *overlays, const char *outp
 int engine_metadata(const char *path, char *title, size_t nt, char *author, size_t na);
 int engine_open(const char *path, int size, int leading, int margin);
 void engine_close(void);
+void engine_trim_cache(void);
 void engine_shutdown(void);
 int engine_count(void);
 enum { DOCUMENT_MENTION_LIMIT=24 };

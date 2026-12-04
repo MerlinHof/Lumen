@@ -525,6 +525,13 @@ static int component_input(void) {
             request("preference",data,5);
         }
     } else if(screen==SYSTEM) {
+        if(tab==SYSTEM_MONITOR_TAB) {
+            if(!strcmp(id,"monitor-range") && !strcmp(gesture,"selected") &&
+               value[0]>='0' && value[0]<='3' && !value[1])monitor_choose_range(value[0]-'0');
+            else if(!strcmp(id,"monitor-record") && changed &&
+                    (value[0]=='0' || value[0]=='1') && !value[1])monitor_set_recording(value[0]=='1');
+            return 1;
+        }
         if(!tab && changed && !strcmp(id,"beta"))request("beta",value,5);
         else if(!tab && clicked && !strcmp(id,"check") && release_state!=1) {
             update_check_requested=1;
