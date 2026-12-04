@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import time
 import tempfile
 
 root = Path(__file__).resolve().parents[2]
@@ -31,7 +32,11 @@ with tempfile.TemporaryDirectory() as work:
     (inbox / "demo/portrait.png").write_bytes(png)
     (inbox / "demo.json").write_text(fixture)
     frames = wire(private, click("story-0"), measure(201, "Continue from the opening scene.\n"),
-                  click("next"), click("choice-1"), measure(202, "Ending B.\n"), {"event": "back"})
+                  click("choice-1"), measure(202, "Ending B.\n"), click("shelf"))
+    first_passage = next(frame for frame in frames if frame.get("request") == "text_measure")
+    assert first_passage["text"] == "Continue from the opening scene.\n"
+    assert any(frame.get("back") is True and any(i.get("id") == "choice-1" for i in frame.get("ui", []))
+               for frame in frames)
     assert any(x.get("type") == "bitmap" and x.get("text") == "art.gray" for x in content(frames))
     assert {"Take path A", "Take path B", "Ending B.", "Ending reached"} <= {
         x.get("text") for x in content(frames)
@@ -43,7 +48,68 @@ with tempfile.TemporaryDirectory() as work:
                   click("next"), click("choice-0"), measure(203, "Ending A.\n"))
     assert {"Ending B.", "Start over?", "Ending A."} <= {x.get("text") for x in content(frames)}
     (inbox / "aaaa.json").write_text('{"inkVersion":21,"root":"invalid","script":"do not execute"}')
-    frames = wire(private, click("story-0"), click("download"))
-    assert {"Could not read this story or file."} <= {x.get("text") for x in content(frames)}
+    frames = wire(private, click("story-0"), click("add"), click("pair"), click("download"),
+                  {"event": "text", "action": 12, "text": "https://creator.itch.io/project"}, {"event": "back"})
+    assert {"Could not read this story or file.", "Add an Ink story", "Open Web Interface",
+            "Paste a direct public itch.io .json URL."} <= {x.get("text") for x in content(frames)}
+    assert any(x.get("request") == "intent" and x.get("app") == "lumen.settings" and
+               x.get("operation") == "web-interface" for x in frames)
+    assert frames[-1]["back"] is False
     assert not (private / "progress/aaaa.state").exists()
 print("PASS genuine Ink JSON branches, app-private progress, restart, image and malformed-file rejection.")
+
+# Exercise Discovery → project → author link → validation and install with
+# deterministic HTTP fixtures (without contacting itch.io or storing stories).
+with tempfile.TemporaryDirectory() as work:
+    private = Path(work)
+    fixtures = private / "http"
+    fixtures.mkdir()
+    (fixtures / "search").write_text(
+        '<a class="title game_link" href="https://demo.itch.io/project">Author project</a>')
+    (fixtures / "project").write_text(
+        '<a href="/export.json">Compiled Ink</a><a href="https://foreign.test/unsafe.json">Skip</a>')
+    (fixtures / "export").write_text(fixture)
+    curl = fixtures / "curl"
+    curl.write_text("""#!/bin/sh
+for last do :; done
+case "$last" in
+  https://itch.io/games/tag-ink) cat "$INK_TEST_HTTP/search" ;;
+  https://demo.itch.io/project) cat "$INK_TEST_HTTP/project" ;;
+  https://demo.itch.io/export.json) cat "$INK_TEST_HTTP/export" ;;
+  *) exit 22 ;;
+esac
+""")
+    curl.chmod(0o700)
+    env = dict(os.environ, LUMEN_APP_DATA=str(private), INK_TEST_HTTP=str(fixtures),
+               LUMEN_APP_ASSETS=str(root / "lumen/apps/adventures"),
+               LUMEN_DOCUMENT_TOOL=str(root / "build/host/lumen-host"),
+               PATH=str(fixtures) + os.pathsep + os.environ.get("PATH", ""))
+    log = private / "wire"
+    with log.open("w") as out, subprocess.Popen([app], cwd=root, env=env, stdin=subprocess.PIPE,
+                                               stdout=out, text=True) as proc:
+        def send(event):
+            proc.stdin.write(json.dumps(event) + "\n")
+            proc.stdin.flush()
+        def until(wanted):
+            for _ in range(120):
+                if wanted in log.read_text():
+                    return
+                send({"event": "tick"})
+                time.sleep(.025)
+            raise AssertionError(log.read_text())
+        send({"event": "open", "language": 1})
+        send(click("discover"))
+        until("project-0")
+        send(click("project-0"))
+        until("check-links")
+        send(click("open-project"))
+        until('"operation":"open_url"')
+        send(click("check-links"))
+        until("export-0")
+        assert "export-1" not in log.read_text()
+        send(click("export-0"))
+        until("Added to your shelf.")
+        assert (private / "inbox/export.json").read_text()==fixture
+        proc.stdin.close()
+        assert proc.wait(timeout=4)==0
+print("PASS discover, author-only link checks, public Ink download, Web Interface handoff.")

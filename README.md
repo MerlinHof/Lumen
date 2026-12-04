@@ -150,7 +150,8 @@ library. [Full installation and recovery instructions](docs/installation.md)
    On the same Wi-Fi, scan the QR code or open the shown address. Enter the
    displayed four-character pairing code if prompted. You can also use this
    connection to upload books and photos or export notes.
-2. In the paired browser, open **Apps**. To install an existing app, select a
+2. In the paired browser, open **Apps**. **Download SDK** serves the exact
+   headers and builder for the installed version, including beta. To install an existing app, select a
    trusted `.lumen-app` file and choose **Install app**. Open it from **Home**
    when the upload finishes. No restart needed.
 3. To make your own, choose **Create prompt → Copy prompt**, append your idea

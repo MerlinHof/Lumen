@@ -50,6 +50,13 @@ def main():
         assert resumed[3]["back"] and "Start a new city?" in labels(resumed[3])
         assert not resumed[-1]["back"] and "Month 2  ·  Funds 436" in labels(resumed[-1])
         assert save.read_bytes() == saved
+        tried = session(binary, data, click("tool:1"), click("cell:0"), click("undo-build"),
+                        click("cell:43"))
+        assert "Connect this tile to the city gate." in labels(tried[2])
+        assert "Last build undone." in labels(tried[3])
+        assert any(t.startswith("Home · ") and t.endswith(" · Connected")
+                   for t in labels(tried[4]) if t)
+        assert save.read_bytes() == saved
         disconnected = session(binary, data, click("tool:4"), click("cell:35"), click("advance"))
         assert "8 / 60 residents" in labels(disconnected[-1])
         restart = session(binary, data, click("restart"), click("confirm"), language=2)

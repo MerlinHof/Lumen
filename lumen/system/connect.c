@@ -322,6 +322,39 @@ static void download(int fd, Book *b) {
             break;
     close(in);
 }
+static void download_app_sdk(int fd) {
+#ifdef LUMEN_HOST
+    const char *path="build/host/lumen-app-sdk.zip";
+#else
+    char path[2048];
+    int length=snprintf(path,sizeof(path),"%s/../system/app-sdk.zip",data_root);
+    if(length<0 || (size_t)length>=sizeof(path)){response(fd,404,"text/plain","SDK unavailable");return;}
+#endif
+    int in=open(path,O_RDONLY|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC);
+    struct stat st;
+    if(in<0 || fstat(in,&st) || !S_ISREG(st.st_mode) || st.st_size<22 || st.st_size>256*1024) {
+        if(in>=0)close(in);
+        response(fd,404,"text/plain","SDK unavailable");
+        return;
+    }
+    char header[320];
+    int length_header=snprintf(header,sizeof(header),
+        "HTTP/1.1 200 OK\r\nContent-Type: application/zip\r\n"
+        "Content-Disposition: attachment; filename=\"LUMEN-" LUMEN_VERSION "-sdk.zip\"\r\n"
+        "Content-Length: %llu\r\nConnection: close\r\nCache-Control: no-store\r\n"
+        "X-Content-Type-Options: nosniff\r\n\r\n",(unsigned long long)st.st_size);
+    if(length_header>0 && (size_t)length_header<sizeof(header) && writeall(fd,header,(size_t)length_header)) {
+        char buffer[8192];
+        for(off_t remaining=st.st_size;remaining>0;) {
+            size_t want=remaining>(off_t)sizeof(buffer) ? sizeof(buffer) : (size_t)remaining;
+            ssize_t n=read(in,buffer,want);
+            if(n<0 && errno==EINTR)continue;
+            if(n<=0 || !writeall(fd,buffer,(size_t)n))break;
+            remaining-=n;
+        }
+    }
+    close(in);
+}
 static void photo_list(int fd) {
     char path[2048];
     snprintf(path, sizeof(path), "%s/photos", data_root);
@@ -720,6 +753,10 @@ static void handle(int fd,const char *initial,size_t initial_size) {
         char result[100];
         snprintf(result,sizeof(result),"{\"version\":\"%s\",\"trial\":%s}",LUMEN_VERSION,update_trial() ? "true" : "false");
         response(fd,200,"application/json",result);
+        return;
+    }
+    if (!strcmp(method,"GET") && !strcmp(url,"/api/apps/sdk")) {
+        download_app_sdk(fd);
         return;
     }
     if (!strcmp(method,"GET") && (!strcmp(url,"/api/custom-app/guide") || !strcmp(url,"/api/apps/guide"))) {

@@ -33,6 +33,7 @@
   "lumen/dictionary/eng-fra-credits.txt": "lumen/assets/dictionaries/eng-fra-credits.txt",
   "lumen/dictionary/deu-fra-credits.txt": "lumen/assets/dictionaries/deu-fra-credits.txt",
   "lumen/dictionary/deu-fra.idx": "lumen/assets/dictionaries/deu-fra.idx",
+  "lumen/system/app-sdk.zip": "build/kindle/lumen-app-sdk.zip",
   "lumen/system/custom-app-guide.txt": "lumen/assets/web/custom-app-guide.txt",
   "lumen/photos/alpine-dawn.pgm": "lumen/assets/photos/alpine-dawn.pgm",
   "lumen/CMARK-LICENSE.txt": "lumen/assets/licenses/CMARK-LICENSE.txt",

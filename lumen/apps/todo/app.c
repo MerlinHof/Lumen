@@ -2,7 +2,7 @@
 #include <strings.h>
 
 enum { LIMIT=256, LIST_LIMIT=24, DEFAULT_LISTS=3, TAB_COUNT=3, DONE=2, PINNED=4,
-       ADD=1, EDIT, DELETE, DEADLINE, ADD_LIST, LIST_ACTIONS, RENAME_LIST, DELETE_LIST };
+       ADD=1, EDIT, DELETE, DEADLINE, ADD_LIST, LIST_ACTIONS, RENAME_LIST, DELETE_LIST, CHOOSE_LIST };
 typedef struct {char title[200];int state;int64_t created;} LegacyTask;
 typedef struct {char title[200];int state;int64_t created,deadline;int timed;} Task;
 /* Keep legacy Task shape and state files intact. All writers of the new format
@@ -15,7 +15,12 @@ static struct {
 } state;
 #define tasks state.tasks
 static int count,tab,tab_group,page,editing=-1;
-static int list_actions[5],list_action_count;
+static int list_actions[4],list_action_count,menu_tab=-1;
+static int remembered_tab[(LIST_LIMIT+TAB_COUNT-1)/TAB_COUNT];
+static int remembered_page[LIST_LIMIT];
+static unsigned task_ids[LIMIT],next_task_id;
+static unsigned char reset_snapshot[LIMIT];
+static int undo_tab=-1;
 
 static const char *word(const char *de,const char *en,const char *fr) {
     return lumen_language==1 ? en : lumen_language==2 ? fr : de;
@@ -59,6 +64,7 @@ static void load(void) {
     }
     memset(tasks+count,0,(LIMIT-count)*sizeof(*tasks));
     memset(state.membership+count,0,(size_t)(LIMIT-count));
+    for(int i=0;i<count;i++)task_ids[i]=next_task_id++;
 }
 static void notify(const char *message) {lumen_request("notify","",message,0);}
 static void save(void) {
@@ -67,7 +73,16 @@ static void save(void) {
 }
 static void show_list(int i) {
     if(i<0 || (unsigned)i>=state.list_count)return;
-    tab=i;tab_group=i/TAB_COUNT;page=0;editing=-1;
+    if(i==tab)return;
+    remembered_page[tab]=page;
+    tab=i;tab_group=i/TAB_COUNT;
+    remembered_tab[tab_group]=i%TAB_COUNT;
+    page=remembered_page[tab];editing=-1;menu_tab=-1;
+}
+static void show_group(int group) {
+    if(group<0 || group>=(int)(state.list_count+TAB_COUNT-1)/TAB_COUNT)return;
+    int first=group*TAB_COUNT,target=first+remembered_tab[group];
+    show_list((unsigned)target<state.list_count ? target : first);
 }
 static int local_count(int only_checked) {
     int total=0;
@@ -120,21 +135,24 @@ static void draw(void) {
     if(next)lumen_icon_action("next-lists",359,74,IC_NEXT);
     int tabs_x=prev ? 74 : 28,tabs_w=375-46*(prev+next);
     if(n>1)lumen_segments("lists",tabs_x,74,tabs_w,44,labels,n,tab-start);
-    else lumen_button(tabs_x,74,tabs_w,44,labels[0],1);
-    if(local_count(1) || tab>=DEFAULT_LISTS)
-        lumen_icon_action("list-options",410,74,IC_MORE);
+    else lumen_button_action("choose-list",tabs_x,74,tabs_w,44,labels[0],1);
+    lumen_icon_action("list-options",410,74,IC_MORE);
     lumen_icon_action("new-list",469,74,IC_FOLDER_PLUS);
     lumen_icon_action("add",528,74,IC_PLUS);
+    /* Keep the complete active name readable even when its tab truncates it. */
+    if(n>1 && tab>=DEFAULT_LISTS)
+        lumen_text(28,118,544,19,list_name(tab),PAINT_SECONDARY,70,1);
 
     int rows=0,order[LIMIT],norder=0;
     lumen_flow_list(1,page);
     for(int i=0;i<count;i++)if(state.membership[i]==tab)order[norder++]=i;
     qsort(order,norder,sizeof(*order),task_order);
     time_t now=time(NULL);
-    int review_deadlines=0;
+    int review_deadlines=0,checked_total=0;
     for(int rank=0;rank<norder;rank++) {
         int i=order[rank],checked=!!(tasks[i].state&DONE);
-        char id[16],due[32];snprintf(id,sizeof(id),"%d",i);
+        checked_total+=checked;
+        char id[16],due[32];snprintf(id,sizeof(id),"%u",task_ids[i]);
         deadline_label(&tasks[i],due,sizeof(due));
         int warning=!checked && tasks[i].deadline && tasks[i].deadline<=(int64_t)now+86400;
         if(!checked && tasks[i].deadline>(int64_t)now+86400)review_deadlines=1;
@@ -142,28 +160,58 @@ static void draw(void) {
     }
     lumen_flow_end();
     if(review_deadlines)lumen_schedule(60000);
-    if(!rows) {
-        ui_paint_icon_button(278,290,IC_DONE);
-        ui_paint_text(28,349,544,40,word("Diese Liste ist leer.","This list is empty.","Cette liste est vide."),PAINT_HEADING);
-        ui_paint_text(28,395,544,35,word("Mit + einen Eintrag hinzufügen","Tap + to add an item","Touchez + pour ajouter un élément"),PAINT_SECONDARY);
+    if(rows) {
+        char progress[80];
+        snprintf(progress,sizeof(progress),word("%d / %d erledigt","%d / %d checked","%d / %d cochés"),checked_total,rows);
+        lumen_text(28,744,165,44,progress,PAINT_SECONDARY,55,1);
+        if(checked_total)
+            lumen_button_action("uncheck-all",399,744,173,44,
+                word("Häkchen löschen","Uncheck all","Tout décocher"),0);
+        else if(undo_tab==tab)
+            lumen_button_action("undo-reset",399,744,173,44,
+                word("Rückgängig","Undo reset","Annuler"),0);
+    } else {
+        ui_paint_icon_button(278,278,IC_DONE);
+        ui_paint_text(28,338,544,44,list_name(tab),PAINT_HEADING);
+        const char *hint=tab==1 ? word("Was möchtest du einpacken?","What do you need to pack?","Qu’emportez-vous en vacances ?") :
+            tab==2 ? word("Was brauchst du beim nächsten Einkauf?","What do you need to pick up?","De quoi avez-vous besoin ?") :
+            word("Diese Liste ist leer.","This list is empty.","Cette liste est vide.");
+        ui_paint_text(28,388,544,36,hint,PAINT_SECONDARY);
+        lumen_button_action("first-item",178,449,244,48,word("Eintrag hinzufügen","Add an item","Ajouter un élément"),1);
     }
 }
+static void choose_list(const char *anchor) {
+    const char *labels[LIST_LIMIT];
+    for(unsigned i=0;i<state.list_count;i++)labels[i]=list_name((int)i);
+    lumen_select_anchored(labels,(int)state.list_count,tab,CHOOSE_LIST,anchor);
+}
 static void list_menu(void) {
-    const char *choices[5];
-    list_action_count=0;
-    if(local_count(1)) {
-        choices[list_action_count]=word("Alle Häkchen entfernen","Uncheck all","Tout décocher");
-        list_actions[list_action_count++]=0;
-    }
+    const char *choices[4];int icons[4];
+    list_action_count=0;menu_tab=tab;
+    choices[list_action_count]=word("Alle Listen","All lists","Toutes les listes");
+    icons[list_action_count]=IC_CONTENTS;list_actions[list_action_count++]=CHOOSE_LIST;
     if(tab>=DEFAULT_LISTS) {
         choices[list_action_count]=word("Liste umbenennen","Rename list","Renommer la liste");
-        list_actions[list_action_count++]=RENAME_LIST;
+        icons[list_action_count]=IC_EDIT;list_actions[list_action_count++]=RENAME_LIST;
         if(!local_count(0)) {
             choices[list_action_count]=word("Leere Liste löschen","Delete empty list","Supprimer la liste vide");
-            list_actions[list_action_count++]=DELETE_LIST;
+            icons[list_action_count]=IC_TRASH;list_actions[list_action_count++]=DELETE_LIST;
         }
     }
-    if(list_action_count)lumen_select_anchored(choices,list_action_count,-1,LIST_ACTIONS,"list-options");
+    lumen_select_menu(choices,icons,list_action_count,-1,LIST_ACTIONS,"list-options");
+}
+static void uncheck_list(void) {
+    if(!local_count(1))return;
+    memset(reset_snapshot,0,sizeof(reset_snapshot));
+    for(int i=0;i<count;i++)if(state.membership[i]==tab && (tasks[i].state&DONE)) {
+        reset_snapshot[i]=1;tasks[i].state&=~DONE;
+    }
+    undo_tab=tab;page=0;save();
+}
+static void undo_reset(void) {
+    if(undo_tab!=tab)return;
+    for(int i=0;i<count;i++)if(reset_snapshot[i] && state.membership[i]==tab)tasks[i].state|=DONE;
+    undo_tab=-1;page=0;save();
 }
 static int list_name_valid(const char *name,int exclude) {
     int letters=0;
@@ -188,7 +236,7 @@ static int input(const Input *in) {
             return 1;
         }
         if(!strcmp(gesture,"clicked")) {
-            if(!strcmp(id,"add")) {
+            if(!strcmp(id,"add") || !strcmp(id,"first-item")) {
                 if(count<LIMIT)lumen_request("input",word("Neuer Eintrag","New item","Nouvel élément"),"",ADD);
                 else notify(word("Eintragslimit erreicht.","Item limit reached.","Limite d’éléments atteinte."));
                 return 1;
@@ -199,13 +247,19 @@ static int input(const Input *in) {
                 return 1;
             }
             if(!strcmp(id,"list-options")){list_menu();return 1;}
-            if(!strcmp(id,"previous-lists")){show_list((tab_group-1)*TAB_COUNT);return 1;}
-            if(!strcmp(id,"next-lists")){show_list((tab_group+1)*TAB_COUNT);return 1;}
+            if(!strcmp(id,"choose-list")){choose_list("choose-list");return 1;}
+            if(!strcmp(id,"uncheck-all")){uncheck_list();return 1;}
+            if(!strcmp(id,"undo-reset")){undo_reset();return 1;}
+            if(!strcmp(id,"previous-lists")){show_group(tab_group-1);return 1;}
+            if(!strcmp(id,"next-lists")){show_group(tab_group+1);return 1;}
         }
-        char *end;long index=strtol(id,&end,10);
-        if(!*id || *end || index<0 || index>=count || state.membership[index]!=tab)return 0;
-        int i=(int)index;
+        char *end;unsigned long item=strtoul(id,&end,10);
+        if(id[0]<'0' || id[0]>'9' || *end)return 0;
+        int i=0;
+        while(i<count && task_ids[i]!=item)i++;
+        if(i==count || state.membership[i]!=tab)return 0;
         if(!strcmp(gesture,"toggled")) {
+            if(undo_tab==tab)undo_tab=-1;
             tasks[i].state^=DONE;save();
         } else if(!strcmp(gesture,"pinned")) {
             tasks[i].state^=PINNED;page=0;save();
@@ -224,11 +278,9 @@ static int input(const Input *in) {
         return 1;
     }
     if(in->kind==INPUT_SELECT && in->x==LIST_ACTIONS) {
-        if(in->y<0 || in->y>=list_action_count)return 1;
+        if(menu_tab!=tab || in->y<0 || in->y>=list_action_count)return 1;
         switch(list_actions[in->y]) {
-        case 0:
-            for(int i=0;i<count;i++)if(state.membership[i]==tab)tasks[i].state&=~DONE;
-            page=0;save();break;
+        case CHOOSE_LIST:choose_list("list-options");break;
         case RENAME_LIST:
             if(tab>=DEFAULT_LISTS)lumen_request("input",word("Liste umbenennen","Rename list","Renommer la liste"),list_name(tab),RENAME_LIST);
             break;
@@ -237,17 +289,35 @@ static int input(const Input *in) {
                 memmove(state.names+tab,state.names+tab+1,(state.list_count-tab-1)*sizeof(state.names[0]));
                 memset(state.names[--state.list_count],0,sizeof(state.names[0]));
                 for(int i=0;i<count;i++)if(state.membership[i]>tab)state.membership[i]--;
-                show_list(tab-1);save();
+                if(undo_tab==tab)undo_tab=-1;
+                else if(undo_tab>tab)undo_tab--;
+                /* Only the removed tab and subsequent tab positions change. */
+                int removed=tab;
+                show_list(tab-1);
+                memmove(remembered_page+removed,remembered_page+removed+1,
+                    (state.list_count-removed)*sizeof(remembered_page[0]));
+                remembered_page[state.list_count]=0;
+                for(int i=removed/TAB_COUNT;i<(LIST_LIMIT+TAB_COUNT-1)/TAB_COUNT;i++)remembered_tab[i]=0;
+                remembered_tab[tab_group]=tab%TAB_COUNT;
+                save();
             }
             break;
         }
         list_action_count=0;return 1;
     }
+    if(in->kind==INPUT_SELECT && in->x==CHOOSE_LIST) {
+        show_list(in->y);return 1;
+    }
     if(in->kind==INPUT_SELECT && in->x==DELETE) {
         if(in->y==1 && editing>=0 && editing<count && state.membership[editing]==tab) {
             memmove(tasks+editing,tasks+editing+1,(count-editing-1)*sizeof(*tasks));
+            memmove(task_ids+editing,task_ids+editing+1,(count-editing-1)*sizeof(*task_ids));
+            memmove(reset_snapshot+editing,reset_snapshot+editing+1,(size_t)(count-editing-1));
+            reset_snapshot[count-1]=0;
             memmove(state.membership+editing,state.membership+editing+1,(size_t)(count-editing-1));
-            memset(tasks+--count,0,sizeof(*tasks));state.membership[count]=0;save();
+            memset(tasks+--count,0,sizeof(*tasks));state.membership[count]=0;
+            if(undo_tab==tab && !memchr(reset_snapshot,1,(size_t)count))undo_tab=-1;
+            save();
         }
         editing=-1;return 1;
     }
@@ -277,6 +347,8 @@ static int input(const Input *in) {
         if(!*title)return 0;
         if(in->x==ADD && count<LIMIT) {
             state.membership[count]=(unsigned char)tab;
+            task_ids[count]=next_task_id++;
+            reset_snapshot[count]=0;
             Task *task=&tasks[count++];
             *task=(Task){.created=time(NULL)};snprintf(task->title,sizeof(task->title),"%s",title);
             page=0;save();

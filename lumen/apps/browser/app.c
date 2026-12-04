@@ -23,6 +23,7 @@ typedef struct {
 } WebPage;
 static WebPage displayed;
 static char history[WEB_HISTORY][WEB_URL],requested[WEB_URL],requested_body[WEB_POST];
+static char search_query[WEB_URL];
 static int history_count,history_at=-1,history_target;
 static int document_slot=-1,raster_slot=1,work_document,work_raster,work_page;
 enum {WEB_PAGE, WEB_NAVIGATE, WEB_SCRIPT};
@@ -165,8 +166,11 @@ static int download_page(const char *url,const char *form,const char *origin,con
     int ok=lumen_http_page_status((LumenHttpRequest){.url=url,.form_post=form,.form_origin=origin,.redirects=5,.timeout=18,.compressed=1,.user_agent=mobile_agent,.cookie_jar=web_cookie_jar(),
         .allow_http=!strncmp(url,"http://",7)},body,WEB_BODY+WEB_URL+48,result->url,sizeof(result->url),&result->http_status)==LUMEN_HTTP_OK &&
         url_valid(result->url) && strlen(body)<=WEB_BODY;
-    if(ok && browser_google_interstitial(url,result->url,body))
+    if(browser_google_search(url) &&
+       (!ok || result->http_status>=400 || browser_google_interstitial(result->url,body))) {
         result->browser_error=WEB_GOOGLE_BLOCKED;
+        ok=1;
+    }
     if(ok && !result->browser_error && result->http_status<400)
         ok=*body && lumen_storage_write(name,body,strlen(body));
     free(body);
@@ -222,8 +226,9 @@ static int begin_request(int kind,int page,const char *url,int target,const char
             int replay=0;
             if(kind==WEB_SCRIPT){actions[action_count]=work_action;replay=action_count+1;}
             *result->title=0;
-            ok=ok && web_document(source,html,readable,result->url,result->title,actions,replay,
-                                  result->fields,&result->field_count,result->next_url,result->post);
+            ok=ok && ((kind==WEB_NAVIGATE && browser_result_page(source,html,readable,result->url,result->title)) ||
+                       web_document(source,html,readable,result->url,result->title,actions,replay,
+                                  result->fields,&result->field_count,result->next_url,result->post));
             if(!*result->title)snprintf(result->title,sizeof(result->title),"%.127s",result->url);
         }
         if(kind==WEB_PAGE) {
@@ -294,6 +299,7 @@ static const struct {
     {"Google Search","google.com",NULL,IC_SEARCH},
     {"Wikipedia","wikipedia.org","https://www.wikipedia.org/",IC_GLOBE},
     {"Standard Ebooks","standardebooks.org","https://standardebooks.org/ebooks",IC_BOOK},
+    {"Wiby Search","wiby.me",NULL,IC_SEARCH},
     {"MDN Web Docs","developer.mozilla.org","https://developer.mozilla.org/",IC_MARKDOWN}
 };
 static void go_home(void) {
@@ -305,33 +311,35 @@ static void go_home(void) {
     *requested=0;
 }
 static void draw_home(void) {
-    lumen_text(32,95,536,50,word("Startseite","Home","Accueil"),PAINT_TITLE,0,1);
-    lumen_button_action("search-web",32,155,536,54,
-        word("Im Web suchen · Wiby","Search the web · Wiby","Rechercher sur le Web · Wiby"),1);
+    lumen_text(32,80,536,50,"Browser",PAINT_TITLE,0,1);
+    lumen_button_action("search-web",32,140,536,62,
+        word("Adresse oder Suchbegriff","Enter address or search","Adresse ou recherche"),1);
+    lumen_text(32,203,536,27,
+        word("Websuche mit Marginalia","Web search uses Marginalia","Recherche Web avec Marginalia"),PAINT_SECONDARY,0,1);
     for(int i=0;i<(int)(sizeof(shortcuts)/sizeof(*shortcuts));i++) {
-        int y=227+88*i;
+        int y=247+77*i;
         ui_paint_icon_button(36,y+19,shortcuts[i].icon);
         lumen_text(94,y+8,460,32,shortcuts[i].title,PAINT_BODY,0,1);
         lumen_text(94,y+42,460,27,shortcuts[i].domain,PAINT_SECONDARY,-1,1);
-        lumen_rounded_action((const char *[]){"home-0","home-1","home-2","home-3"}[i],32,y,536,83,11);
-        lumen_list_divider(32,y+84,568);
+        lumen_rounded_action((const char *[]){"home-0","home-1","home-2","home-3","home-4"}[i],32,y,536,75,11);
+        lumen_list_divider(32,y+75,568);
     }
 }
 static void draw(void) {
     char failure[96];
     const char *problem=word("Seite nicht geladen","Page could not load","Page indisponible");
     if(error==WEB_GOOGLE_BLOCKED)
-        problem=word("Google verlangt einen vollständigeren Browser.","Google requires a fuller browser.","Google exige un navigateur plus complet.");
+        problem=word("Google verlangt einen vollständigeren Browser.","Google did not send search results to this browser.","Google exige un navigateur plus complet.");
     if(error>=400) {
         const char *label=error==429 ? word("Zu viele Anfragen","Too many requests","Trop de requêtes") : problem;
         snprintf(failure,sizeof(failure),"%s · HTTP %d",label,error);
         problem=failure;
     }
-    if(*displayed.title)lumen_view_title(displayed.title);
+    if(*displayed.title && error!=WEB_GOOGLE_BLOCKED)lumen_view_title(displayed.title);
     if(history_at>0 || (document_slot<0 && history_at>=0))lumen_icon_action("previous",8,750,IC_PREV);
     if(document_slot>=0 && history_at+1<history_count)lumen_icon_action("forward",55,750,IC_NEXT);
     lumen_icon_action("home",102,750,IC_HOME);
-    const char *address=*displayed.url ? displayed.url : requested;
+    const char *address=(worker>0 && operation==WEB_NAVIGATE) || error ? requested : displayed.url;
     const char *separator=strstr(address,"://");
     if(separator)address=separator+3;
     lumen_button_action("address",150,750,document_slot>=0 ? 249 : 297,44,*address ? address :
@@ -342,7 +350,13 @@ static void draw(void) {
     if(displayed.page+1<displayed.pages)lumen_icon_action("page-next",499,750,IC_NEXT);
     if(worker>0)lumen_icon_action("stop",548,750,IC_CLOSE);
     else if(document_slot>=0 || *requested)lumen_icon_action("reload",548,750,IC_RESTART);
-    if(document_slot<0 && !worker && !error)draw_home();
+    if(error==WEB_GOOGLE_BLOCKED && !worker) {
+        lumen_text(32,252,536,52,
+            word("Keine Google-Ergebnisse","No Google results","Pas de résultats Google"),PAINT_TITLE,0,1);
+        lumen_wrapped(32,312,536,120,problem,PAINT_BODY,4);
+        lumen_button_action("search-alternative",32,434,536,56,
+            word("Mit Marginalia suchen","Search with Marginalia","Rechercher avec Marginalia"),1);
+    } else if(document_slot<0 && !worker && !error)draw_home();
     else if(document_slot<0 || (error && !*displayed.url)) {
         lumen_wrapped(32,280,536,160,worker>0 ?
             word("Seite wird geladen …","Loading page…","Chargement de la page…") :
@@ -366,10 +380,7 @@ static void draw(void) {
                 problem,PAINT_SECONDARY);
         }
     }
-    if(error==WEB_GOOGLE_BLOCKED && !worker)
-        lumen_button_action("search-web",107,631,386,49,
-            word("Mit Wiby suchen","Search with Wiby","Rechercher avec Wiby"),1);
-    if(worker>0)lumen_schedule(120);
+    if(worker>0)lumen_schedule(160);
 }
 static void address_input(int provider) {
     char address[WEB_URL],url[WEB_URL];
@@ -378,7 +389,9 @@ static void address_input(int provider) {
     size_t n=strlen(value);
     while(n && isspace((unsigned char)value[n-1]))value[--n]=0;
     if(!*value)return;
-    int ok=provider>=0 ? browser_search_url(value,provider,url) : browser_address_url(value,url);
+    int is_query=provider>=0;
+    int ok=is_query ? browser_search_url(value,provider,url) : browser_address_url(value,url,&is_query);
+    if(ok && is_query)snprintf(search_query,sizeof(search_query),"%s",value);
     if(!ok || !begin(WEB_NAVIGATE,0,url,-1))error=1;
 }
 static int input(const Input *in) {
@@ -409,9 +422,9 @@ static int input(const Input *in) {
         }
         return 1;
     }
-    if(in->kind==INPUT_TEXT && (in->x==1 || in->x==4 || in->x==5)) {
+    if(in->kind==INPUT_TEXT && (in->x==1 || in->x==4 || in->x==5 || in->x==6)) {
         redirect_chain=0;
-        address_input(in->x==1 ? -1 : in->x==4 ? WEB_SEARCH_WIBY : WEB_SEARCH_GOOGLE);
+        address_input(in->x==1 || in->x==4 ? -1 : in->x==5 ? WEB_SEARCH_GOOGLE : WEB_SEARCH_WIBY);
         return 1;
     }
     if(in->kind==INPUT_TEXT && in->x==2 && editing) {
@@ -432,16 +445,28 @@ static int input(const Input *in) {
     redirect_chain=0;
     if(!strcmp(action,"home"))go_home();
     else if(!strcmp(action,"search-web"))
-        lumen_request("input",word("Websuche · Wiby","Web search · Wiby","Recherche Web · Wiby"),"",4);
+        lumen_request("input",word("Adresse oder Suchbegriff","Address or search","Adresse ou recherche"),"",4);
+    else if(!strcmp(action,"search-alternative")) {
+        char url[WEB_URL];
+        if(error==WEB_GOOGLE_BLOCKED && browser_alternate_url(requested,url))
+            begin(WEB_NAVIGATE,0,url,-1);
+        else lumen_request("input",word("Mit Marginalia suchen","Search with Marginalia","Rechercher avec Marginalia"),"",4);
+    }
     else if(!strcmp(action,"home-0"))
-        lumen_request("input",word("Google-Suche","Google Search","Recherche Google"),"",5);
-    else if(!strncmp(action,"home-",5) && action[5]>='1' && action[5]<='3' && !action[6])
+        lumen_request("input",word("Google-Suche","Google Search","Recherche Google"),search_query,5);
+    else if(!strcmp(action,"home-3"))
+        lumen_request("input",word("Wiby-Suche","Wiby Search","Recherche Wiby"),search_query,6);
+    else if(!strncmp(action,"home-",5) && action[5]>='1' && action[5]<='4' && !action[6])
         begin(WEB_NAVIGATE,0,shortcuts[action[5]-'0'].url,-1);
     else if(!strcmp(action,"reader-mode"))
         begin_request(WEB_PAGE,0,NULL,-1,NULL,NULL,!displayed.readable);
-    else if(!strcmp(action,"stop"))lumen_worker_cancel(&worker);
+    else if(!strcmp(action,"stop")) {
+        lumen_worker_cancel(&worker);
+        lumen_storage_delete("browser-result.bin");
+        snprintf(requested,sizeof(requested),"%s",displayed.url);
+    }
     else if(!strcmp(action,"address") && !worker)
-        lumen_request("input",word("Webadresse","Web address","Adresse web"),*displayed.url ? displayed.url : requested,1);
+        lumen_request("input",word("Adresse oder Suchbegriff","Address or search","Adresse ou recherche"),*displayed.url ? displayed.url : requested,1);
     else if(!strcmp(action,"page-prev"))begin(WEB_PAGE,displayed.page-1,NULL,-1);
     else if(!strcmp(action,"page-next"))begin(WEB_PAGE,displayed.page+1,NULL,-1);
     else if(!strcmp(action,"reload") && *requested) {

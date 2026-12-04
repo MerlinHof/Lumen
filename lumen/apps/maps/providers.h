@@ -4,12 +4,18 @@
 #define LUMEN_JSON_IMPLEMENTATION
 #include "lumen_json.h"
 
-static const char agent[]="LUMEN Maps/1.0 (https://github.com/MerlinHof/Lumen)";
+static const char agent[]="LUMEN Maps/1.1 (https://github.com/MerlinHof/Lumen)";
 static const char *profiles[]={"car","bike","foot"};
 int map_decode_tile(const unsigned char *png,int size,unsigned char *gray);
 
 typedef struct {int z,x,y;int64_t saved;unsigned char pixels[TILE*TILE];} CachedTile;
 enum { CACHE_TILES=128, TILE_MAX=256*1024, CACHE_TTL=7*24*60*60 };
+enum { TILE_NONE, TILE_STALE, TILE_FRESH };
+static int64_t map_millis(void) {
+    struct timespec time;
+    if(clock_gettime(CLOCK_MONOTONIC,&time))return 0;
+    return (int64_t)time.tv_sec*1000+time.tv_nsec/1000000;
+}
 static int tile(int x,int y,int z,unsigned char *out,int network) {
     int bound=1<<z;
     if(y<0 || y>=bound)return 0;
@@ -22,8 +28,10 @@ static int tile(int x,int y,int z,unsigned char *out,int network) {
     int hit=lumen_storage_read(name,entry,sizeof(*entry),&n) && n==sizeof(*entry) &&
             entry->z==z && entry->x==x && entry->y==y;
     int64_t now=time(NULL);
-    if(hit && (!network || (entry->saved>0 && entry->saved<=now && now-entry->saved<CACHE_TTL))) {
-        memcpy(out,entry->pixels,TILE*TILE);free(entry);return 1;
+    int fresh=hit && entry->saved>0 && entry->saved<=now && now-entry->saved<CACHE_TTL;
+    if(hit && (!network || fresh)) {
+        memcpy(out,entry->pixels,TILE*TILE);free(entry);
+        return fresh ? TILE_FRESH : TILE_STALE;
     }
     int ok=0;
     if(network) {
@@ -50,7 +58,7 @@ static int tile(int x,int y,int z,unsigned char *out,int network) {
                             entry->z=z;entry->x=x;entry->y=y;entry->saved=now;
                             memcpy(entry->pixels,out,TILE*TILE);
                             lumen_storage_write(name,entry,sizeof(*entry));
-                            ok=1;
+                            ok=TILE_FRESH;
                         }
                     }
                     free(buffer);
@@ -59,32 +67,72 @@ static int tile(int x,int y,int z,unsigned char *out,int network) {
             }
         }
     }
-    if(!ok && hit){memcpy(out,entry->pixels,TILE*TILE);ok=1;}
+    if(!ok && hit){memcpy(out,entry->pixels,TILE*TILE);ok=TILE_STALE;}
     free(entry);
     return ok;
 }
-static int raster(unsigned char *frame,const Camera *c,int *missing) {
+typedef struct {int x,y,distance,status;} VisibleTile;
+static int compare_tiles(const void *av,const void *bv) {
+    const VisibleTile *a=av,*b=bv;
+    return (a->distance>b->distance)-(a->distance<b->distance);
+}
+static void compose_tile(unsigned char *frame,const unsigned char *bytes,
+                         int dx,int dy) {
+    int left=dx<0 ? 0 : dx,right=(dx+TILE>MAP_W ? MAP_W : dx+TILE);
+    int top=dy<0 ? 0 : dy,bottom=(dy+TILE>MAP_H ? MAP_H : dy+TILE);
+    for(int y=top;y<bottom;y++)
+        memcpy(frame+y*MAP_W+left,bytes+(y-dy)*TILE+(left-dx),(size_t)(right-left));
+}
+typedef int (*RasterPublish)(const unsigned char *,int);
+static int raster(unsigned char *frame,const Camera *c,RasterPublish publish,int overlay) {
     Bounds b=visible(c);double s=scale(c);
     int x0=lround(b.west*s),y0=lround(b.north*s);
     int firstx=(int)floor((double)x0/TILE),firsty=(int)floor((double)y0/TILE);
     int lastx=(int)floor((double)(x0+MAP_W-1)/TILE),lasty=(int)floor((double)(y0+MAP_H-1)/TILE);
     memset(frame,235,MAP_W*MAP_H);
-    *missing=0;
-    unsigned char *bytes=malloc(TILE*TILE);
-    if(!bytes){*missing=1;return 0;}
-    int failed=0,drawn=0;
+    enum { VIEW_TILES=((MAP_W+TILE-2)/TILE+1)*((MAP_H+TILE-2)/TILE+1) };
+    VisibleTile tiles[VIEW_TILES];
+    int count=0,missing=0;
     for(int ty=firsty;ty<=lasty;ty++)for(int tx=firstx;tx<=lastx;tx++) {
-        int network=failed<2;
-        if(!tile(tx,ty,c->zoom,bytes,network)){failed+=network;(*missing)++;continue;}
-        int dx=tx*TILE-x0,dy=ty*TILE-y0;
-        int left=dx<0 ? 0 : dx,right=(dx+TILE>MAP_W ? MAP_W : dx+TILE);
-        int top=dy<0 ? 0 : dy,bottom=(dy+TILE>MAP_H ? MAP_H : dy+TILE);
-        for(int y=top;y<bottom;y++)
-            memcpy(frame+y*MAP_W+left,bytes+(y-dy)*TILE+(left-dx),(size_t)(right-left));
-        drawn++;
+        if(ty<0 || ty>=(1<<c->zoom))continue;
+        int dx=tx*TILE+TILE/2-x0-MAP_W/2,dy=ty*TILE+TILE/2-y0-MAP_H/2;
+        tiles[count++]=(VisibleTile){tx,ty,dx*dx+dy*dy,TILE_NONE};
     }
+    qsort(tiles,(size_t)count,sizeof(*tiles),compare_tiles);
+    unsigned char *bytes=malloc(TILE*TILE);
+    if(!bytes)return 0;
+    // The local pass is cheap and makes pans in cached areas feel immediate.
+    for(int i=0;i<count;i++) {
+        VisibleTile *t=&tiles[i];
+        t->status=tile(t->x,t->y,c->zoom,bytes,0);
+        if(t->status)compose_tile(frame,bytes,t->x*TILE-x0,t->y*TILE-y0);
+        else missing++;
+    }
+    int changes=0,failed=0,refresh=0;
+    for(int i=0;i<count;i++)refresh+=tiles[i].status!=TILE_FRESH;
+    int64_t last_paint=0;
+    int painted=0,ok=0;
+    if(count && missing<count && refresh) {
+        ok=publish(frame,missing); painted=ok;last_paint=map_millis();
+    }
+    // Only tiles intersecting this viewport are fetched; cancellation follows
+    // the app's camera/view lifecycle. For E Ink, coalesce quick arrivals.
+    for(int i=0;i<count && failed<2;i++) {
+        VisibleTile *t=&tiles[i];
+        if(t->status==TILE_FRESH)continue;
+        int result=tile(t->x,t->y,c->zoom,bytes,1);
+        if(result!=TILE_FRESH){failed++;continue;}
+        missing-=t->status==TILE_NONE;
+        compose_tile(frame,bytes,t->x*TILE-x0,t->y*TILE-y0);
+        changes++;
+        int64_t now=map_millis();
+        if(missing && (!painted || now-last_paint>=480)) {
+            if(publish(frame,missing)){painted=1;ok=1;changes=0;last_paint=now;}
+        }
+    }
+    if((missing<count || overlay) && (!painted || changes))ok=publish(frame,missing) || ok;
     free(bytes);
-    return drawn>0;
+    return ok;
 }
 static int json_point(const Json *j,int t,Point *p) {
     int x=json_at(j,t,0),y=json_at(j,t,1);

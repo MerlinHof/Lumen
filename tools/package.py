@@ -29,7 +29,7 @@ def validate_runtime_mapping(mapping):
                 or (len(parts)==5 and parts[:2]==('lumen','apps') and parts[3:]==('assets','icon.pgm'))
                 or parts[0] in {'docs', 'build', 'LICENSE'}):
             raise RuntimeError('Non-runtime package source')
-        if parts[0]=='build' and not relative.is_relative_to('build/apps/kindle') and relative.as_posix() not in {'build/kindle/lumen','build/kindle/mobitool','build/kindle/amazon-runtime.tar.gz'}:raise RuntimeError('Build/test data must never enter a release')
+        if parts[0]=='build' and not relative.is_relative_to('build/apps/kindle') and relative.as_posix() not in {'build/kindle/lumen','build/kindle/mobitool','build/kindle/amazon-runtime.tar.gz','build/kindle/lumen-app-sdk.zip'}:raise RuntimeError('Build/test data must never enter a release')
         if any(p in {'.git','.local','dist','backups','data'} for p in parts):raise RuntimeError('Unsafe package source')
 
 def validate_version(version):

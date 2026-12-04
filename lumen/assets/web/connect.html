@@ -41,7 +41,7 @@ article{display:flex;align-items:center;justify-content:space-between;gap:24px;p
 <button id="systemUpdateCheck"></button> <button id="systemUpdateInstall" class="primary" hidden></button>
 </section>
 <div id="updatePanel" hidden><h2 id="updateTitle"></h2><p id="updateHint"></p>
-<button id="makeAppPrompt"></button><textarea id="appPrompt" hidden readonly rows="16" style="width:100%;margin:18px 0;line-height:1.5"></textarea><button id="copyAppPrompt" hidden></button>
+<button id="makeAppPrompt"></button> <button id="downloadAppSdk"></button><textarea id="appPrompt" hidden readonly rows="16" style="width:100%;margin:18px 0;line-height:1.5"></textarea><button id="copyAppPrompt" hidden></button>
 <div id="appTrial" hidden><p id="trialHint"></p><button id="keepApp"></button><button id="rollbackApp"></button></div>
 <p id="appUploadHint" style="margin-top:28px"></p><input id="updateFile" type="file" accept=".lumen-app"><button id="updateUpload"></button><details style="margin-top:28px"><summary id="catalogTitle">Apps</summary><div id="appCatalog"></div></details></div>
 <progress id="progress" value="0" max="100" hidden></progress><p id="status" role="status" aria-live="polite"></p><button id="logout" data-t="disconnect"></button></section><footer class="muted" data-t="credit"></footer></main>
@@ -54,7 +54,7 @@ async function load(){const d=await(await api('/api/books')).json();books=d.book
 async function action(button,fn){button.disabled=true;button.setAttribute('aria-busy','true');try{await fn()}catch(e){$('#status').textContent=e.message}finally{button.disabled=false;button.removeAttribute('aria-busy')}}
 function render(){const term=$('#search').value.toLocaleLowerCase();$('#books').replaceChildren();for(const b of books.filter(x=>(x.title+' '+x.author).toLocaleLowerCase().includes(term))){const a=document.createElement('article'),content=document.createElement('div'),h=document.createElement('h3'),sub=document.createElement('small'),actions=document.createElement('div');h.textContent=b.title;sub.textContent=[b.author,b.format.toUpperCase(),(b.size/1048576).toFixed(1)+' MB'].filter(Boolean).join(' · ');content.append(h,sub);actions.className='actions';for(const [key,fn] of [['download',async()=>{const r=await api('/api/book?id='+b.id),blob=await r.blob(),url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download=b.title+'.'+b.format;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}],['rename',async()=>{const name=prompt(t('renamePrompt'),b.title+'.'+b.format);if(name){await api('/api/rename?id='+b.id+'&name='+encodeURIComponent(name),{method:'POST'});await load()}}],['delete',async()=>{if(confirm(t('deletePrompt')+'\n'+b.title)){await api('/api/book?id='+b.id,{method:'DELETE'});await load()}}]]){const button=document.createElement('button');button.textContent=t(key);button.onclick=()=>action(button,fn);actions.append(button)}a.append(content,actions);$('#books').append(a)}}
 let uploading=false;async function upload(files){if(uploading||!files.length)return;uploading=true;$('#progress').hidden=false;$('#progress').value=0;try{let i=0;for(const file of files){$('#status').textContent=t('working')+' '+file.name;await new Promise((resolve,reject)=>{const x=new XMLHttpRequest();x.open('PUT','/api/upload?name='+encodeURIComponent(file.name));x.setRequestHeader('Authorization','Bearer '+token);x.upload.onprogress=e=>{if(e.lengthComputable)$('#progress').value=((i+e.loaded/e.total)/files.length)*100};x.onload=()=>x.status===201?resolve():reject(Error(t(x.status===401?'pairError':x.status===409?'conflictError':x.status===507?'storageError':x.status===400?'inputError':'requestError')));x.onerror=()=>reject(Error(t('networkError')));x.send(file)});i++}$('#status').textContent=t('done');await load()}catch(e){$('#status').textContent=e.message}finally{uploading=false;$('#progress').hidden=true;$('#files').value=''}}
-$('#login').onclick=()=>action($('#login'),async()=>{token=$('#code').value.replace(/\s/g,'').toUpperCase();try{await load();$('#pair').hidden=true;$('#app').hidden=false}catch(e){$('#pairerror').textContent=e.message}});$('#code').onkeydown=e=>{if(e.key==='Enter')$('#login').click()};$('#files').onchange=e=>upload(Array.from(e.target.files));$('#refresh').onclick=()=>action($('#refresh'),load);$('#search').oninput=render;$('#logout').onclick=()=>{resetSystemUpdate();token='';books=[];$('#code').value='';$('#haToken').value='';$('#llmKey').value='';$('#status').textContent='';$('#app').hidden=true;$('#pair').hidden=false};
+$('#login').onclick=()=>action($('#login'),async()=>{token=$('#code').value.replace(/\s/g,'').toUpperCase();try{await load();$('#pair').hidden=true;$('#app').hidden=false}catch(e){$('#pairerror').textContent=e.message}});$('#code').onkeydown=e=>{if(e.key==='Enter')$('#login').click()};$('#files').onchange=e=>upload(Array.from(e.target.files));$('#refresh').onclick=()=>action($('#refresh'),load);$('#search').oninput=render;$('#logout').onclick=()=>{resetSystemUpdate();$('#appPrompt').value='';$('#appPrompt').hidden=$('#copyAppPrompt').hidden=true;token='';books=[];$('#code').value='';$('#haToken').value='';$('#llmKey').value='';$('#status').textContent='';$('#app').hidden=true;$('#pair').hidden=false};
 const drop=$('#drop');drop.ondragover=e=>{e.preventDefault();drop.classList.add('over')};drop.ondragleave=()=>drop.classList.remove('over');drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');upload(Array.from(e.dataTransfer.files))};
 
 $('#haForm').onsubmit=e=>{e.preventDefault();action($('#haSave'),async()=>{await api('/api/apps/config?id=lumen.home-assistant&key=connection.json',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:$('#haUrl').value.trim(),token:$('#haToken').value.trim()})});$('#haToken').value='';$('#status').textContent=t('haSaved')})};
@@ -155,10 +155,21 @@ $('#makeAppPrompt').onclick=()=>action($('#makeAppPrompt'),async()=>{
  const guide=await(await api('/api/apps/guide')).text();
  $('#appPrompt').hidden=$('#copyAppPrompt').hidden=false;
  $('#appPrompt').value='My LUMEN connection for this session\nINSTALLED_VERSION: '+deviceVersion+'\nDEVICE_URL: '+location.origin+'\nPAIRING_CODE: '+token+'\n\n'+guide;
- await appTrial();
 });
-$('#copyAppPrompt').onclick=()=>{
- const field=$('#appPrompt');field.focus();field.select();
+const sdkLabels={de:'SDK herunterladen',en:'Download SDK',fr:'Télécharger le SDK',zh:'下载 SDK'};
+function labelAppSdk(){$('#downloadAppSdk').textContent=sdkLabels[lang]||sdkLabels.en;}
+labelAppSdk();
+$('#language').addEventListener('change',()=>queueMicrotask(labelAppSdk));
+$('#downloadAppSdk').onclick=()=>action($('#downloadAppSdk'),async()=>{
+ const response=await api('/api/apps/sdk'),blob=await response.blob(),link=document.createElement('a');
+ const version=(/^[0-9.]+$/.test(deviceVersion)?deviceVersion:'App');
+ const url=URL.createObjectURL(blob);link.href=url;link.download='LUMEN-'+version+'-sdk.zip';
+ link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+});
+$('#copyAppPrompt').onclick=async()=>{
+ const field=$('#appPrompt');if(!token||!field.value)return;
+ try{await navigator.clipboard.writeText(field.value);return;}catch{}
+ field.focus();field.select();
  if(!document.execCommand('copy'))$('#status').textContent=lang==='de'?'Markierten Text kopieren.':lang==='fr'?'Copiez le texte sélectionné.':'Copy the selected text.';
 };
 $('#keepApp').onclick=()=>action($('#keepApp'),async()=>{await api('/api/system/keep',{method:'POST'});await appTrial();});

@@ -6,9 +6,10 @@
 #include <ctype.h>
 #include <strings.h>
 
-enum { INK_URL_MAX=1024, ITCH_RESULTS=24 };
+enum { INK_URL_MAX=1024, ITCH_RESULTS=24, ITCH_EXPORTS=5 };
 typedef struct { char title[144],url[INK_URL_MAX]; } ItchProject;
 typedef struct { int count; ItchProject items[ITCH_RESULTS]; } ItchProjects;
+typedef struct { int count; char url[ITCH_EXPORTS][INK_URL_MAX]; } ItchExports;
 
 static int name_char(unsigned char c) {
     return (c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9');
@@ -95,28 +96,62 @@ static void itch_walk(MarkupNode *node,ItchProjects *projects,int depth) {
         itch_walk(node->child,projects,depth+1);
     }
 }
-static int itch_search(const char *query,ItchProjects *projects) {
+static MarkupNode *itch_markup(const char *url) {
     const char *root=getenv("LUMEN_APP_DATA");
-    char url[768],term[300],path[2048],leaf[256];
-    if(!root || snprintf(path,sizeof(path),"%s/itch-scratch.html",root)>=(int)sizeof(path))return 0;
+    char path[2048],leaf[256];
+    if(!root || !itch_path(url,0) || snprintf(path,sizeof(path),"%s/itch-scratch.html",root)>=(int)sizeof(path))return NULL;
+    int parent=lumen_storage_parent("itch-scratch.html",1,leaf);
+    if(parent<0)return NULL;
+    int fd=openat(parent,leaf,O_WRONLY|O_CREAT|O_TRUNC|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC,0600);
+    close(parent);
+    if(fd<0)return NULL;
+    int ok=lumen_http_download((LumenHttpRequest){.url=url,.timeout=12,.connect_timeout=4,.compressed=1},fd,420*1024);
+    close(fd);
+    static const char *const attributes[]={"href","class"};
+    MarkupNode *tree=ok ? markup_load(path,1,attributes,2) : NULL;
+    unlink(path);
+    return tree;
+}
+static int itch_search(const char *query,ItchProjects *projects) {
+    char url[768],term[300];
     if(*query) {
         if(!lumen_url_encode(query,term,sizeof(term)))return 0;
         snprintf(url,sizeof(url),"https://itch.io/search?q=%s",term);
     } else snprintf(url,sizeof(url),"https://itch.io/games/tag-ink");
-    int parent=lumen_storage_parent("itch-scratch.html",1,leaf);
-    if(parent<0)return 0;
-    int fd=openat(parent,leaf,O_WRONLY|O_CREAT|O_TRUNC|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC,0600);
-    close(parent);
-    if(fd<0)return 0;
-    int ok=lumen_http_download((LumenHttpRequest){.url=url,.timeout=12,.connect_timeout=4,.compressed=1},fd,420*1024);
-    close(fd);
-    if(ok) {
-        static const char *const attributes[]={"href","class"};
-        MarkupNode *tree=markup_load(path,1,attributes,2);
-        if(tree){itch_walk(tree,projects,0);markup_free(tree);}
-        else ok=0;
+    MarkupNode *tree=itch_markup(url);
+    if(!tree)return 0;
+    itch_walk(tree,projects,0);markup_free(tree);
+    return 1;
+}
+static void itch_export_walk(MarkupNode *node,const char *project,size_t origin,ItchExports *list,int depth) {
+    for(;node && list->count<ITCH_EXPORTS && depth<60;node=node->next) {
+        const char *href=node->tag && !strcmp(node->tag,"a") ? node->attribute[0] : NULL;
+        if(href && *href) {
+            char full[INK_URL_MAX],slug[65];
+            int n=0;
+            if(href[0]=='/' && href[1]!='/')n=snprintf(full,sizeof(full),"%.*s%s",(int)origin,project,href);
+            else if(href[0]=='/' && href[1]=='/')n=snprintf(full,sizeof(full),"https:%s",href);
+            else if(!strchr(href,':') && !strstr(href,"..") && *href!='#' && *href!='?') {
+                size_t base=strcspn(project,"?");
+                while(base>origin && project[base-1]!='/')base--;
+                n=snprintf(full,sizeof(full),"%.*s%s",(int)base,project,href);
+            } else n=snprintf(full,sizeof(full),"%s",href);
+            if(n>0 && n<(int)sizeof(full) && itch_json_slug(full,slug)) {
+                int duplicate=0;
+                for(int i=0;i<list->count;i++)if(!strcmp(list->url[i],full))duplicate=1;
+                if(!duplicate)memcpy(list->url[list->count++],full,(size_t)n+1);
+            }
+        }
+        itch_export_walk(node->child,project,origin,list,depth+1);
     }
-    unlink(path);
-    return ok;
+}
+static int itch_public_exports(const char *project,ItchExports *list) {
+    const char *path=itch_path(project,1);
+    if(!path)return 0;
+    MarkupNode *tree=itch_markup(project);
+    if(!tree)return 0;
+    itch_export_walk(tree,project,(size_t)(path-project),list,0);
+    markup_free(tree);
+    return 1;
 }
 #endif

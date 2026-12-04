@@ -1,8 +1,19 @@
 #!/usr/bin/env python3
+"""Build a version-matched, standalone LUMEN app SDK archive."""
+import argparse
+import json
 from pathlib import Path
-import zipfile,json
-root=Path(__file__).resolve().parents[1];version=(root/'VERSION').read_text().strip();out=root/'dist'/f'LUMEN-{version}-sdk.zip';out.parent.mkdir(exist_ok=True)
-header=(root/'tools/sdk/lumen_app.h').read_text()
+from tempfile import NamedTemporaryFile
+import zipfile
+
+root = Path(__file__).resolve().parents[1]
+version = (root/'VERSION').read_text().strip()
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--output', type=Path)
+args = parser.parse_args()
+out = args.output or root/'dist'/f'LUMEN-{version}-sdk.zip'
+out.parent.mkdir(parents=True, exist_ok=True)
+
 example='''#include "lumen_app.h"
 #include "lumen_storage.h"
 
@@ -33,6 +44,33 @@ int main(void) {
     return 0;
 }
 '''
-with zipfile.ZipFile(out,'w',zipfile.ZIP_DEFLATED)as z:
- for name,text in {'lumen_app.h':header,'lumen_surface.h':(root/'tools/sdk/lumen_surface.h').read_text(),'lumen_geometry.h':(root/'tools/sdk/lumen_geometry.h').read_text(),'lumen_markup.h':(root/'tools/sdk/lumen_markup.h').read_text(),'lumen_game.h':(root/'tools/sdk/lumen_game.h').read_text(),'lumen_state.h':(root/'tools/sdk/lumen_state.h').read_text(),'lumen_worker.h':(root/'tools/sdk/lumen_worker.h').read_text(),'lumen_http.h':(root/'tools/sdk/lumen_http.h').read_text(),'lumen_reading_activity.h':(root/'tools/sdk/lumen_reading_activity.h').read_text(),'lumen_text.h':(root/'tools/sdk/lumen_text.h').read_text(),'lumen_device_preferences.h':(root/'tools/sdk/lumen_device_preferences.h').read_text(),'lumen_json.h':(root/'tools/sdk/lumen_json.h').read_text(),'lumen_wire.h':(root/'tools/sdk/lumen_wire.h').read_text(),'lumen_storage.h':(root/'tools/sdk/lumen_storage.h').read_text(),'lumen_fsrs.h':(root/'tools/sdk/lumen_fsrs.h').read_text(),'FSRS-LICENSE.txt':(root/'lumen/assets/licenses/FSRS-LICENSE.txt').read_text(),'lumen_input.h':(root/'tools/sdk/lumen_input.h').read_text(),'lumen_icons.h':(root/'tools/sdk/lumen_icons.h').read_text(),'build-app.py':(root/'tools/build-app.py').read_text(),'main.c':example,'package.json':json.dumps(dict(format='lumen-app-2',api=2,entry='app',surfaces=['foreground'],id='example.counter',name='Counter',version='1.0.0',sources=['main.c']),indent=2),'LICENSE':(root/'LICENSE').read_text(),'README.md':'# LUMEN App SDK 2\n\nInstall Zig 0.14.1 (or set ZIG). Run `python3 build-app.py package.json`. Upload the resulting .lumen-app in File Transfer → Apps. This does not compile LUMEN.\n\n'+(root/'docs/app-packages.md').read_text()}.items():z.writestr('LUMEN-SDK-2/'+name,text)
+sdk = root/'tools/sdk'
+# Shell/firmware management is internal, not part of the public app SDK.
+files = {p.name: p.read_bytes() for p in sdk.glob('lumen_*.h') if p.name!='lumen_shell_session.h'}
+files.update({
+    'VERSION': version+'\n',
+    'build-app.py': (root/'tools/build-app.py').read_bytes(),
+    'main.c': example,
+    'package.json': json.dumps(dict(format='lumen-app-2',api=2,entry='app',
+        surfaces=['foreground'],id='example.counter',name='Counter',version='1.0.0',sources=['main.c']),indent=2)+'\n',
+    'LICENSE': (root/'LICENSE').read_bytes(),
+    'FSRS-LICENSE.txt': (root/'lumen/assets/licenses/FSRS-LICENSE.txt').read_bytes(),
+    'README.md': f'# LUMEN {version} App SDK (Protocol 2)\n\n'
+        'Install Zig 0.14.1 (or set ZIG). Run `python3 build-app.py package.json`. '
+        'On LUMEN, enable Settings → Web Interface, pair, and upload the .lumen-app in Apps. '
+        'This does not compile or replace LUMEN.\n\n'+(root/'docs/app-packages.md').read_text(),
+})
+with NamedTemporaryFile(dir=out.parent,prefix='.sdk-',suffix='.zip',delete=False) as temp:
+    temporary=Path(temp.name)
+try:
+    with zipfile.ZipFile(temporary,'w',zipfile.ZIP_DEFLATED,compresslevel=6) as z:
+        for name,value in sorted(files.items()):
+            info=zipfile.ZipInfo('LUMEN-SDK-2/'+name,date_time=(1980,1,1,0,0,0))
+            info.external_attr=0o100644<<16
+            z.writestr(info,value,compress_type=zipfile.ZIP_DEFLATED,compresslevel=6)
+    if not out.exists() or out.read_bytes()!=temporary.read_bytes():
+        temporary.chmod(0o644)
+        temporary.replace(out)
+finally:
+    temporary.unlink(missing_ok=True)
 print(out)

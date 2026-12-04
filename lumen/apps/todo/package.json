@@ -3,7 +3,7 @@
   "api": 2,
   "id": "lumen.todo",
   "name": "Lists",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "sources": [
     "app.c"
   ],

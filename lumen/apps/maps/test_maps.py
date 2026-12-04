@@ -14,7 +14,7 @@ import zlib
 ROOT = Path(__file__).resolve().parents[3]
 APP = ROOT / 'build/apps/host/lumen.maps/app'
 CURL = """#!/usr/bin/env python3
-import json, os, sys
+import json, os, sys, time
 from pathlib import Path
 from urllib.parse import unquote
 url = sys.argv[-1]
@@ -22,6 +22,7 @@ d = Path(os.environ["LUMEN_MAP_TEST_DIR"])
 with (d/"requests").open("a") as out:
     print(url, file=out)
 if "tile.openstreetmap.org/" in url:
+    time.sleep(.13)
     print("", end="")
     sys.stdout.buffer.write((d/"tile.png").read_bytes())
 elif "photon.komoot.io/" in url:
@@ -106,7 +107,15 @@ with tempfile.TemporaryDirectory() as tmp:
     (base/'tile.png').write_bytes(make_png())
     app=Maps(base)
     try:
-        app.bitmap()
+        # A bitmap must be visible while the viewport is still downloading.
+        partial=app.wait(lambda m:m.get('tick',0)>0 and
+                         any(c.get('type')=='bitmap' for c in m.get('ui',[])))
+        assert any('Loading map' in c.get('text','') for c in partial['ui'])
+        app.wait(lambda m:not m.get('tick',0) and
+                 any(c.get('type')=='bitmap' for c in m.get('ui',[])))
+        first_urls=(base/'requests').read_text().splitlines()
+        assert len(first_urls)==len(set(first_urls)) and 2<len(first_urls)<=12
+        assert first_urls[0].endswith('/6/34/22.png'), first_urls # tile containing the viewport center
         app.click('search')
         app.wait(lambda m:m.get('request')=='input' and m.get('action')==1)
         app.send('text', action=1, text='Rosenheim')
@@ -143,6 +152,8 @@ with tempfile.TemporaryDirectory() as tmp:
         app.send('back')
         app.click('route')
         app.label('Plan a route')
+        app.click('use-map')
+        app.label('Map center')
         app.click('from')
         app.wait(lambda m:m.get('request')=='input' and m.get('action')==2)
         app.send('text', action=2, text='Rosenheim')
@@ -153,6 +164,9 @@ with tempfile.TemporaryDirectory() as tmp:
         app.send('text', action=3, text='Munich')
         app.label('Munich, Germany')
         app.click('place:0')
+        app.click('swap')
+        app.wait(lambda m:any(c.get('id')=='from' and c.get('text')=='Munich, Germany'
+                              for c in m.get('ui',[])))
         app.click('mode')
         app.wait(lambda m:m.get('request')=='select' and m.get('action')==5)
         app.send('select', action=5, value=1)
@@ -168,4 +182,4 @@ with tempfile.TemporaryDirectory() as tmp:
                  m.get('text','').startswith('https://www.openstreetmap.org/'))
     finally:
         app.close()
-print('Maps fixtures: tiles, search, route, download, offline zoom/pan, deletion, attribution link')
+print('Maps fixtures: center-first progressive tiles, place search, route & swap, download, offline zoom/pan, delete, attribution')

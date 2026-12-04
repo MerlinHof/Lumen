@@ -141,12 +141,33 @@ strikes each actual text line through its middle.
 lumen/
   system/       preferences, storage, network, device, reader, app runtime
     ui/         shell, chrome, keyboard, editor, widgets, icons, image helpers
-  apps/<name>/  app-owned models, state, views and adapters
-  apps/host/    explicit unity composition and shared dispatch adapters
-  vendor/       clearly credited embedded third-party source
+  apps/<name>/  app-owned models, state, views, tests and package manifest
+  assets/       shared runtime resources
+tools/
+  sdk/          versioned independent app SDK
+  config/       explicit build and runtime packaging manifests
+  device/       Kindle installation, launcher and recovery integration
+  tests/        package, runtime and platform regressions
+  vendor/       clearly credited pinned third-party source archives
 ```
 
-All app identities use one catalog and installation contract. New apps are independent executable packages using Protocol 1, never another linked view. Read docs/app-packages.md first. Preserve existing IDs, state, navigation and package API compatibility. The independently built apps are identified by their app-folder package manifests. All 52 active apps ship as standalone packages as of 6.0. Keep app views and navigation inside the package. Shared device, document, image, ink and preference services belong in the core. Preserve existing Notes and Settings data schemas used by Study and File Transfer. Use semantic actions for ordinary buttons and rows, and reserve raw coordinates for drawing, board cells and similar spatial input. Process isolation is not a security sandbox.
+All app identities use one catalog and installation contract. New apps are
+independently built executables using Protocol 2; retain compatibility for
+existing Protocol 1 packages. Discover shipped apps by their
+`lumen/apps/*/package.json` manifests, not a hardcoded inventory or a second app
+class. The SDK's 600 × 800 reference coordinates become normalized Surface API
+3 wire geometry; the shell owns the detected device viewport. Use semantic
+actions for ordinary controls, and raw coordinates only where space itself is
+the input, such as a drawing canvas, game board or map.
+
+Keep an app's view, behavior and state together in its package; shared device,
+document, image, ink and preference services belong in the core. Separate
+processes and bounded IPC protect the shell from app failures, but do not
+sandbox an untrusted executable. Apps never receive framebuffer or input file
+descriptors. Read [App packages](docs/app-packages.md) before introducing or
+changing an SDK contract. Keep its references/examples and SDK checks aligned
+with the implementation; retain wire compatibility unless there is an explicit
+migration.
 
 Use `AppIntent` for navigation/data delivery: copied text, stable book IDs and
 value-based reading positions. Do not retain pointers to another app's temporary
@@ -189,19 +210,24 @@ cover, font or book quality just to shrink the package.
 
 ## Build, test and release
 
-Read `docs/building.md`. Dependency versions and hashes are pinned under
-`scripts`; dependencies and archives stay in ignored `.local`. Build products
-and test data stay in ignored `build`; packages in ignored `dist`.
+Read [Building](docs/building.md). Dependency versions and hashes are pinned
+under `tools/config`; dependencies and archives stay in ignored `.local`.
+Build products and test data stay in ignored `build`; packages in ignored
+`dist`. Use `python3 tools/build.py host` for the native preview, or
+`python3 tools/build.py kindle` for ARM. Use `tools/build-app.py` for a single
+package and an isolated output directory when other work shares the checkout.
 
 Use explicit source/object lists from `tools/config/sources.txt`. Never link every
 object matching a wildcard: stale objects and duplicate names caused clutter.
 Normal incremental builds do not download dependencies.
 
-Run checks appropriate to the change. Use focused tests and native screenshots;
-do not spend all the work budget repeating the same tests. Verify migrations,
-filesystem boundaries, fresh defaults and package contents for installer changes.
-Report the practical limits: host renders are not evidence of touch latency,
-physical sleep/wake or private account integrations on real hardware.
+Run checks appropriate to the change. Use focused tests and native screenshots
+for UI work; exercise the real app process and input path, not just serialized
+frames. The CI native baseline includes `python3 tools/check.py --native-only --http`,
+launcher and wireless release regressions, and installer fixtures. Verify
+migrations, filesystem boundaries, fresh defaults and package contents for
+installer changes. Report the limits: native renders do not prove physical touch
+latency, display refresh, sleep/wake or live provider integrations.
 
 `tools/package.py` copies only the allowlisted runtime. It must not include a
 workspace archive, a serial number, personal documents, API keys or test data.
@@ -209,21 +235,25 @@ The installer verifies the payload before changes and keeps a usable rollback.
 No fresh install may silently claim to jailbreak stock firmware. Current support
 is KT2, 5.12.2.2, with the documented `.sh` launcher/FBInk prerequisite.
 
-Stable versions use one minor digit: 2.0, 2.1, … 2.9, then 3.0. Beta updates
-add a patch number to the current stable version, such as 2.9.1 or 2.9.2.
-Every finished update gets the next version number and a stable public release.
-Keep `VERSION`, the displayed version, package metadata and release notes
-consistent. Commit each finished update with its documentation and validation,
-then push it to `origin/main`. Use the stable GitHub release for delivery.
-Verify that the remote contains the new commit and latest release before
-reporting completion.
-
 ## Git and publication
 
-`main` is the clean public source history. Legacy local commits and private
-import/device reports must never be pushed. If a local archival branch exists,
-keep it local: do not use `git push --all` or `--mirror`. Do not rewrite another
-person's published commits or force-push casually.
+`main` is the latest stable source and `beta` is for the next preview. Keep
+stable versions at `MAJOR.MINOR`, and beta patches at `MAJOR.MINOR.PATCH` against
+the current stable base; for example, stable `9.3` and beta `9.3.2`. When a
+release is requested, keep `VERSION`, the displayed version, bundled packages,
+changelog and `docs/releases/<version>.md` consistent. Do not push an unrelated
+branch, promote a preview to stable, or rewrite public history. Never push
+private device reports or local archival branches (including via `--all` or
+`--mirror`).
+
+After Native checks pass, the release workflow publishes stable releases at
+`v<version>` with the latest flag; beta publishes versioned assets and notes at
+the `lumen-beta` prerelease without changing latest stable. Check the pushed
+commit, CI status, release channel and matching USB ZIP/SHA and wireless
+payload/metadata before reporting a release as available. Stable additionally
+ships the SDK, recovery and standalone packages. Do not replace published
+assets with different bytes under the same version; a Kindle may have fetched
+the original digest.
 
 Before publication inspect the exact staged file list, secret scan and release
 payload. Keep the public repository lean: source, tests, documentation, required
@@ -247,13 +277,22 @@ button look like its purpose? Prefer one coherent interaction over three clever
 but inconsistent variants. Leave the project easier for the next agent to
 understand than you found it.
 
-## 1.10 maintenance notes
+## Persistence and migration
 
-Files and Paper Quest IDs are retired tombstones; never renumber persisted app IDs.
-ToDo has only ToDo/Done and is fullscreen. Clipboard actions appear after the
-selection drag is released, not at the beginning of a long press. Notes ink is
-a fixed raster; erasing clears pixels and empty pages remove the ink file.
-Chat transcripts belong to user data and must survive updates.
+Keep stable package IDs and existing personal data. Files and Paper Quest
+are retired tombstones; never renumber persisted legacy IDs. Lists is the
+successor to ToDo and retains `lumen.todo`, its artwork and legacy state
+migration. Keep named checklists and checked states on update. Clipboard
+actions appear after a selection drag is released, not on long-press start.
+Notes ink is a fixed raster; erasing clears pixels and empty pages remove the
+ink file. Chat transcripts are user data and must survive updates.
+
+Use app-owned storage under `LUMEN_APP_DATA` with bounded, validated records and
+explicit migrations. Prefer the SDK's buffered state API where appropriate; do
+not put a synchronous disk write on every touch. For shipped app changes
+including assets, bump the app manifest version so existing installations
+receive the replacement. Never use a package update to reset app data or
+launcher preferences.
 
 Package validators reject data/backups in payloads. Reinstalling identical files
 must not produce a rollback copy. Keep the twelve-update regression test and
@@ -261,7 +300,7 @@ macOS AppleDouble handling: FAT can remove sidecars while a directory traversal
 still contains their names. Ignore only that FileNotFound case, never arbitrary
 cleanup errors. Documentation previews keep native pixels at 1:1.
 
-## 2.0 quality contracts
+## Rendering and typography contracts
 
 Use `system/ui/list.h` for paper lists: visible-ink primary/secondary alignment,
 quiet divider, leading icon and a separate trailing action column. Apps retain
@@ -291,22 +330,17 @@ surface or expiration during a gesture. Never dispatch a close gesture beneath
 an overlay. Named app endpoints support non-navigating component apps; navigation
 continues to use stable AppIntent IDs. An app need not be a launcher tile.
 
-## 2.1 ownership and design contracts
-
-Every active app owns its source under `lumen/apps/<name>/`. Public app APIs live
-beside their implementation (calculator/evaluate, flashcards/scheduler,
-news/provider and archive). `apps/host/compose.h` is the explicit composition root
-for the remaining unity-build view fragments. Shared dispatch adapters are still
-coupled: do not claim plugin isolation. Move behavior and state together when
-improving these boundaries; never introduce another release-number catch-all.
-System public APIs live beside their implementations under `lumen/system`.
+## Shared renderers and firmware boundaries
 
 Use `theme.h` roles and `typography.h` for hierarchy and primary actions. Use
-`icons.h` / `app_icons.h` semantic identities, not private app copies. Black is an
+`icons.h` / SDK semantic icon identities, not private app copies. Black is an
 intentional accent, not a replacement background for all controls. Floating
-surfaces have a crisp offset shadow; most geometry stays square. Launcher tiles
-use the shared continuous squircle mask. Library navigation uses the book icon.
-Photo contrast is display-only: never rewrite the user's original photo.
+surfaces have a crisp offset shadow; most geometry stays square. New launcher
+engravings should match the existing illustrated artwork and use the strict
+binary P5 76 × 76 grayscale format. Verify both the native-size launcher and
+44 px Manage Apps render. Press feedback uses the shared squircle mask. Library
+navigation uses the book icon. Photo contrast is display-only: never rewrite
+the user's original photo.
 
 Amazon imports are a Library responsibility. Device-owned supported KFX and
 MOBI-family files are prepared lazily and cached with source identity; originals
@@ -331,16 +365,7 @@ arrowheads and arc endpoints coherent. Dropdowns share option icons and a separa
 right-side selection tick; new action menus must provide meaningful semantics in
 `system/ui/dropdown_icons.h`, rather than drawing private menu rows.
 
-## Shipped app packages
-
-Frog Solitaire and Sliding Puzzle compile independently with tools/build-app.py. The system build also produces their .lumen-app release assets. Their data belongs to LUMEN_APP_DATA. Other linked compatibility views must be migrated through this same package API; do not add another origin-specific app class or special installer.
-
-The canonical source tree is `lumen/`. Use `python3 compile.py` for Kindle or
-`python3 compile.py host` for native preview. Device scripts, source manifests,
-packaging and tests live under `tools/`. The package mapping explicitly
-separates repository paths from on-device installation paths.
-
-## 3.9 interaction contracts
+## App-specific interaction contracts
 
 Snake and Tetris only step after their monotonic simulation deadline, never on
 every INPUT_STATUS event. Status events may arrive for unrelated display and
@@ -353,46 +378,70 @@ to the photo's filename, so edits are reflected on the lock screen.
 Markdown previews use the shared Reader and system/markdown converter. Do not
 build an independent Markdown parser in Notes.
 
-App installation is in the authenticated File Transfer web panel. Protocol 1 packages compile only their own sources and install without restarting or recompiling LUMEN. Existing app IDs accept the same packages. The generated AI guide must describe the SDK and /api/apps/install, never ask an agent to modify the system to add an app. Full GitHub updates include changed runtime resources and use a write-ahead journal plus trial rollback.
+Games open instructions in the shared Reader. Keep the existing Frog Solitaire,
+Sliding Puzzle and Tic Tac Toe help actions and Tic Tac Toe score persistence.
+Verify latency from the native input path; don’t infer Kindle input/refresh
+latency solely from host CPU timings.
 
+Reader previews must not mutate the active book, progress or installed
+typography. For reflow or footer changes, check saved reading anchors, Reader
+chrome/fullscreen transitions, and PDF versus reflowable behavior. A system
+overlay opened from fullscreen must own its entire chrome region and restore
+the underlying app when dismissed. Test matching hit regions, not only pixels.
 
-## Public release completion
+## Public release assets
 
-A source push alone does not finish a versioned public update. Publish the matching
-GitHub release with the verified ZIP and SHA-256 asset, and verify its version and
-latest-release status before reporting completion. Inspect the current README and
-installation/default/package-size figures. Regenerate public native screenshots
-when visible UI changes, especially Home, icon style and navigation. Use original
-demo data only and identify previews as native software renders. Keep the release
-notes and source tag aligned with the published package.
+A source push alone does not finish a requested versioned release. Inspect
+README links, installation defaults and runtime size, and regenerate relevant
+public screenshots when the stable user-facing UI changes, especially Home,
+icon style and navigation. Use real native renders with original demo data;
+label stylized bezels as concept frames rather than hardware photos.
 
-## 4.0 network and Markdown contracts
+## Network and Markdown contracts
 
 Connect must never block waiting for the first bytes on a newly accepted socket.
 Collect headers with bounded slots and deadlines before entering the request body
 handler. Keep idle sleep prevention owned by the server and restore it on exit.
 CommonMark rendering uses the cmark-gfm library from the pinned MuPDF source.
-Do not reintroduce an ad-hoc Markdown parser.
+Do not reintroduce an ad-hoc Markdown parser. The Web Interface exposes the
+authenticated Apps panel. Offer the matching SDK ZIP via paired
+`GET /api/apps/sdk` on both stable and beta, and install packages with
+`PUT /api/apps/install`. Keep the app-building prompt aligned with the actual
+SDK headers and those endpoints; it must not require a repository checkout or
+a shell source patch. Independent package installs leave the shell executable
+unchanged and do not require restarting LUMEN.
 
-## 4.1 layout and update contracts
+Use bounded, cancellable work for remote providers; don't start it from redraw.
+Show cached data before fetches where possible; distinguish explicit offline
+storage from disposable caches. Respect attribution and provider usage rules.
+Downloaded adventure files and artwork are content, not app privileges.
+Validate sizes, paths and format before import and preserve the reader's place
+or the active game's state on failures.
+
+## Layout contracts
 
 - Calculator MathBox uses a **mathematical axis**, measured from the plus glyph; fractions put their rule on this axis. Do not restore a Latin baseline for operators/functions.
-- The featured Library page uses the exact lower-row grid of subsequent pages. Home labels remain single-line, same font/ink, UTF-8-safe ellipsis.
+- Preserve both Library cover-fit modes: a crop-only sizing change must not alter Original ratio. Home labels remain single-line, with consistent typography and UTF-8-safe ellipsis.
 - Notes ink and text share the same viewport offset, including adjacent page rasters. Never pin drawing overlays to screen coordinates while text scrolls.
 - Sleep timeout belongs only to Appearance → Sleep screen. Cropping cover padding is unconditional. Lock time/date overlays apply to every mode.
-- The GitHub update worker is asynchronous, bounded, cancellable and HTTPS-only. Verify complete package identity, version, digest, size, paths and ARM ELF before approval. Preserve app/user data. Publish full-runtime ZIP, wireless metadata, SDK and app artifacts alongside the USB ZIP/SHA.
-- Independent app processes use the versioned SDK and one origin-neutral catalog. Linked compatibility views remain for older implementations; do not claim they are all extracted. Every ID may accept an independent replacement.
 
-## 4.2 clock and typography contracts
+## Clock contracts
 
 LUMEN's large time displays are typography, not fake seven-segment numerals. Use the shared native-size `type_display` renderer and bounded cache; never scale up small UI bitmap glyphs. Faces should have deliberate numeral placement, balanced hand weights, recognizable visual families and restrained details. Preserve stored face IDs when changing display order. Use the central fullscreen icon with rounded joins and strong small-size contrast.
 
-## 4.3 package/update safety
+## Package and wireless update safety
 
-App package IDs are identities, never an origin/privilege class. Match existing IDs when updating shipped apps; no duplicate tiles. App installation must leave the system executable unchanged. Keep code/assets separate from user state. Use queued nonblocking IPC, shared UI, keyboard, selection menus, Reader requests and lifecycle messages. Bound frames/commands and reap children. Never inherit framebuffer/input descriptors into app executables.
+Package IDs are identities, never a privilege or origin class. Match existing
+IDs when updating shipped apps; don't create duplicate tiles. Keep code/assets
+separate from user state. Use queued nonblocking IPC, shared UI and lifecycle
+messages. Bound frames/commands and reap children.
 
-The complete runtime updater must preserve books, data and installed app directories, including when runtime assets change. Validate every staged file before changes, durably copy originals, commit the journal before writes, and durably commit Keep before deleting backups. Preserve interruption/rollback tests. Do not overwrite an executing helper. Future main-branch releases are automatically built/published only after Native checks pass and VERSION changes. Keep the generated SDK/guide aligned with actual supported protocol operations.
-
-## Deferred standalone-app feedback (4.4)
-
-User reports Frog Solitaire and Sliding Puzzle feel slower and have lost their Reader explanation buttons. Investigate process/IPC, JSON-frame serialization/parsing and initial rendering costs; these are probable contributors, not measured hardware conclusions. Restore their explanation actions in a later update. The user explicitly requested no fixes to those issues in 4.4. Tic Tac Toe is now also a standalone package; keep its ID, score persistence and Reader help action.
+The GitHub update worker is asynchronous, bounded, cancellable and HTTPS-only.
+Verify package identity, version, size, digest, paths and ARM ELF before
+approval. Stage complete payloads on persistent storage, not the Kindle's
+small RAM-backed `/var`; check available space before downloads and backup
+operations. Runtime updates must preserve books, user data and installed app
+directories. Validate every staged file before changes, durably copy originals
+and write the journal before changing the live runtime. Keep trial rollback and
+interruption tests; durably commit Keep before deleting backups. Never overwrite
+an executing helper.

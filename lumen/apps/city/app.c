@@ -9,9 +9,9 @@ typedef struct {
 } City;
 typedef struct {int residents,homes,shops,parks,roads;} Totals;
 
-static City city;
-static int dirty, tool=ROAD, reset_open, notice, last_balance;
-enum { NOTE_NONE, NOTE_OCCUPIED, NOTE_FUNDS, NOTE_PROTECTED, NOTE_ADVANCED };
+static City city, before_build;
+static int dirty, tool=ROAD, reset_open, notice, last_balance, can_undo, inspected=-1;
+enum { NOTE_NONE, NOTE_OCCUPIED, NOTE_FUNDS, NOTE_PROTECTED, NOTE_ADVANCED, NOTE_UNDO, NOTE_CONNECTION };
 static const int prices[]={0,12,60,85,45};
 
 static const char *word(const char *de,const char *en,const char *fr) {
@@ -23,6 +23,7 @@ static void new_city(void) {
     city.tile[ROAD_GATE+SIDE+1]=HOME;
     city.people[ROAD_GATE+SIDE+1]=4;
     tool=ROAD;
+    can_undo=0;
     notice=NOTE_NONE;
     dirty=1;
 }
@@ -95,23 +96,38 @@ static void advance(void) {
     city.cash=cash<0 ? 0 : cash>CASH_LIMIT ? CASH_LIMIT : cash;
     if(city.month<MONTH_LIMIT)city.month++;
     notice=NOTE_ADVANCED;
+    can_undo=0;
     dirty=1;
 }
 static void place(int at) {
     int old=city.tile[at];
     notice=NOTE_NONE;
-    if(old==tool)return;
     if(tool==REMOVE) {
         if(at==ROAD_GATE){notice=NOTE_PROTECTED;return;}
         if(old==EMPTY)return;
+    } else {
+        if(old!=EMPTY){notice=NOTE_OCCUPIED;inspected=at;return;}
+        if(city.cash<(uint32_t)prices[tool]){notice=NOTE_FUNDS;return;}
+    }
+    before_build=city;
+    can_undo=1;
+    if(tool==REMOVE) {
         city.tile[at]=EMPTY;
         city.people[at]=0;
     } else {
-        if(old!=EMPTY){notice=NOTE_OCCUPIED;return;}
-        if(city.cash<(uint32_t)prices[tool]){notice=NOTE_FUNDS;return;}
         city.cash-=prices[tool];
         city.tile[at]=tool;
+        unsigned char served[CELLS];
+        measure(served);
+        if(!served[at])notice=NOTE_CONNECTION;
     }
+    dirty=1;
+}
+static void undo_build(void) {
+    if(!can_undo)return;
+    city=before_build;
+    can_undo=0;
+    notice=NOTE_UNDO;
     dirty=1;
 }
 static void line(int x,int y,int x2,int y2,int w,int gray) {
@@ -154,12 +170,19 @@ static void draw_tile(int i,int x,int y,int served,int type) {
         ui_paint_ellipse(cx+10,cy-5,10,14,ink);
     }
 }
+static void draw_gate(void) {
+    const int y=MAP_TOP+(ROAD_GATE/SIDE)*CELL_H+CELL_H/2;
+    box(MAP_LEFT+5,y-14,4,24,0,-1);
+    line(MAP_LEFT+8,y-13,MAP_LEFT+21,y-13,2,0);
+    line(MAP_LEFT+21,y-13,MAP_LEFT+18,y-8,2,0);
+    line(MAP_LEFT+18,y-8,MAP_LEFT+8,y-8,2,0);
+}
 static void help(void) {
     const char *title=word("Stadtbau","City Builder","Ma ville");
     lumen_app_open_with("lumen.reader","open_document","",title,word(
-        "Baue Straßen ab dem westlichen Stadttor. Häuser, Läden und Parks müssen direkt an einer verbundenen Straße liegen. Läden schaffen Arbeit für mehr Einwohner, und Parks in der Nähe lassen Häuser schneller wachsen. Tippe auf „Nächster Monat“ für Wachstum und Steuern. Erreiche 60 Einwohner oder baue in Ruhe weiter. Abreißen ist kostenlos, erstattet aber keine Baukosten. Deine Stadt wird lokal gespeichert.",
-        "Build roads from the western city gate. Homes, shops and parks need a connected road directly next to them. Shops let more residents move in, and nearby parks make homes fill faster. Tap Next month for growth and taxes. Aim for 60 residents or keep building at your own pace. Demolition is free but does not refund construction. Your city is saved locally.",
-        "Construisez des routes depuis la porte à l’ouest. Maisons, commerces et parcs doivent toucher une route reliée. Les commerces attirent des habitants et les parcs proches accélèrent leur arrivée. Touchez « Mois suivant » pour la croissance et les impôts. Visez 60 habitants ou continuez à votre rythme. Démolir est gratuit, mais sans remboursement. Votre ville est sauvegardée localement."));
+        "Baue Straßen ab dem westlichen Stadttor. Häuser, Läden und Parks müssen direkt an einer verbundenen Straße liegen. Läden schaffen Arbeit für mehr Einwohner, und Parks in der Nähe lassen Häuser schneller wachsen. Tippe auf „Nächster Monat“ für Wachstum und Steuern. Erreiche 60 Einwohner oder baue in Ruhe weiter. Abreißen ist kostenlos. Rückgängig stellt die letzte Änderung und ihre Kosten vor dem nächsten Monat wieder her. Deine Stadt wird lokal gespeichert.",
+        "Build roads from the western city gate. Homes, shops and parks need a connected road directly next to them. Shops let more residents move in, and nearby parks make homes fill faster. Tap Next month for growth and taxes. Aim for 60 residents or keep building at your own pace. Demolition is free. Undo restores the last edit and its cost before the next month. Your city is saved locally.",
+        "Construisez des routes depuis la porte à l’ouest. Maisons, commerces et parcs doivent toucher une route reliée. Les commerces attirent des habitants et les parcs proches accélèrent leur arrivée. Touchez « Mois suivant » pour la croissance et les impôts. Visez 60 habitants ou continuez à votre rythme. Démolir est gratuit. Avant le mois suivant, annulez la dernière modification et récupérez son coût. Votre ville est sauvegardée localement."));
 }
 static const char *label(int type) {
     switch(type) {
@@ -174,8 +197,6 @@ static void draw(void) {
     const char *title=word("Stadtbau","City Builder","Ma ville");
     lumen_view_title(title);
     ui_paint_heading(title,2);
-    lumen_button_action("help",468,74,44,44,"?",0);
-    lumen_icon_action("restart",528,74,IC_RESTART);
     if(reset_open) {
         ui_paint_text(28,220,544,56,word("Neue Stadt beginnen?","Start a new city?","Créer une nouvelle ville ?"),PAINT_HEADING);
         ui_paint_text(28,277,544,45,word("Die aktuelle Stadt wird ersetzt.","This replaces your current city.","Votre ville actuelle sera remplacée."),PAINT_BODY);
@@ -183,13 +204,20 @@ static void draw(void) {
         lumen_button_action("confirm",313,339,259,55,word("Neu beginnen","Start over","Recommencer"),1);
         return;
     }
+    if(can_undo)lumen_icon_action("undo-build",410,74,IC_UNDO);
+    lumen_button_action("help",468,74,44,44,"?",0);
+    lumen_icon_action("restart",528,74,IC_RESTART);
     unsigned char served[CELLS];
     Totals t=measure(served);
     char summary[112],hint[128];
     snprintf(summary,sizeof(summary),word("Monat %u  ·  Kasse %u","Month %u  ·  Funds %u","Mois %u  ·  Fonds %u"),city.month,city.cash);
     lumen_text(28,119,330,32,summary,PAINT_BODY,-1,1);
     snprintf(summary,sizeof(summary),word("%d / %d Einwohner","%d / %d residents","%d / %d habitants"),t.residents,GOAL);
-    lumen_text(28,151,330,28,summary,PAINT_SECONDARY,-1,1);
+    lumen_text(28,147,310,27,summary,PAINT_SECONDARY,-1,1);
+    /* A real population-to-goal meter; the number remains readable in low contrast. */
+    box(28,176,310,4,210,-1);
+    int progress=t.residents>GOAL ? GOAL : t.residents;
+    if(progress>0)box(28,176,310*progress/GOAL,4,0,-1);
     lumen_button_action("advance",371,127,201,45,word("Nächster Monat","Next month","Mois suivant"),1);
     int bottom=MAP_TOP+CELL_H*SIDE;
     for(int i=0;i<=SIDE;i++) {
@@ -203,6 +231,7 @@ static void draw(void) {
         /* Empty cells and map pieces share the same generous tap target. */
         lumen_index_action("cell",i,x+1,y+1,CELL_W-2,CELL_H-2);
     }
+    draw_gate();
     for(int i=0;i<5;i++) {
         static const int ids[]={ROAD,HOME,SHOP,PARK,REMOVE};
         int type=ids[i],x=28+i*110;
@@ -212,7 +241,18 @@ static void draw(void) {
     }
     const char *status=hint;
     switch(notice) {
-    case NOTE_OCCUPIED:status=word("Räume dieses Feld zuerst frei.","Clear this tile first.","Libérez d’abord cette case.");break;
+    case NOTE_OCCUPIED:
+        if(inspected>=0 && inspected<CELLS) {
+            const int type=city.tile[inspected];
+            const char *service=served[inspected] ? word("Verbunden","Connected","Relié") :
+                word("Straße zum Tor fehlt","Needs a road to the gate","Route vers la porte requise");
+            if(type==HOME)
+                snprintf(hint,sizeof(hint),word("Haus · %u/8 Einwohner · %s","Home · %u/8 residents · %s","Maison · %u/8 habitants · %s"),(unsigned)city.people[inspected],service);
+            else snprintf(hint,sizeof(hint),"%s · %s",label(type),service);
+        } else status=word("Feld schon bebaut.","Tile already built.","Cette case est occupée.");
+        break;
+    case NOTE_UNDO:status=word("Letzten Bau rückgängig gemacht.","Last build undone.","Dernière construction annulée.");break;
+    case NOTE_CONNECTION:status=word("Hier fehlt eine Straße zum Stadttor.","Connect this tile to the city gate.","Reliez cette case à la porte de la ville.");break;
     case NOTE_FUNDS:status=word("Nicht genug Geld.","Not enough funds.","Fonds insuffisants.");break;
     case NOTE_PROTECTED:status=word("Das Stadttor bleibt bestehen.","The city gate cannot be removed.","La porte ne peut pas être retirée.");break;
     case NOTE_ADVANCED:
@@ -221,6 +261,8 @@ static void draw(void) {
         break;
     default:
         if(tool==REMOVE)status=word("Tippe ein Feld an, um es zu räumen.","Tap a tile to clear it.","Touchez une case pour la dégager.");
+        else if(city.month==1 && t.roads==3 && tool==ROAD)
+            snprintf(hint,sizeof(hint),word("Straße: %d · Vom Tor aus weiterbauen","Road: %d · Build from the gate","Route : %d · Construisez depuis la porte"),prices[tool]);
         else snprintf(hint,sizeof(hint),word("Baukosten: %d pro Feld","Build cost: %d per tile","Coût : %d par case"),prices[tool]);
         break;
     }
@@ -238,6 +280,7 @@ static int input(const Input *in) {
     if(!strcmp(id,"help"))help();
     else if(!strcmp(id,"restart"))reset_open=lumen_back=1;
     else if(!strcmp(id,"advance"))advance();
+    else if(!strcmp(id,"undo-build"))undo_build();
     else {
         int item=lumen_action_index(id,"tool",5);
         if(item>=0) {

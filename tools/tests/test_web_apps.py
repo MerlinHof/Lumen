@@ -222,12 +222,12 @@ class Fixture(BaseHTTPRequestHandler):
 
 
 class App:
-    def __init__(self, key, folder):
+    def __init__(self, key, folder, extra_env=None):
         self.frames = queue.Queue()
         self.process = subprocess.Popen(
             [str(ROOT/'build/apps/host'/key/'app')], stdin=subprocess.PIPE,
             stdout=subprocess.PIPE, text=True,
-            env=dict(os.environ, LUMEN_APP_DATA=str(folder),
+            env=dict({**os.environ, **(extra_env or {})}, LUMEN_APP_DATA=str(folder),
                      LUMEN_DOCUMENT_TOOL=str(ROOT/'build/host/lumen-host'),
                      LUMEN_APP_ASSETS=str(ROOT/'lumen/apps/browser')))
         Thread(target=self.read, daemon=True).start()
@@ -284,7 +284,10 @@ with ThreadingHTTPServer(('127.0.0.1',0),Fixture) as server, TemporaryDirectory(
     try:
         home=app.wait(lambda ui: label(ui,'Standard Ebooks'))
         assert label(home,'Google Search') and any(c.get('id')=='home' for c in home)
+        assert label(home,'Enter address or search') and label(home,'Web search uses Marginalia')
         assert any(c.get('id')=='search-web' for c in home)
+        app.click('home-3')
+        assert app.wait_event(lambda f:f.get('request')=='input')['action']==6
         app.click('search-web')
         assert app.wait_event(lambda f:f.get('request')=='input')['action']==4
         app.click('home-0')
@@ -415,6 +418,36 @@ with ThreadingHTTPServer(('127.0.0.1',0),Fixture) as server, TemporaryDirectory(
     finally:
         app.close()
     print('PASS Home Assistant draws fullscreen compact numeric history and fetches the selected time range.')
+
+# Exercise the exact public URL selection independently of transient network/provider state.
+with TemporaryDirectory() as tmp:
+    folder=Path(tmp)
+    curl=folder/'curl'
+    curl.write_text('''#!/bin/sh
+for url; do :; done
+case "$url" in
+  'https://www.google.com/search?q=ink%20%26%20paper')
+    printf '%s' '<html><body><a href="/httpservice/retry/enablejs?x=y">Enable JS</a></body></html>' ;;
+  'https://old-search.marginalia.nu/search?query=ink%20%26%20paper')
+    printf '%s' '<html><body><section class="card search-result"><h2><a class="title" href="https://example.org/books">Ink &amp; paper</a></h2><p class="description">Read <strong>more</strong> here.</p></section><script>unexpectedScript()</script></body></html>' ;;
+  *) exit 22 ;;
+esac
+printf '\nLUMEN-EFFECTIVE-URL:%s\t200\n' "$url"
+''')
+    curl.chmod(0o700)
+    app=App('lumen.browser',folder,{'PATH':str(folder)+os.pathsep+os.environ['PATH']})
+    try:
+        app.send('text',action=5,text='ink & paper')
+        app.wait(lambda ui: label(ui,'Search with Marginalia'))
+        app.click('search-alternative')
+        commands=app.wait(lambda ui: label(ui,'Marginalia Search'))
+        assert any(c.get('id')=='link:0' for c in commands), commands
+        html=(folder/'browser-0.html').read_text()
+        assert 'Ink &amp; paper' in html and 'Read more here.' in html
+        assert 'https://example.org/books' in html and 'unexpectedScript' not in html
+    finally:
+        app.close()
+print('PASS Google search interstitial retries the exact query and renders simplified independent results.')
 
 status=subprocess.run(
     [str(ROOT/'build/apps/host/lumen.status-bar/app')], text=True, capture_output=True, check=True,

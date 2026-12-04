@@ -146,6 +146,12 @@ assert default_ids[:12]==[
     'lumen.settings','lumen.weather','lumen.store','lumen.insights','lumen.home-assistant','lumen.wikipedia',
 ]
 assert {'lumen.maps','lumen.adventures'}.issubset(default_ids)
+# The launcher accepts exact 76×76 P5 artwork. A larger PGM silently falls back.
+for app_icon in ('adventures','city','maps','todo'):
+    artwork=(ROOT/'lumen/apps'/app_icon/'assets/icon.pgm').read_bytes()
+    signature=b'P5\n76 76\n255\n'
+    assert artwork.startswith(signature) and len(artwork)==len(signature)+76*76,app_icon
+
 assert default_ids[-22:]==['lumen.'+key for key in (
     'braintrain','minesweeper','hangman','tetris','snake','chess','tic-tac-toe','2048',
     'solitaire','sudoku','wordle','nonograms','hex','bingo','connect-four','knights-tour',
@@ -471,7 +477,7 @@ frames,folder=app_session('lumen.todo',[
     component('add'),todo_text(1,'New task\nSecond line'),
     component('0'),todo_text(2,'Edited task'),
     todo_tabs(2),component('add'),todo_text(1,'Buy bread'),component('3','toggled'),
-    todo_tabs(0),component('list-options'),todo_select(6,0),
+    todo_tabs(0),component('uncheck-all'),component('undo-reset'),component('uncheck-all'),
 ])
 ui_frames=[f for f in frames if 'ui' in f]
 assert next(c['labels'] for c in ui_frames[0]['ui'] if c['type']=='component_segments')==['ToDo','Holiday','Shopping']
@@ -480,7 +486,9 @@ assert todo_rows(ui_frames[0])[-1]['checked']==todo_rows(ui_frames[0])[-1]['pinn
 assert todo_rows(ui_frames[0])[-1]['detail']
 assert any(f.get('request')=='input' and f.get('text')=='Older task' for f in frames)
 assert any([r['title'] for r in todo_rows(f)]==['Second old task','New task\nSecond line','Edited task'] for f in ui_frames)
-assert any(f.get('options')==['Uncheck all'] for f in frames)
+assert any(c.get('id')=='uncheck-all' and c.get('text')=='Uncheck all' for f in ui_frames for c in f['ui'])
+assert any(c.get('id')=='undo-reset' and c.get('text')=='Undo reset' for f in ui_frames for c in f['ui'])
+assert [sum(r['checked'] for r in todo_rows(f)) for f in ui_frames[-3:]]==[0,1,0]
 assert all(not r['checked'] for r in todo_rows(ui_frames[-1]))
 assert all(c['columns']==1 for f in ui_frames for c in f['ui'] if c['type']=='flow_list')
 assert (folder/'lists-v3.bin').is_file() and legacy_file.read_bytes()==bytes(legacy_tasks)
@@ -489,17 +497,24 @@ frames,_=app_session('lumen.todo',[
     todo_tabs(2),component('new-list'),todo_text(5,'Weekend'),
     component('add'),todo_text(1,'Return book'),component('4','deadline'),
     todo_text(4,'2020-03-01 09:30'),component('4','pinned'),
-    component('previous-lists'),todo_tabs(2),component('next-lists')
+    component('previous-lists'),component('next-lists'),
+    component('list-options'),todo_select(6,0),todo_select(9,3)
 ])
 ui_frames=[f for f in frames if 'ui' in f]
 assert any(len(rows)==1 and rows[0]['title']=='Buy bread' and rows[0]['checked'] for f in ui_frames if (rows:=todo_rows(f)))
+assert any(f.get('options')==['ToDo','Holiday','Shopping','Weekend'] for f in frames)
 assert any(c.get('text')=='Weekend' for c in ui_frames[-1]['ui'])
 assert len(todo_rows(ui_frames[-1]))==1 and todo_rows(ui_frames[-1])[0]['title']=='Return book'
 row=todo_rows(ui_frames[-1])[0]
 assert row['warning']==1 and row['pinned']==1 and row['detail']=='2020-03-01 09:30'
 frames,_=app_session('lumen.todo',[component('next-lists')])
 assert todo_rows(frames[-1])[0]['title']=='Return book'
-print('PASS packaged Lists migrates ToDo, preserves multiline items, pin and deadline, groups checked items at the bottom, and persists reusable custom tabs.')
+frames,_=app_session('lumen.todo',[
+    component('0','deleted'),todo_select(3,1),component('0','toggled'),
+])
+assert all(not r['checked'] for r in todo_rows(frames[-1]))
+assert [r['title'] for r in todo_rows(frames[-1])]==['Second old task','New task\nSecond line']
+print('PASS packaged Lists preserves legacy and custom tabs, pins and deadlines; supports scoped reset/undo and ignores obsolete row IDs after deletion.')
 
 (data/'study').mkdir(exist_ok=True)
 (data/'study'/'Lesson.txt').write_text('Test lesson')

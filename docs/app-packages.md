@@ -18,7 +18,11 @@ second launcher tile. The native executable runs in its own process.
 
 ## Build an app without building LUMEN
 
-Download the SDK ZIP from the release, install **Zig 0.14.1**, and run:
+For the exact SDK version in use (including beta), enable **Settings → Web
+Interface**, pair from another device, and choose **Apps → Download SDK**.
+The paired `GET /api/apps/sdk` endpoint serves the same ZIP; its `VERSION`
+matches `GET /api/system/status`. Stable GitHub releases also have an SDK
+download. Unzip it, install **Zig 0.14.1**, and run:
 
 ```sh
 python3 build-app.py package.json
@@ -61,8 +65,11 @@ require 6.5 or later. From 6.6, packages can declare a `launcher` object with
 ## System providers
 
 A package may declare a role in `provides`. The startup role requires a
-foreground surface, as do `document` and `books`. The other four roles require an overlay surface and
-receive their existing role-specific event stream. To override a shipped
+foreground surface, as do document, book, device-control, file-transfer,
+written-document, assistant and encyclopedia providers. Input, status,
+notification, sleep and alarm providers use overlays; agenda providers use a
+background surface. The builder validates the full role list and surface
+requirements; normal apps do not need to declare a provider. To override a shipped
 provider, install a package declaring that role and set the respective entry
 in `lumen/data/providers.conf` before restarting LUMEN.
 
@@ -196,7 +203,7 @@ for existing Settings packages.
 
 ## Existing app implementations
 
-All 53 active apps ship as independent packages. Their build
+All bundled apps ship as independent packages. Their build
 manifests are the `lumen/apps/*/package.json` files. A missing package displays a
 missing-app screen. Home offers access to Settings, which includes the Web Interface.
 

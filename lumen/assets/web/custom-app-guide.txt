@@ -1,58 +1,102 @@
-Build and install the LUMEN app I describe below. Do not rebuild or replace LUMEN.
-The address/code above belong to this user's Kindle on this LAN. Never commit
-connection codes, addresses, personal content or credentials.
+Build the LUMEN app described at the end of this prompt. Build an independent
+.lumen-app package, not a new LUMEN system image. If the idea is missing, ask
+for it. Report what you tested or could not verify.
 
-APP PROTOCOL 2 — one package identity and contract for all apps:
-1. Get the SDK from the installed LUMEN release at
-https://github.com/MerlinHof/Lumen. Read tools/sdk/lumen_app.h,
-tools/build-app.py and docs/app-packages.md. Use the matching SDK release.
-No MuPDF build or system compilation is needed. The SDK is a small C client.
-The SDK ZIP release includes a ready-to-use standalone build script and examples.
-2. Make a folder containing your C sources and package.json:
-{"format":"lumen-app-2","api":2,"entry":"app","surfaces":["foreground"],"id":"your.reverse-domain.app",
- "name":"Your App","version":"1.0.0","sources":["main.c"]}
-Use a stable ID. Updating an existing app uses that SAME ID, never a duplicate.
-Apps shipped with LUMEN have IDs such as lumen.calculator, lumen.notes and
-lumen.sliding-puzzle; the same package mechanism can replace their implementation.
-Do not replace an existing app unless the user requested it.
-3. Build only this app with:
-python3 tools/build-app.py path/to/package.json --target kindle
-The standalone SDK uses python3 build-app.py package.json instead.
-Use the pinned Zig compiler or set ZIG to its executable. Target ARMv7 static
-musl; do not depend on Amazon libraries or access the framebuffer/input devices.
-4. Runtime protocol is bounded newline JSON on stdin/stdout. Use lumen_run,
-lumen_begin/end and ui_paint_* wrappers from the SDK. Receive open, input,
-pause, resume and text events. UI is 600x800; the shared status bar owns y<56.
-Use the system's text roles, heading, buttons, icon controls, surfaces, ellipses,
-lines and hitboxes. You send UI descriptions; LUMEN renders with its own rounding,
-antialiasing, typography, touch feedback and refresh engine. No private refresh
-loops, delays or background animations. Keep stdout exclusively for protocol.
-5. For keyboard input send lumen_request("input",title,current_text,action).
-Read the returned text event. For a rich document use the "reader" request with
-Markdown in text and a title; LUMEN opens its shared Reader with user preferences.
-"notify" shows the shared notification. Use the protocol's "open" intent for
-navigation to another app. Do not implement another keyboard or Reader.
-6. Store personal state only under LUMEN_APP_DATA; it survives app/system updates.
-Use validated, bounded files and atomic saves. Keep work asynchronous and finite.
-Apps run as separate processes, but are TRUSTED native programs, not security
-sandboxes. Do not start/stop firmware services. Do not read unrelated user data.
-7. Design: calm paper-native tools; white space, dark ink, confident serif headings,
-quiet secondary text, comfortable 44px touch targets, consistent 28px margins.
-Use the shared UI rather than a generic web/phone aesthetic. Black primary accents
-are deliberate; no faint hairlines. Use the system icons at toolbar sizes.
-For a launcher icon add icon.pgm as an asset: binary P5, exactly 76x76 grayscale,
-header "P5\n76 76\n255\n". Match the engraved pencil/ink objects: deep blacks,
-open white paper, uniform detail density, no squircle frame baked into the image.
-Provide DE/EN/FR text according to the open event's language (0/1/2).
-8. Test the app's input/state and host build briefly. Keep all generated files,
-SDK dependencies and local credentials out of Git. Do not modify the OS to add
-an app. The result is a .lumen-app ZIP with its manifest, executable and assets.
-9. Install with a single authenticated PUT:
-PUT DEVICE_URL/api/apps/install
-Authorization: Bearer PAIRING_CODE
-Content-Type: application/octet-stream
-Body: the .lumen-app bytes. Expect HTTP 201. GET /api/apps lists the unified
-catalog. The app appears in Home; LUMEN does NOT restart. If the code expires,
-ask for the current code. Do not guess it or retry unauthenticated repeatedly.
+1. Match the Kindle's SDK
+   INSTALLED_VERSION above is the device version, including any beta suffix.
+   In the paired Web Interface use Apps → Download SDK, or fetch:
+     GET DEVICE_URL/api/apps/sdk
+     Authorization: Bearer PAIRING_CODE
+   Unzip it and check LUMEN-SDK-2/VERSION against INSTALLED_VERSION. Read its
+   README.md, sample and lumen_app.h. This is the exact device SDK, not a
+   floating branch. If the download is unavailable on an older device, use
+   the matching SDK or source from https://github.com/MerlinHof/Lumen.
+   In a source checkout, read AGENTS.md, docs/app-packages.md and tools/sdk/.
+   Never commit, log or share a live pairing code, LAN URL, or user content.
+   Use the given URL only for this Kindle's authorized session.
+
+2. Create a standalone app
+   Use a unique, stable lowercase ID, preferably your own reverse domain.
+   Only use an existing ID when the user explicitly wants to update that app.
+   Preserve its data schema and increment its version when shipping an update.
+   A minimal package.json is:
+   {"format":"lumen-app-2","api":2,"entry":"app","surfaces":["foreground"],
+    "id":"example.my-app","name":"My App","version":"1.0.0",
+    "sources":["main.c"],"assets":["assets/icon.pgm"]}
+   The first-party layout and tooling use package manifests, not numeric app
+   routes. Do not edit core, firmware, shipped system apps or shared services
+   just to add this app. A normal app needs no provider roles, background
+   execution, firmware commands or extra privileges.
+
+3. Build and verify
+     python3 build-app.py package.json --target host
+     python3 build-app.py package.json --target kindle
+   From a repository checkout the corresponding script is tools/build-app.py.
+   The host build needs clang; Kindle uses pinned Zig 0.14.1 (or set ZIG),
+   static ARMv7 Linux/musl. The standalone SDK needs no MuPDF or Amazon
+   libraries. Use SDK facilities in preference to extra dependencies. The
+   repository builder can also use its pinned quickjs, litehtml and stb_image
+   dependencies when appropriate; those toolchains/engines are not vendored
+   into the standalone SDK. Any extra native code needs a named purpose and
+   license, bounded resource use and a real target build.
+   Test app behavior with a temporary LUMEN_APP_DATA and representative
+   open/input/pause/resume wire events. Exercise a real tap workflow, empty
+   states, paging, persistence/reopen and failures. Inspect the resulting
+   .lumen-app archive and confirm it is the ARM build before installation.
+
+4. Reuse LUMEN's UI and input
+   Package Protocol 2 uses bounded newline JSON on stdin/stdout. Surface
+   API 3 normalizes coordinates; the SDK uses a 600×800 reference surface.
+   The shared status bar occupies y < 56. Never access a physical framebuffer
+   or touch device. Do not print diagnostics on stdout.
+   Start with lumen_run and shared semantic components such as lumen_page,
+   lumen_component_button, lumen_switch_row, lumen_segments and lumen_flow_list.
+   Use stable action IDs rather than raw coordinates for ordinary controls.
+   Use shared buttons, icons, dialogs, typography and system tap highlighting;
+   use low-level paint only for graphics that need it. Let the host refresh
+   E-Ink. No private refresh timers, idle rendering, or permanent animations.
+   Design for dark ink on paper, 28px margins and comfortable 44px touch targets.
+   Preserve consistency in dark mode, keyboard overlays, lists and Back.
+   Use lumen_view_title/lumen_set_back_title where a view needs an explicit
+   title or Back destination. A dropdown must not change navigation context.
+   Use the current open/resume language (0 German, 1 English, 2 French).
+   For the launcher include binary P5 assets/icon.pgm with exact header
+   P5\n76 76\n255\n, followed by 5776 grayscale bytes. Match LUMEN's engraved
+   objects: confident silhouettes, paper highlights, restrained hatching, no
+   baked frame. Use system glyphs for toolbar controls, not launcher artwork.
+
+5. Use shared services and protect the user's state
+   Use the built-in keyboard via the input request or lumen_multiline;
+   handle INPUT_TEXT on submission and leave state intact on cancel. Use
+   anchored selectors and the shared
+   notification provider and Reader rather than private replacements. The
+   Reader can show inline Markdown or app-private documents via the documented
+   helpers. Use documented open/intent/service contracts for inter-app
+   actions; keep Back behavior and handle unavailable apps.
+   LUMEN_APP_DATA is the app's own persistent storage; LUMEN_APP_ASSETS is
+   its packaged read-only material. Use scoped lumen_storage_* helpers,
+   atomic writes, versioned data and checkpoint/save hooks. Never read or
+   alter another app's state or unrelated personal files. Render disposable
+   raster surfaces in LUMEN_APP_SURFACES where appropriate, with revision
+   numbers when pixels change. Do not treat package isolation as a sandbox:
+   install only trusted native code.
+   For necessary networking use the SDK HTTP and worker helpers with verified
+   TLS, strict size/time limits, meaningful errors, cancel/pause cleanup and
+   no idle polling. Send data to named providers only when the feature needs
+   it; no hidden tracking, keys in source, or recurring background work by
+   default. Remain useful offline where the feature allows it.
+
+6. Install only the app the user requested
+   Use the paired Apps panel to upload the .lumen-app, or send:
+     PUT DEVICE_URL/api/apps/install
+     Authorization: Bearer PAIRING_CODE
+     Content-Type: application/octet-stream
+     Body: the .lumen-app archive bytes (not a system .zip or .lumen-system).
+   HTTP 201 means accepted. Confirm the ID and version with GET /api/apps
+   and tell the user where to open it in Home. Do not use /api/update or
+   /api/custom-app to install an app; those routes are for system updates.
+   App install does not restart LUMEN. If the SDK or install address is
+   unreachable, deliver the tested .lumen-app and say how to upload it.
+   If pairing expired, ask for a fresh code rather than guessing.
 
 MY APP IDEA:

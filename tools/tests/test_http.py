@@ -1,5 +1,5 @@
 from pathlib import Path
-import sys,subprocess,urllib.request,urllib.error,urllib.parse,string,json,shutil,hashlib,socket,time
+import sys,subprocess,urllib.request,urllib.error,urllib.parse,string,json,shutil,hashlib,socket,time,io,zipfile,tempfile
 sandbox=Path('build/tests/http-sandbox');shutil.rmtree(sandbox,ignore_errors=True)
 root=sandbox/'data';(root/'notes').mkdir(parents=True)
 (sandbox/'bin').mkdir();(sandbox/'bin/lumen').write_bytes(b'old executable')
@@ -83,6 +83,23 @@ try:
 
  status,state=req('/api/custom-app/status');assert status==200 and 'version' in json.loads(state)
  status,guide=req('/api/custom-app/guide');assert status==200 and b'lumen-app-2' in guide
+ assert req('/api/apps/guide')==(200,guide)
+ assert guide.endswith(b'MY APP IDEA:\n') and b'Surface\n   API 3' in guide
+ assert b'GET DEVICE_URL/api/apps/sdk' in guide and b'PUT DEVICE_URL/api/apps/install' in guide
+ assert b'downloadAppSdk' in req('/')[1] and b'INSTALLED_VERSION:' in req('/')[1]
+ status,sdk=req('/api/apps/sdk');assert status==200
+ version=json.loads(req('/api/system/status')[1])['version']
+ with tempfile.TemporaryDirectory() as tmp, zipfile.ZipFile(io.BytesIO(sdk)) as archive:
+  assert archive.read('LUMEN-SDK-2/VERSION').decode().strip()==version
+  assert 'LUMEN-SDK-2/lumen_reader_styles.h' in archive.namelist()
+  assert 'LUMEN-SDK-2/lumen_shell_session.h' not in archive.namelist()
+  archive.extractall(tmp)
+  sdkdir=Path(tmp)/'LUMEN-SDK-2'
+  binary=subprocess.check_output([sys.executable,str(sdkdir/'build-app.py'),
+      str(sdkdir/'package.json'),'--target','host'],cwd=sdkdir,text=True).strip()
+  assert req('/api/apps/install','PUT',Path(binary).read_bytes())[0]==201
+ assert any(a['id']=='example.counter' and a['version']=='1.0.0' for a in json.loads(req('/api/apps')[1])['apps'])
+
  app_package=Path('build/apps/host/lumen.sliding-puzzle/lumen.sliding-puzzle.lumen-app').read_bytes()
  assert req('/api/apps/install','PUT',app_package)[0]==201
  status,catalog=req('/api/apps');assert status==200
@@ -118,9 +135,10 @@ try:
  assert (sandbox/'.update/relaunch').is_file()
  command='u'
  assert req(story,'PUT',ink,auth='WRNG')[0]==401
- for i in range(4):assert req('/api/books',auth='WRNG')[0]==401
+ assert req('/api/apps/sdk',auth='WRNG')[0]==401
+ for i in range(3):assert req('/api/books',auth='WRNG')[0]==401
  assert req('/api/books',auth='WRNG')[0]==429
- print('PASS HTTP: pairing, notes without phantom entries, TXT/PDF exports, study and Ink uploads, secret setup allowlist, traversal rejection and rate limit.')
+ print('PASS HTTP: pairing, matching SDK, copy-prompt contract, notes without phantom entries, TXT/PDF exports, study and Ink uploads, secret setup allowlist, traversal rejection and rate limit.')
 finally:
  p.stdin.write(command);p.stdin.flush();assert p.wait(timeout=10)==0
 if command=='u':

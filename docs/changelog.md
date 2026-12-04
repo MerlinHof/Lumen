@@ -1,5 +1,9 @@
 # Changelog
 
+## 9.3.2 beta
+
+- [Browser search, refined apps and icons, and the matching downloadable SDK](releases/9.3.2.md).
+
 ## 9.3.1 beta
 
 - [Browser improvements, reusable Lists, Maps, Ink Adventures and City Builder](releases/9.3.1.md).

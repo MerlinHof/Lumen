@@ -3,7 +3,7 @@
   "api": 2,
   "id": "lumen.city",
   "name": "City Builder",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "sources": [
     "app.c"
   ],

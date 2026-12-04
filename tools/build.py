@@ -63,6 +63,8 @@ def build(target,jobs=None):
         subprocess.run([os.sys.executable,str(ROOT/'tools/build-app.py'),str(manifest),'--target',target],env=env,check=True)
     with ThreadPoolExecutor(max_workers=jobs) as pool:
         list(pool.map(compile_app,sorted((ROOT/'lumen/apps').glob('*/package.json'))))
+    subprocess.run([os.sys.executable,str(ROOT/'tools/export-sdk.py'),'--output',
+                    str(binary.parent/'lumen-app-sdk.zip')],check=True)
     print(binary)
     return binary
 if __name__=='__main__':

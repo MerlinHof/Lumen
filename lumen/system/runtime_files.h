@@ -124,6 +124,7 @@ static const char *runtime_files[]={
 "lumen/launch.sh",
 "lumen/lib/amazon-runtime.tar.gz",
 "lumen/photos/alpine-dawn.pgm",
+"lumen/system/app-sdk.zip",
 "lumen/system/custom-app-guide.txt",
 "lumen/system/lumen.conf",
 "lumen/system/selftest.epub",
