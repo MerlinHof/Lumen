@@ -10,7 +10,7 @@ if '--fixture' in sys.argv:
     manifest={}
     for rel,content in paths.items():
         target=payload/rel;target.parent.mkdir(parents=True,exist_ok=True);target.write_text(content);manifest[rel]=u.digest(target)
-    (bundle/'manifest.json').write_text(json.dumps(manifest));(bundle/'release.json').write_text(json.dumps({'version':'1.9'}));(bundle/'legacy-files.json').write_text('{}')
+    (bundle/'manifest.json').write_text(json.dumps(manifest));(bundle/'release.json').write_text(json.dumps({'version':'1.9.2'}));(bundle/'legacy-files.json').write_text('{}')
 else:
     bundle=package()
     expected={'lumen/app-packages/'+json.loads(p.read_text())['id']+'.lumen-app'

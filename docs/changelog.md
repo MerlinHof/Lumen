@@ -1,5 +1,9 @@
 # Changelog
 
+## 9.0.3 beta
+
+- [USB backup retention](releases/9.0.3.md), plus the charging fix, Web System Updates and System Monitor.
+
 ## 9.0.2 beta
 
 - [Charging, Web Interface updates, and System Monitor](releases/9.0.2.md). See the [implementation audit](implementation-audit.md) for what still needs work.

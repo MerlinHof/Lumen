@@ -29,7 +29,7 @@ def storage(root):
     return sizes
 
 def safe_backup(path,allowed):
-    if not re.fullmatch(r'before-\d+\.\d+-\d{8}-\d{6}-\d{6}',path.name) or path.is_symlink():return False
+    if not re.fullmatch(r'before-\d+\.\d+(?:\.[1-9]\d{0,2})?-\d{8}-\d{6}-\d{6}',path.name) or path.is_symlink():return False
     entries=list(path.rglob('*'))
     if any(p.is_symlink() for p in entries):return False
     files=[p for p in entries if p.is_file()]
