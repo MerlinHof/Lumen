@@ -1,5 +1,9 @@
 # Changelog
 
+## 9.3.3 beta
+
+- [Apply the new default Home app order once on existing installs](releases/9.3.3.md).
+
 ## 9.3.2 beta
 
 - [Browser search, refined apps and icons, and the matching downloadable SDK](releases/9.3.2.md).

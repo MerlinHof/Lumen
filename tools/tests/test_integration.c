@@ -1119,6 +1119,50 @@ int main(int argc, char **argv) {
     Input network_event={.kind=INPUT_NETWORK};
     assert(ui_input(&network_event)==0);
     unlink(restart_path);
+    /* Model upgrading an existing Kindle, then reordering and restarting. */
+    const char *home_order_root=data_root;
+    char order_profile[]="/tmp/lumen-home-order-XXXXXX";
+    assert(mkdtemp(order_profile));
+    data_root=order_profile;
+    int library_id=app_package_find("lumen.library"),calc_id=app_package_find("lumen.calculator"),
+        notes_id=app_package_find("lumen.notes"),keyboard_id=app_package_find("lumen.keyboard");
+    char order_path[2048],revision_path[2048];
+    local_path(order_path,sizeof(order_path),"launcher-order.txt");
+    local_path(revision_path,sizeof(revision_path),"launcher-order-revision");
+    assert(!launcher_order_revision_current());
+    const char previous[]="1 lumen.calculator\n1 lumen.library\n0 lumen.notes\n1 lumen.keyboard\n";
+    assert(atomic_write(order_path,previous,sizeof(previous)-1));
+    launcher_preferences_load();
+    assert(launcher_order_revision_current());
+    assert(launcher_order[0]==library_id && launcher_order[1]==calc_id && launcher_order[2]==notes_id);
+    assert(!launcher_visible[notes_id] && !launcher_visible[keyboard_id]);
+    int manual[]={calc_id,library_id};
+    launcher_apply(manual,2);
+    assert(launcher_save());
+    launcher_preferences_load();
+    assert(launcher_order[0]==calc_id && launcher_order[1]==library_id && !launcher_visible[notes_id]);
+    /* Stamp a fresh installation too, before it creates any manually saved order. */
+    assert(!unlink(revision_path) && !unlink(order_path));
+    launcher_preferences_load();
+    assert(launcher_order_revision_current() && access(order_path,F_OK));
+    assert(launcher_order[0]==library_id && launcher_visible[notes_id]);
+    assert(!unlink(revision_path));
+    int legacy[OLD_BUILTIN_COUNT*2];
+    for(int i=0;i<OLD_BUILTIN_COUNT;i++) {
+        legacy[i]=OLD_BUILTIN_COUNT-1-i;
+        int id=app_package_find(app_legacy_key(i));
+        legacy[OLD_BUILTIN_COUNT+i]=id>=0 && id!=notes_id && app_package_launcher_visible(id);
+    }
+    assert(app_state_save("launcher-36.bin",legacy,sizeof(legacy)));
+    launcher_preferences_load();
+    assert(launcher_order_revision_current() && launcher_order[0]==library_id);
+    assert(!launcher_visible[notes_id]);
+    char legacy_path[2048];
+    local_path(legacy_path,sizeof(legacy_path),"launcher-36.bin");
+    assert(!unlink(legacy_path) && !unlink(revision_path) && !unlink(order_path) && !rmdir(order_profile));
+    data_root=home_order_root;
+    launcher_preferences_load();
+    puts("PASS Home resets an existing order to manifest defaults once and preserves visibility and later changes.");
     puts("PASS delayed game ticks, lossless four-turn photo rotation and shared Markdown emphasis.");
     ui_close();
     engine_shutdown();

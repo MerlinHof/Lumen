@@ -95,6 +95,11 @@ implementations in an app.
 The status bar is an independently packaged overlay composed by the shell. Apps use the screen below it for their own
 content. Home owns the illustrated landing page and app grid. Settings owns
 app visibility and ordering. Use shared segmented controls inside app views.
+Changing manifest defaults is not a reason to discard a saved Home layout.
+If a release explicitly resets the order, implement a versioned, persistent
+one-time migration that leaves visibility and app data alone. Test an
+existing text order, legacy preferences, a fresh install and a later
+manual reorder across another startup.
 
 ### Navigation and feedback
 

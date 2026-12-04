@@ -67,18 +67,46 @@ static int launcher_import(const char *name,int count) {
     launcher_apply(order,count);
     return 1;
 }
+/* Reset the order once on the release that ships the new default layout.
+ * This is a separate, persistent migration stamp: old readers can still load
+ * launcher-order.txt and a later reboot does not erase new customizations. */
+enum { LAUNCHER_ORDER_REVISION=2 };
+static int launcher_order_revision_current(void) {
+    char path[2048];
+    local_path(path,sizeof(path),"launcher-order-revision");
+    FILE *file=fopen(path,"r");
+    if(!file)return 0;
+    unsigned revision=0;
+    int ok=fscanf(file,"%u",&revision)==1 && revision>=LAUNCHER_ORDER_REVISION;
+    fclose(file);
+    return ok;
+}
+static void launcher_record_order_revision(void) {
+    char path[2048],value[16];
+    local_path(path,sizeof(path),"launcher-order-revision");
+    int n=snprintf(value,sizeof(value),"%u\n",(unsigned)LAUNCHER_ORDER_REVISION);
+    if(n>0 && (size_t)n<sizeof(value))atomic_write(path,value,(size_t)n);
+}
+static void launcher_preferences_load(void) {
+    launcher_defaults();
+    int stored=launcher_load(),imported=0;
+    if(!stored) {
+        imported=launcher_import("launcher-packages.bin",OLD_SLOT_COUNT) ||
+                 launcher_import("launcher-36.bin",OLD_BUILTIN_COUNT) ||
+                 launcher_import("launcher-31.bin",OLD_BUILTIN_COUNT);
+        for(int count=OLD_BUILTIN_COUNT;count>=52 && !imported;count--)
+            imported=launcher_import("launcher-16.bin",count);
+    }
+    if(!launcher_order_revision_current()) {
+        launcher_manifest_order(); /* Keep the visibility flags loaded above. */
+        /* Do not stamp a failed save; retry on the next launch with writable storage. */
+        if((!stored && !imported) || launcher_save())launcher_record_order_revision();
+    } else if(imported)launcher_save();
+}
 static void v1_init(void) {
     if(v1_ready)return;
     v1_ready=1;
-    launcher_defaults();
-    if(!launcher_load()) {
-        int imported=launcher_import("launcher-packages.bin",OLD_SLOT_COUNT) ||
-                     launcher_import("launcher-36.bin",OLD_BUILTIN_COUNT) ||
-                     launcher_import("launcher-31.bin",OLD_BUILTIN_COUNT);
-        for(int count=OLD_BUILTIN_COUNT;count>=52 && !imported;count--)
-            imported=launcher_import("launcher-16.bin",count);
-        if(imported)launcher_save();
-    }
+    launcher_preferences_load();
     media_scan();
 }
 static void v1_save(void) {
