@@ -1,5 +1,9 @@
 # Changelog
 
+## 9.0.6 beta
+
+- [Larger Library covers, progress, embedded book details and icon polish](releases/9.0.6.md).
+
 ## 9.0.5 beta
 
 - [Smaller runtime, expanded System Monitor and power-release fix](releases/9.0.5.md).

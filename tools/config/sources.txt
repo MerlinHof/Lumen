@@ -3,6 +3,7 @@ system/ui/ui.c
 system/library.c
 system/defaults.c
 system/engine.c
+system/book_details.c
 system/device.c
 system/virtual_device.c
 system/connect.c

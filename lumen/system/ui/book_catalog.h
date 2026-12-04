@@ -1,4 +1,28 @@
 /* Book catalog, cover and Reader services use persistent book IDs. */
+#include "../book_details.h"
+static void package_book_extra(FILE *out,const Book *book) {
+    static BookDetails details;
+    static uint64_t id,size;
+    static int64_t modified;
+    static int valid;
+    char imported[2048];
+    int epub=!strcasecmp(book->format,"epub");
+    int pdf=!strcasecmp(book->format,"pdf");
+    const char *path=book->path;
+    if(!epub && !pdf && library_import_path(book,imported,sizeof(imported))) {
+        epub=1;path=imported;
+    }
+    if(!epub && !pdf)return;
+    if(!valid || id!=book->id || modified!=book->modified || size!=book->size) {
+        engine_book_details(path,epub,&details);
+        id=book->id;size=book->size;modified=book->modified;valid=1;
+    }
+    if(*details.summary)package_field(out,"summary",details.summary);
+    if(*details.language)package_field(out,"language",details.language);
+    if(*details.publisher)package_field(out,"publisher",details.publisher);
+    if(*details.published)package_field(out,"published",details.published);
+    if(*details.subjects)package_field(out,"subjects",details.subjects);
+}
 static int package_book_index(const char *key) {
     if(strlen(key)!=16 || strspn(key,"0123456789abcdef")!=16)return -1;
     uint64_t id=strtoull(key,NULL,16);
@@ -109,6 +133,7 @@ static int package_books(const char *operation,const char *data,int action) {
     package_field(out,"format",book->format);
     fprintf(out,",\"supported\":%d,\"page\":%d,\"total\":%d,\"kilobytes\":%llu",
         library_supported(book),book->page,book->total,(unsigned long long)(book->size/1024));
+    package_book_extra(out,book);
     package_reply_end(out,&message);
     return 1;
 }

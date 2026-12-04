@@ -686,19 +686,36 @@ print('PASS packaged Library rows, progress, book details, Reader intent and pag
 
 grid_events=[dict(event='service',action=1,ok=1,count=0,has_recent=0,sort=0),
              dict(event='service',action=1,ok=1,count=6,has_recent=1,sort=0,
-             **{k:v for i in range(6) for k,v in [(f'id{i}',f'{i+1:016x}'),(f'title{i}',f'Cover {i+1}')]}),
-             component('book-5')]
+             **{k:v for i in range(6) for k,v in [(f'id{i}',f'{i+1:016x}'),(f'title{i}',f'Cover {i+1}'),
+                                                   (f'progress{i}',(i+1)*9)]}),
+             component('book-5'),
+             dict(event='service',action=2,ok=1,id0='0000000000000006',title0='Cover 6',progress0=54,
+                  supported=1,page=20,total=40,filename='cover.epub',format='EPUB',kilobytes=1400,
+                  summary='A synopsis from the local book.',language='en',publisher='Book Press',
+                  published='2026',subjects='Fiction; Travel'),
+             component('book-info'),dict(event='back'),component('rename'),component('read')]
 saved_list,_=app_session('lumen.library',[])
 assert any(f.get('operation')=='query' and f.get('text','').startswith('0 6 -1 3\n') for f in saved_list)
 grid_frames,_=app_session('lumen.library',grid_events,profile='library-fresh-grid')
 assert any(f.get('operation')=='query' and f.get('text','').startswith('0 6 -1 1\n') for f in grid_frames)
-assert any(sum(c.get('type')=='book_cover' for c in f.get('ui',[]))==6 for f in grid_frames)
-assert any(f.get('operation')=='read' and f.get('text')=='0000000000000006' for f in grid_frames)
 grid=next(f['ui'] for f in grid_frames if sum(c.get('type')=='book_cover' for c in f.get('ui',[]))==6)
-covers=[(c['x'],c['w']) for c in grid if c.get('type')=='book_cover']
-labels=[(c['x'],c['w']) for c in grid if c.get('type')=='wrap' and c.get('text','').startswith('Cover ')]
-assert covers==labels
-print('PASS default six-cover shelf grid, aligned title bounds, and book navigation.')
+covers=[c for c in grid if c.get('type')=='book_cover']
+assert all(c['w']==169 and c['h']==234 for c in covers)
+assert not any(c.get('id','').startswith('more-') or c.get('text','').startswith('Cover ') for c in grid)
+assert sum(c.get('type')=='line' and c.get('weight')==2 for c in grid)==12
+operations=[(f.get('operation'),f.get('text')) for f in grid_frames if f.get('operation') in ('detail','read')]
+assert operations==[('detail','0000000000000006'),('read','0000000000000006')]
+assert any(c.get('type')=='progress_ring' and c.get('value')==54 for f in grid_frames for c in f.get('ui',[]))
+assert any(f.get('request')=='input' and f.get('action')==4 and f.get('text')=='cover.epub' for f in grid_frames)
+detail_text={c.get('text') for f in grid_frames for c in f.get('ui',[])}
+assert {'Page 21 of 40','A synopsis from the local book.','Book Press','en','2026','Fiction; Travel'}<=detail_text
+missing,_=app_session('lumen.library',[
+    dict(event='intent',operation='book-detail',text='0000000000000001'),
+    dict(event='service',action=2,ok=1,id0='0000000000000001',title0='Plain file',supported=0)],
+    profile='library-no-summary')
+assert any(c.get('text')=='This file does not include a summary.' for f in missing for c in f.get('ui',[]))
+assert not any(c.get('id')=='book-info' for f in missing for c in f.get('ui',[]))
+print('PASS cover-only shelf progress, details-before-read, metadata fallback and file actions.')
 
 
 home_assistant=base/'home-assistant-legacy'

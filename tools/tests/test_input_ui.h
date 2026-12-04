@@ -1,5 +1,12 @@
 static void input_tests18(void) {
     widget_count=0;ui_y_offset=0;
+    memset(ui_pixels,255,sizeof(ui_pixels));
+    icon_native(40,100,IC_SETTINGS);
+    assert(ui_pixels[110*WIDTH+48]==0 && ui_pixels[110*WIDTH+56]==255 &&
+           ui_pixels[122*WIDTH+67]==255 && ui_pixels[134*WIDTH+48]==0);
+    icon_native(140,100,IC_HOME);
+    assert(ui_pixels[128*WIDTH+149]==0 && ui_pixels[124*WIDTH+157]==255 &&
+           ui_pixels[136*WIDTH+162]==255);
     package_paint_frame("{\"ui\":[{\"type\":\"toggle_action\",\"id\":\"switch\","
                         "\"x\":450,\"y\":220,\"w\":64,\"h\":44,\"checked\":1}]}");
     int switch_widget=hit(441,213);

@@ -1,8 +1,10 @@
 #include "lumen_app.h"
 
-enum {SHELF,DETAIL,PREFERENCES};
+enum {SHELF,DETAIL,PREFERENCES,BOOK_INFO};
 static struct {char id[17],title[384],author[256];int pin,progress;} books[7],item;
 static char query[128],selected[17],filename[256],raw_author[192],format[16];
+static char summary[2049],book_language[96],publisher[192],published[64],subjects[384];
+static int detail_ready,detail_failed;
 static int view,page,pages,sort=-1,has_recent,query_api=1,grid=1,detail_page,detail_total,kilobytes,supported,confirm;
 static const char *word(const char *de,const char *en,const char *fr) {
     return lumen_language==1 ? en : lumen_language==2 ? fr : de;
@@ -24,6 +26,10 @@ static void load(void) {
         char data[160];snprintf(data,sizeof(data),"%d\n%s",page,query);
         lumen_service("library","shelf",data,1);
     }
+}
+static void open_detail(void) {
+    detail_ready=detail_failed=0;
+    view=DETAIL;set_back();load();
 }
 static void action(const char *operation,const char *value) {
     char data[448];snprintf(data,sizeof(data),"%s%s%s",selected,value ? "\n" : "",value ? value : "");
@@ -56,20 +62,19 @@ static int shelf_row(int index,int top,int featured) {
     return top+height;
 }
 static void shelf_grid(int top) {
+    enum { COVER_WIDTH=169,COVER_HEIGHT=234,ROW_HEIGHT=284 };
     for(int i=0;i<6;i++) {
         const typeof(*books) *book=&books[i];
         if(!*book->id)continue;
-        int x=28+(i%3)*184,y=top+(i/3)*280;
-        enum { COVER_LEFT=18,COVER_WIDTH=140 };
-        int cover_x=x+COVER_LEFT;
-        cover(cover_x,y+4,COVER_WIDTH,194,book->id);
-        lumen_wrapped(cover_x,y+205,COVER_WIDTH,52,book->title,PAINT_BODY,2);
-        if(book->pin)ui_paint_icon_button(x+4,y+4,IC_PIN);
+        int x=32+(i%3)*184,y=top+6+(i/3)*ROW_HEIGHT;
+        cover(x,y,COVER_WIDTH,COVER_HEIGHT,book->id);
+        int progress=book->progress<0 ? 0 : book->progress>100 ? 100 : book->progress;
+        int line_y=y+COVER_HEIGHT+10,filled=COVER_WIDTH*progress/100;
+        ui_paint_line(x,line_y,x+COVER_WIDTH-1,line_y,2,190);
+        if(filled)ui_paint_line(x,line_y,x+filled-1,line_y,2,0);
         char id[16];
         snprintf(id,sizeof(id),"book-%d",i);
-        lumen_rounded_action(id,x,y,176,236,14);
-        snprintf(id,sizeof(id),"more-%d",i);
-        lumen_icon_action(id,cover_x+COVER_WIDTH-44,y+236,IC_MORE_VERTICAL);
+        lumen_rounded_action(id,x-4,y-4,COVER_WIDTH+8,COVER_HEIGHT+23,12);
     }
 }
 static const char **layout_modes(void) {
@@ -95,6 +100,63 @@ static void shelf(void) {
         PAINT_TITLE,3);
     lumen_pager(745,page,pages);
 }
+static const char *book_summary_label(void) {
+    return word("Zusammenfassung","Summary","Résumé");
+}
+static const char *book_no_summary(void) {
+    return word("In dieser Datei ist keine Zusammenfassung hinterlegt.",
+                "This file does not include a summary.",
+                "Ce fichier ne contient pas de résumé.");
+}
+static void book_info_field(const char *label,const char *value) {
+    if(!*value)return;
+    lumen_form_text(label,PAINT_HEADING);
+    lumen_form_text(value,PAINT_BODY);
+}
+static void draw_book_info(void) {
+    lumen_form(word("Über dieses Buch","About this book","À propos de ce livre"));
+    if(*item.title)lumen_form_text(item.title,PAINT_HEADING);
+    book_info_field(book_summary_label(),*summary ? summary : book_no_summary());
+    book_info_field(word("Sprache","Language","Langue"),book_language);
+    book_info_field(word("Verlag","Publisher","Éditeur"),publisher);
+    book_info_field(word("Veröffentlicht","Published","Publication"),published);
+    book_info_field(word("Themen","Subjects","Sujets"),subjects);
+}
+static void draw_book_detail(void) {
+    ui_paint_heading(word("Buchdetails","Book details","Détails du livre"),0);
+    if(!detail_ready) {
+        lumen_wrapped(28,182,544,100,detail_failed ?
+            word("Buchdetails konnten nicht geladen werden.","Could not load book details.","Impossible de charger les détails du livre.") :
+            word("Buchdetails werden geladen …","Loading book details…","Chargement des détails…"),PAINT_BODY,3);
+        return;
+    }
+    cover(28,133,117,161,selected);
+    lumen_book_label(167,136,405,*item.title ? item.title : word("Ohne Titel","Untitled","Sans titre"),item.author);
+    char details[96],position[64];
+    if(*format && kilobytes>0)snprintf(details,sizeof(details),"%s · %.1f MB",format,kilobytes/1024.0);
+    else if(*format)snprintf(details,sizeof(details),"%s",format);
+    else if(kilobytes>0)snprintf(details,sizeof(details),"%.1f MB",kilobytes/1024.0);
+    else details[0]=0;
+    if(*details)lumen_text(167,233,288,24,details,PAINT_SECONDARY,0,1);
+    if(detail_total>0)snprintf(position,sizeof(position),word("Seite %d von %d","Page %d of %d","Page %d sur %d"),detail_page+1,detail_total);
+    else snprintf(position,sizeof(position),"%s",word("Lesefortschritt","Reading progress","Progression"));
+    lumen_text(167,259,288,31,position,PAINT_BODY,0,1);
+    lumen_progress_ring(541,265,24,item.progress<0 ? 0 : item.progress>100 ? 100 : item.progress);
+    lumen_button_action("read",28,314,544,48,supported ? word("Lesen","Read","Lire") :
+        word("Im Kindle lesen","Read in Kindle","Lire sur Kindle"),1);
+    lumen_text(28,382,544,34,book_summary_label(),PAINT_HEADING,0,1);
+    lumen_wrapped(28,427,544,81,*summary ? summary : book_no_summary(),
+        *summary ? PAINT_BODY : PAINT_SECONDARY,3);
+    if(*summary || *book_language || *publisher || *published || *subjects)
+        lumen_button_action("book-info",28,519,544,44,
+            word("Über dieses Buch","About this book","À propos de ce livre"),0);
+    lumen_list_divider(28,581,572);
+    lumen_button_action("pin",28,593,264,48,item.pin ? word("Loslösen","Unpin","Désépingler") : word("Anheften","Pin","Épingler"),0);
+    lumen_button_action("rename",308,593,264,48,word("Umbenennen","Rename file","Renommer"),0);
+    lumen_button_action("title",28,650,264,48,word("Titel bearbeiten","Edit title","Modifier le titre"),0);
+    lumen_button_action("author",308,650,264,48,word("Autor bearbeiten","Edit author","Modifier l’auteur"),0);
+    lumen_button_action("delete",28,707,264,48,word("Buch löschen","Delete book","Supprimer le livre"),0);
+}
 static void draw(void) {
     if(view==PREFERENCES) {
         const char *modes[]={word("Titel","Title","Titre"),word("Autor","Author","Auteur"),
@@ -103,24 +165,9 @@ static void draw(void) {
         lumen_form(word("Bibliothek","Library","Bibliothèque"));
         if(query_api)lumen_form_choice("layout",word("Ansicht","View","Affichage"),layout_modes()[grid]);
         lumen_form_choice("sort",word("Sortierung","Sort by","Trier par"),modes[sort<0 ? 0 : sort]);
-    } else if(view==DETAIL) {
-        ui_paint_heading(word("Buchdetails","Book details","Détails du livre"),0);
-        cover(28,145,120,164,selected);
-        lumen_book_label(176,151,396,item.title,item.author);
-        char details[64];snprintf(details,sizeof(details),"%s · %.1f MB",format,kilobytes/1024.0);
-        lumen_text(30,329,540,36,details,PAINT_SECONDARY,-1,1);
-        lumen_button_action("read",30,385,540,48,supported ? word("Lesen","Read","Lire") :
-            word("Im Kindle lesen","Read in Kindle","Lire sur Kindle"),1);
-        lumen_button_action("pin",30,451,260,48,item.pin ? word("Loslösen","Unpin","Désépingler") : word("Anheften","Pin","Épingler"),0);
-        lumen_button_action("rename",310,451,260,48,word("Umbenennen","Rename file","Renommer"),0);
-        lumen_button_action("title",30,517,260,48,word("Titel bearbeiten","Edit title","Modifier le titre"),0);
-        lumen_button_action("author",310,517,260,48,word("Autor bearbeiten","Edit author","Modifier l’auteur"),0);
-        lumen_button_action("delete",30,583,260,48,word("Buch löschen","Delete book","Supprimer le livre"),0);
-        if(detail_total>0) {
-            snprintf(details,sizeof(details),"%d / %d",detail_page+1,detail_total);
-            lumen_text(30,661,540,35,details,PAINT_SECONDARY,-1,1);
-        }
-    } else shelf();
+    } else if(view==DETAIL)draw_book_detail();
+    else if(view==BOOK_INFO)draw_book_info();
+    else shelf();
     if(confirm) {
         ui_paint_surface(20,274,560,218,16,255,100);
         ui_paint_text(30,294,540,90,word("Dieses Buch dauerhaft löschen?","Permanently delete this book?",
@@ -153,25 +200,26 @@ static int input(const Input *in) {
         } else grid=0;
         if(sort<-1 || sort>=6)sort=-1;
     }
-    if(in->kind==INPUT_OPEN || in->kind==INPUT_RESUME || in->kind==INPUT_REFRESH){load();return 1;}
+    if(in->kind==INPUT_OPEN || in->kind==INPUT_RESUME || in->kind==INPUT_REFRESH){if(view!=BOOK_INFO)load();return 1;}
     if(in->kind==INPUT_INTENT) {
         char operation[24];
         if(lumen_string("operation",operation,sizeof(operation))) {
             if(!strcmp(operation,"search") && lumen_string("text",query,sizeof(query))) {
                 view=SHELF;page=0;set_back();load();
             } else if(!strcmp(operation,"book-detail") && lumen_string("text",selected,sizeof(selected))) {
-                view=DETAIL;set_back();load();
+                open_detail();
             }
         }
         return 1;
     }
     if(in->kind==INPUT_BACK) {
         if(confirm)confirm=0;
+        else if(view==BOOK_INFO)view=DETAIL;
         else if(view!=SHELF){view=SHELF;load();}
         else if(*query){query[0]=0;page=0;load();}
         set_back();return 1;
     }
-    if(in->kind==INPUT_PAGE && !confirm){page=in->x>=0 && in->x<342 ? in->x : 0;load();return 1;}
+    if(in->kind==INPUT_PAGE && !confirm && view==SHELF){page=in->x>=0 && in->x<342 ? in->x : 0;load();return 1;}
     if(in->kind==INPUT_SELECT) {
         if(query_api && in->x==7 && (in->y==0 || in->y==1)) {
             grid=in->y;
@@ -191,7 +239,7 @@ static int input(const Input *in) {
         }
         if(in->x==3 && in->y>=0 && in->y<3) {
             if(in->y==0)action("pin",NULL);
-            if(in->y==1){view=DETAIL;load();}
+            if(in->y==1)open_detail();
             if(in->y==2)confirm=1;
             set_back();
         }
@@ -223,12 +271,20 @@ static int input(const Input *in) {
                 page=lumen_number("page");pages=lumen_number("pages");
                 for(int i=0;i<7;i++)read_row(i,i);
             }
-        } else if(in->x==2 && in->y && view==DETAIL) {
+        } else if(in->x==2 && view==DETAIL) {
+            if(!in->y){detail_failed=1;return 1;}
             typeof(item) original=books[0];read_row(0,0);item=books[0];books[0]=original;
+            detail_ready=1;detail_failed=0;
+            summary[0]=book_language[0]=publisher[0]=published[0]=subjects[0]=0;
+            lumen_string("summary",summary,sizeof(summary));
+            lumen_string("language",book_language,sizeof(book_language));
+            lumen_string("publisher",publisher,sizeof(publisher));
+            lumen_string("published",published,sizeof(published));
+            lumen_string("subjects",subjects,sizeof(subjects));
             lumen_string("filename",filename,sizeof(filename));lumen_string("raw_author",raw_author,sizeof(raw_author));
             lumen_string("format",format,sizeof(format));supported=lumen_number("supported");
             detail_page=lumen_number("page");detail_total=lumen_number("total");kilobytes=lumen_number("kilobytes");
-        } else if(in->x==4 && !in->y && view==SHELF){view=DETAIL;set_back();load();}
+        } else if(in->x==4 && !in->y && view==SHELF){open_detail();}
         else if(in->x==3) {
             if(!in->y)lumen_request("notify","Library",word("Aktion fehlgeschlagen.","Action failed.","Échec de l’action."),0);
             else load();
@@ -245,7 +301,9 @@ static int input(const Input *in) {
         return 1;
     }
     if(view==DETAIL && clicked) {
-        if(!strcmp(id,"read"))action("read",NULL);
+        if(!detail_ready)return 1;
+        if(!strcmp(id,"book-info")){view=BOOK_INFO;set_back();}
+        else if(!strcmp(id,"read"))action("read",NULL);
         else if(!strcmp(id,"pin"))action("pin",NULL);
         else if(!strcmp(id,"rename"))lumen_request("input",word("Datei umbenennen","Rename file","Renommer"),filename,4);
         else if(!strcmp(id,"title"))lumen_request("input",word("Titel","Title","Titre"),item.title,5);
@@ -279,7 +337,8 @@ static int input(const Input *in) {
             word("Löschen","Delete","Supprimer")};
         const int icons[]={IC_PIN,IC_BOOK,IC_TRASH};
         lumen_select_menu(modes,icons,3,-1,3,id);
-    } else action("read",NULL);
+    } else if(grid)open_detail();
+    else action("read",NULL);
     return 1;
 }
 int main(void){lumen_run(draw,input,NULL);return 0;}

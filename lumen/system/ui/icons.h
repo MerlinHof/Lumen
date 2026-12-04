@@ -121,15 +121,16 @@ static void icon_native(int x, int y, int kind) {
         else outline_surface(x+12,y+8,22,15,3,0);
         break;
     case IC_HOME:
-        /* Compact filled cottage silhouette, open door at the baseline. */
-        for(int row=0;row<15;row++) {
-            int half=(16*row)/14;
-            rect(c-half,y+6+row,2*half+1,1,0);
-        }
-        stroke(x+5,y+20,c,y+6,3);
-        stroke(c,y+6,x+39,y+20,3);
-        control_surface(x+9,y+19,27,19,3,0);
-        control_surface(x+18,y+25,9,16,2,255);
+        /* Open doorway, thin roof and walls; same line weight as Settings. */
+        stroke(x+5,y+22,c,y+7,3);
+        stroke(c,y+7,x+39,y+22,3);
+        stroke(x+9,y+19,x+9,y+36,3);
+        stroke(x+35,y+19,x+35,y+36,3);
+        stroke(x+9,y+36,c-4,y+36,3);
+        stroke(c+4,y+36,x+35,y+36,3);
+        stroke(c-4,y+36,c-4,y+26,3);
+        stroke(c-4,y+26,c+4,y+26,3);
+        stroke(c+4,y+26,c+4,y+36,3);
         break;
     case IC_PLUS:
         stroke(c, d - 12, c, d + 12, 3);
@@ -158,12 +159,12 @@ static void icon_native(int x, int y, int kind) {
         disc(x + 32, y + 36, 3, 0);
         break;
     case IC_SETTINGS:
-        for(int i=0;i<8;i++) {
-            double a=i*3.14159265/4,dx=cos(a),dy=sin(a);
-            aa_stroke(c+11*dx,d+11*dy,c+17*dx,d+17*dy,6);
+        for (int i = 0; i < 3; i++) {
+            int yy = y + 10 + i * 12, xx = x + (i == 1 ? 27 : 16);
+            stroke(x + 6, yy, x + 38, yy, 3);
+            disc(xx, yy, 5, 255);
+            ring(xx, yy, 4, 3);
         }
-        disc(c,d,14,0);
-        disc(c,d,6,255);
         break;
     case IC_CONNECT:
         icon_box(x + 10, y + 4, 24, 36);

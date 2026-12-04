@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Run the focused current checks, or add --http for a local transfer test."""
-import argparse,os,subprocess,sys,shutil,tempfile
+import argparse,os,subprocess,sys,shutil,tempfile,zipfile
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 import build
@@ -18,6 +18,40 @@ def compile_test(name,source,ui=False,release_bridge=False):
         objects=[p for p in objects if p.name!='connect.o']+[bridge]
     subprocess.run(['clang++','-fsanitize=address,undefined',str(obj)]+[str(p) for p in objects+libs]+['-lm','-lpthread','-o',str(binary)],check=True)
     return binary
+def check_book_details():
+    binary=compile_test('book-details','tools/tests/test_book_details.c')
+    with tempfile.TemporaryDirectory(dir=OUT) as directory:
+        names=[]
+        for file,metadata in (
+            ('sample.epub','<dc:description>&lt;p&gt;Eine Reise über das Meer.&lt;/p&gt;'
+                '<p>Bücher &amp; Karten.</p></dc:description><dc:language>de-DE</dc:language>'
+                '<dc:publisher>Testverlag</dc:publisher><dc:date>2025-02-25</dc:date>'
+                '<dc:subject>Reise</dc:subject><dc:subject>Fiktion</dc:subject>'),
+            ('empty.epub','<dc:title>Only a title</dc:title>'),
+            ('long.epub','<dc:description>'+('x'*131100)+'</dc:description>')):
+            path=Path(directory)/file
+            names.append(str(path))
+            with zipfile.ZipFile(path,'w',zipfile.ZIP_DEFLATED) as z:
+                z.writestr('META-INF/container.xml','<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
+                           '<rootfiles><rootfile full-path="Book/package.opf"/></rootfiles></container>')
+                z.writestr('Book/package.opf','<package xmlns="http://www.idpf.org/2007/opf">'
+                           '<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">'+metadata+'</metadata></package>')
+        # A minimal, normal one-page PDF with an Info subject.
+        pdf=bytearray(b'%PDF-1.4\n')
+        offsets=[0]
+        for i,obj in enumerate((b'<< /Type /Catalog /Pages 2 0 R >>',
+                b'<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+                b'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>',
+                b'<< /Subject (An embedded PDF subject) >>'),1):
+            offsets.append(len(pdf))
+            pdf+=f'{i} 0 obj\n'.encode()+obj+b'\nendobj\n'
+        start=len(pdf)
+        pdf+=b'xref\n0 5\n0000000000 65535 f \n'
+        for off in offsets[1:]:pdf+=f'{off:010d} 00000 n \n'.encode()
+        pdf+=f'trailer\n<< /Size 5 /Root 1 0 R /Info 4 0 R >>\nstartxref\n{start}\n%%EOF\n'.encode()
+        path=Path(directory)/'subject.pdf'
+        path.write_bytes(pdf)
+        subprocess.run([str(binary),*names,str(path)],check=True)
 def run(http=False,native_only=False):
     os.chdir(ROOT);OUT.mkdir(parents=True,exist_ok=True)
     version=(ROOT/'VERSION').read_text().strip()
@@ -30,6 +64,7 @@ def run(http=False,native_only=False):
     shutil.rmtree(OUT/'appdata',ignore_errors=True)
     binary=compile_test('integration','tools/tests/test_integration.c',True);subprocess.run([str(binary)],check=True)
     binary=compile_test('fresh-settings','tools/tests/test_fresh_settings.c');subprocess.run([str(binary)],check=True)
+    check_book_details()
     sdk=OUT/'sdk'
     subprocess.run(['clang','-O1','-g','-fsanitize=address,undefined','tools/tests/test_sdk.c','-o',str(sdk)],check=True)
     with tempfile.TemporaryDirectory(dir=OUT) as data:
