@@ -495,29 +495,31 @@ int main(int argc, char **argv) {
     assert(document_preview_number()==page_before);
     tap17(300,70);assert(reader_ui.reader_chrome);
     tap17(550,95);
-    assert(active_app()==app_package_find("lumen.reader") && strstr(app_process_frame(),"reader_sample"));
+    assert(active_app()==app_package_find("lumen.reader") && strstr(app_process_frame(),"Tippzonen"));
+    shot17("reader-general");
+    tap17(300,150);
+    assert(strstr(app_process_frame(),"reader_sample"));
     shot17("reader-presets");
     int previous_size=settings.size, previous_page=page;
     static unsigned char ordinary_sample[READER_SAMPLE_W*READER_SAMPLE_H];
     for(int y=0;y<READER_SAMPLE_H;y++)
-        memcpy(ordinary_sample+y*READER_SAMPLE_W,ui_pixels+(389+y)*WIDTH+60,READER_SAMPLE_W);
-    tap_component17("style-5");
+        memcpy(ordinary_sample+y*READER_SAMPLE_W,ui_pixels+(315+y)*WIDTH+60,READER_SAMPLE_W);
+    tap_component17("preset-select");
+    assert(dropdown && drop_first==0 && drop_count==6);
     assert(settings.size==previous_size && page==previous_page);
+    tap17(drop_x+70,drop_y+25);
+    assert(options[OPT_READER_BOOK_DEFAULT] && settings.size==previous_size &&
+           page>=0 && page<engine_count());
     int different=0;
     for(int y=0;y<READER_SAMPLE_H;y++)
-        different|=memcmp(ordinary_sample+y*READER_SAMPLE_W,ui_pixels+(389+y)*WIDTH+60,READER_SAMPLE_W)!=0;
+        different|=memcmp(ordinary_sample+y*READER_SAMPLE_W,ui_pixels+(315+y)*WIDTH+60,READER_SAMPLE_W)!=0;
     assert(different);
-    tap_component17("style-0");
-    tap_component17("apply-style");
-    assert(options[OPT_READER_BOOK_DEFAULT] && settings.size==previous_size);
-    package_document("profile","0 87 145 12 0 25 0 1 0 0 0",0);
-    assert(options[OPT_READER_BOOK_DEFAULT] && settings.size==previous_size);
-    tap17(435,150);
-    assert(strstr(app_process_frame(),"Schriftfamilie"));
+    tap17(494,150);
+    assert(strstr(app_process_frame(),"Schriftfamilie") && strstr(app_process_frame(),"Erstzeileneinzug"));
     shot17("reader-advanced");
-    tap17(314,766);
+    tap17(130,150);
     assert(strstr(app_process_frame(),"Lesefortschritt"));
-    tap17(480,370);
+    tap17(480,512);
     assert(dropdown && drop_target==2001);
     dropdown = 0;
     activate_app(app_package_find("lumen.calendar"));

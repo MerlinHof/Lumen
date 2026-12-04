@@ -803,11 +803,11 @@ frames,reader_state=app_session('lumen.reader',[
          position0=2,label0='Chapter 1'),
     component("entry-0"),tap(300,70),component("settings"),
     dict(event='service',action=1,ok=1,title='Sample document',page=1,total=7,reflowable=1,setting7=1),
-    component('reading-tab','selected','1'),component("setting-3"),
+    component('reading-tab','selected','2'),component("setting-3"),
     dict(event='select',action=13,value=3),
     dict(event='service',action=1,ok=1,title='Sample document',page=0,total=7,reflowable=1,setting3=24),
-    dict(event='page',page=1),component("setting-10"),dict(event='select',action=20,value=1),
-    dict(event='select',action=19,value=2)])
+    component("setting-10"),dict(event='select',action=20,value=1),
+    component('reading-tab','selected','0'),dict(event='select',action=19,value=2)])
 first_frame=next(f for f in frames if 'ui' in f)
 assert not first_frame['ready'] and not first_frame['ui']
 assert not any(c.get('id') in ('resume','library') for f in frames for c in f.get('ui',[]))
@@ -835,31 +835,59 @@ print('PASS packaged Reader document surface, page navigation, contents and pref
 style_fixture=dict(event='service',action=1,ok=1,title='Style sample',page=1,total=7,reflowable=1,
     setting0=1,setting1=28,setting2=145,setting3=12,setting4=0,
     setting5=25,setting6=4,setting7=1,setting8=1,setting9=3,setting10=2)
-styles,preset_state=app_session('lumen.reader',[
-    style_fixture,tap(300,70),component('settings'),component('style-0'),
-    component('apply-style'),dict(style_fixture,action=8,book_default=1),
-    component('reading-tab','selected','1'),component('setting-2'),dict(event='select',action=12,value=2),
+start_style=[style_fixture,tap(300,70),component('settings'),component('reading-tab','selected','1')]
+styles,preset_state=app_session('lumen.reader',start_style+[
+    component('preset-select'),dict(event='select',action=22,value=0),
+    dict(style_fixture,action=8,book_default=1),
+    component('delete-style'),component('confirm-style-delete'),
+    component('reading-tab','selected','2'),component('setting-2'),dict(event='select',action=12,value=2),
     component('setting-5'),dict(event='select',action=15,value=0),
     dict(style_fixture,setting2=170),
-    component('save-style'),dict(event='text',action=92,text='Night reading')],profile='reader-presets-909')
+    component('save-style'),dict(event='text',action=92,text='Night reading')],profile='reader-presets-9010')
 assert any(f.get('operation')=='setting' and f.get('text')=='2 170' for f in styles)
 assert any(f.get('operation')=='setting' and f.get('text')=='5 25' for f in styles)
 assert [f.get('text') for f in styles if f.get('operation')=='profile']==['book']
 assert any(c.get('type')=='reader_sample' and c.get('book_default')==1 for f in styles for c in f.get('ui',[]))
 assert b'Night reading' in (preset_state/'reader-presets-v1').read_bytes()
 again,_=app_session('lumen.reader',[
-    dict(style_fixture,setting1=23),tap(300,70),component('settings'),
-    component('style-4'),component('saved-styles'),dict(event='select',action=22,value=0),
-    component('apply-style'),dict(style_fixture,action=8,setting2=170)],profile='reader-presets-909')
-assert any(f.get('anchor')=='saved-styles' and 'Night reading' in f.get('options',[]) for f in again)
+    dict(style_fixture,setting1=23),tap(300,70),component('settings'),component('reading-tab','selected','1'),
+    component('preset-select'),dict(event='select',action=22,value=6),
+    dict(style_fixture,action=8,setting2=170)],profile='reader-presets-9010')
+assert any(f.get('anchor')=='preset-select' and f.get('options',[])[-1]=='Night reading' for f in again)
 assert [f.get('text') for f in again if f.get('operation')=='profile']==['1 28 170 12 0 25 4 1 1 3 2']
 assert (preset_state/'reader-controls').read_bytes()==struct.pack('=iii',1,1,3)
+deleted,_=app_session('lumen.reader',[
+    dict(style_fixture,setting2=170),tap(300,70),component('settings'),component('reading-tab','selected','1'),
+    component('delete-style'),component('keep-style'),component('delete-style'),dict(event='back'),
+    component('delete-style'),component('confirm-style-delete'),
+    component('delete-style'),component('confirm-style-delete'),component('preset-select')],profile='reader-presets-9010')
+assert not any(f.get('operation') in ('profile','setting') for f in deleted)
+assert sum(any(c.get('text')=='Delete preset?' for c in f.get('ui',[])) for f in deleted)==3
+assert all('Night reading' not in f.get('options',[]) for f in deleted if f.get('anchor')=='preset-select')
+assert b'Night reading' not in (preset_state/'reader-presets-v1').read_bytes()
+manage,_=app_session('lumen.reader',start_style+[
+    component('reading-tab','selected','2'),component('save-style'),dict(event='text',action=92,text='One'),
+    component('reading-tab','selected','2'),dict(style_fixture,setting2=170),
+    component('save-style'),dict(event='text',action=92,text='Two'),
+    component('delete-style'),dict(event='select',action=23,value=0),
+    component('confirm-style-delete'),component('preset-select')],profile='reader-delete-inactive-9010')
+assert any(f.get('anchor')=='delete-style' and f.get('options')==['One','Two'] for f in manage)
+assert any(f.get('anchor')=='preset-select' and f.get('options')[-1]=='Two' and
+           'One' not in f.get('options') for f in manage)
+assert not any(f.get('operation')=='profile' for f in manage)
+
+builtin,_=app_session('lumen.reader',start_style+[
+    component('preset-select'),dict(event='select',action=22,value=5)],profile='reader-builtins-9010')
+assert [f.get('text') for f in builtin if f.get('operation')=='profile']==['1 32 170 24 0 18 4 1 1 3 0']
 pdf_ui,_=app_session('lumen.reader',[dict(style_fixture,reflowable=0),tap(300,70),component('settings'),
-    component('style-2'),component('apply-style'),component('reading-tab','selected','1')],profile='reader-fixed-layout')
+    component('reading-tab','selected','1'),component('preset-select'),dict(event='select',action=22,value=1),
+    component('reading-tab','selected','2'),component('reading-tab','selected','0')],profile='reader-fixed-layout')
 assert not any(f.get('operation')=='profile' for f in pdf_ui)
 assert any(c.get('id')=='setting-7' for f in pdf_ui for c in f.get('ui',[]))
 assert not any(c.get('id') in ('save-style','setting-2') for f in pdf_ui for c in f.get('ui',[]))
-print('PASS Reader Presets, live sample navigation, Advanced, persistent named profile and fixed-layout controls.')
+assert any(c.get('id')=='reading-tab' and c.get('labels')==['General','Presets','Advanced']
+    for f in pdf_ui for c in f.get('ui',[]))
+print('PASS Reader settings tabs, instant preset application, persistence and protected deletion.')
 
 flip_events,_=app_session('lumen.reader',[
     dict(event='service',action=1,ok=1,title='Book fixture',total=7,page=3),tap(300,70),
@@ -870,6 +898,13 @@ def reader_operations(frames):
 assert reader_operations(flip_events)==[('state',''),('preview_page','5'),('preview_cancel',''),
     ('preview_page','4'),('goto','4')]
 assert any(c.get('id')=='continue-page' for f in flip_events for c in f.get('ui',[]))
+swipes,_=app_session('lumen.reader',[
+    dict(event='service',action=1,ok=1,title='Book fixture',total=7,page=3,setting7=1),
+    dict(event='input',kind=2,dx=0,dy=-90),dict(event='input',kind=2,dx=-90,dy=12),
+    tap(300,70),dict(event='input',kind=2,dx=-90,dy=12),dict(event='input',kind=2,dx=0,dy=100),
+    component('return-page')],profile='reader-swipe-9010')
+assert reader_operations(swipes)==[('state',''),('turn','1'),('preview_page','4'),('preview_cancel','')],reader_operations(swipes)
+
 search_events,_=app_session('lumen.reader',[
     dict(event='service',action=1,ok=1,title='Book fixture',total=7,page=3),tap(300,70),
     component('book-search'),dict(event='text',action=91,text=' Darcy returns '),

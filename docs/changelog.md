@@ -1,5 +1,9 @@
 # Changelog
 
+## 9.0.10 beta
+
+- [Reader settings and page-turn polish](releases/9.0.10.md).
+
 ## 9.0.9 beta
 
 - [Reader presets, visual previews, and Advanced settings](releases/9.0.9.md).
