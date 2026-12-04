@@ -4,9 +4,30 @@
 /* Stable app/service order, including the three per-user reading controls. */
 enum { READER_STYLE_FIELDS=11, READER_STYLE_CUSTOM=-1, READER_STYLE_BOOK=0, READER_STYLE_COUNT=6,
        READER_PARAGRAPH_AUTO=25, READER_BALANCED_SPACING=8,
-       READER_TAP_EQUAL=2 };
+       READER_TAP_EQUAL=2, READER_TAP_EDGE=3, READER_TAP_LEFT_HAND=4,
+       READER_TAP_COUNT=5 };
+enum { READER_ZONE_TOP=78, READER_ZONE_BOTTOM=722, READER_MAP_W=156, READER_MAP_H=208,
+       READER_PREVIOUS=-1, READER_TOOLS=0, READER_NEXT=1 };
+typedef struct { int left,right,mirrored; } ReaderTapLayout;
+static inline ReaderTapLayout reader_tap_layout(int mode) {
+    switch(mode) {
+    case 1:return (ReaderTapLayout){80,80,0};
+    case READER_TAP_EQUAL:return (ReaderTapLayout){200,400,0};
+    case READER_TAP_EDGE:return (ReaderTapLayout){120,480,0};
+    case READER_TAP_LEFT_HAND:return (ReaderTapLayout){520,520,1};
+    default:return (ReaderTapLayout){200,200,0};
+    }
+}
+static inline int reader_tap_zone(ReaderTapLayout layout,int x,int y,int width,int height) {
+    if(y<height*READER_ZONE_TOP/800 || y>=height*READER_ZONE_BOTTOM/800)return READER_TOOLS;
+    if(x<width*layout.left/600)return layout.mirrored ? READER_NEXT : READER_PREVIOUS;
+    if(x>=width*layout.right/600)return layout.mirrored ? READER_PREVIOUS : READER_NEXT;
+    return READER_TOOLS;
+}
 /* Preview at 48% of the physical 600 × 800 display, including its gutters. */
-enum { READER_SAMPLE_W=288, READER_SAMPLE_H=384 };
+enum { READER_SAMPLE_W=288, READER_SAMPLE_H=384, READER_SAMPLE_Y=261, READER_MAP_Y=315 };
+/* Concept device proportions per 600 px of screen width. */
+enum { READER_CASE_SIDE=38, READER_CASE_CHIN=138, READER_CASE_SCREEN_RADIUS=19 };
 static const int lumen_reader_styles[READER_STYLE_COUNT][READER_STYLE_FIELDS]={
     /* Typeface, size, leading, margins, align, paragraph, tracking, swipe, tap, progress, indent */
     {0,26,145,12,0,READER_PARAGRAPH_AUTO,0,1,0,0,0}, /* Book Default (layout ignores these) */
@@ -18,7 +39,7 @@ static const int lumen_reader_styles[READER_STYLE_COUNT][READER_STYLE_FIELDS]={
 };
 static inline int lumen_reader_setting_valid(int id,int value) {
     static const int min[]={0,16,110,0,0,0,0,0,0,0,0};
-    static const int max[]={4,34,190,30,1,READER_PARAGRAPH_AUTO,20,1,READER_TAP_EQUAL,7,2};
+    static const int max[]={4,34,190,30,1,READER_PARAGRAPH_AUTO,20,1,READER_TAP_COUNT-1,7,2};
     return id>=0 && id<READER_STYLE_FIELDS && value>=min[id] && value<=max[id];
 }
 static inline int lumen_reader_style_valid(const int values[READER_STYLE_FIELDS]) {

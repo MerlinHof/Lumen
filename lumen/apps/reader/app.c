@@ -36,7 +36,7 @@ static void number(const char *operation,int value,int action) {
     char data[24];snprintf(data,sizeof(data),"%d",value);request(operation,data,action);
 }
 static int valid_preferences(const int values[3]) {
-    return values[0]>=0 && values[0]<=1 && values[1]>=0 && values[1]<=READER_TAP_EQUAL &&
+    return values[0]>=0 && values[0]<=1 && values[1]>=0 && values[1]<READER_TAP_COUNT &&
            values[2]>=0 && values[2]<=7;
 }
 static void setting(int id,int value) {
@@ -126,8 +126,21 @@ static void remember_style(int index) {
     preferred_style=index;
     app_state_save("reader-active-style-v1",&preferred_style,sizeof(preferred_style));
 }
-static int previous_zone(void) {return preferences[8]==1 ? 80 : 200;}
-static int next_zone(void) {return preferences[8]==READER_TAP_EQUAL ? 400 : previous_zone();}
+static void draw_tap_map(int x,int y) {
+    int w=READER_MAP_W,h=READER_MAP_H;
+    ReaderTapLayout layout=reader_tap_layout(preferences[8]);
+    int top=h*READER_ZONE_TOP/800,bottom=h*READER_ZONE_BOTTOM/800;
+    int left=w*layout.left/600,right=w*layout.right/600;
+    const char *tools=word("Menü","Tools","Outils");
+    lumen_cmd("reader_tap_map",x,y,w,h);
+    printf(",\"layout\":%d}",preferences[8]);
+    lumen_text(x+16,y,w-32,top,tools,PAINT_SECONDARY,255,0);
+    lumen_text(x+16,y+bottom,w-32,h-bottom,tools,PAINT_SECONDARY,255,0);
+    int middle=y+(top+bottom)/2-18;
+    lumen_text(x+left/2-21,middle,42,36,layout.mirrored ? "→" : "←",PAINT_BODY,0,0);
+    lumen_text(x+(right+w)/2-21,middle,42,36,layout.mirrored ? "←" : "→",PAINT_BODY,0,0);
+    if(right>left)lumen_text(x+left,middle,right-left,36,tools,PAINT_SECONDARY,255,0);
+}
 static void draw_progress(int y,int page,int total,int minutes,int remaining,int preview) {
     int mode=preferences[9];
     if(mode==1) {
@@ -136,20 +149,34 @@ static void draw_progress(int y,int page,int total,int minutes,int remaining,int
         return;
     }
     if(mode==5) {
-        if(preview)lumen_text(180,y,240,41,word("Ausgeblendet","Hidden","Masquée"),PAINT_SECONDARY,-1,1);
+        if(preview)lumen_text(140,y,320,41,word("Keine Fortschrittsanzeige","No progress indicator",
+            "Aucun indicateur de progression"),PAINT_SECONDARY,0,0);
         return;
     }
-    char text[80];
+    char text[128];
     if(mode==2)snprintf(text,sizeof(text),"%d%%",total>1 ? page*100/(total-1) : 100);
-    else if(mode==4 || mode==7)
-        snprintf(text,sizeof(text),"~ %d min · %s",mode==4 ? minutes : remaining,
-                 mode==4 ? word("Buch","book","livre") : word("Kapitel","chapter","chapitre"));
-    else snprintf(text,sizeof(text),"%d / %d",page+1,total);
-    if(mode!=6)lumen_text(mode==3 ? 392 : 180,y,mode==3 ? 166 : 240,35,text,
-                         PAINT_SECONDARY,mode==3 ? 130 : 0,0);
+    else if(mode==4 || mode==7) {
+        int chapter=mode==7, left=chapter ? remaining : minutes;
+        const char *format;
+        if(left<=0)format=chapter ? word("Weniger als eine Minute im Kapitel","Less than a minute left in chapter",
+            "Moins d’une minute dans le chapitre") :
+            word("Weniger als eine Minute im Buch","Less than a minute left in book","Moins d’une minute dans le livre");
+        else if(left==1)format=chapter ? word("1 Minute im Kapitel übrig","1 minute left in chapter",
+            "1 minute restante dans le chapitre") :
+            word("1 Minute im Buch übrig","1 minute left in book","1 minute restante dans le livre");
+        else format=chapter ? word("Noch %d Minuten im Kapitel","%d minutes left in chapter",
+            "%d minutes restantes dans le chapitre") :
+            word("Noch %d Minuten im Buch","%d minutes left in book","%d minutes restantes dans le livre");
+        snprintf(text,sizeof(text),format,left);
+    } else snprintf(text,sizeof(text),"%d / %d",page+1,total);
+    if(mode!=6) {
+        int x=mode==3 ? 380 : (!preview && reading_clock ? 120 : 32);
+        int right=mode==3 ? 572 : (!preview && reading_clock ? 572 : 568);
+        lumen_text(x,y,right-x,35,text,PAINT_BODY,0,0);
+    }
     if(mode==0 || mode==6) {
         int x=preview ? 44 : 28,w=600-2*x-1;
-        ui_paint_line(x,y+41,x+w,y+41,3,204);
+        ui_paint_line(x,y+41,x+w,y+41,3,200);
         ui_paint_line(x,y+41,x+w*(page+1)/total,y+41,3,0);
     }
 }
@@ -190,19 +217,19 @@ static void draw_presets(void) {
     char data[64];const int *v=profile>=0 ? style_values(profile) : preferences;
     if(v && lumen_reader_style_valid(v)) {
         style_encode(v,data);
-        lumen_cmd("reader_sample",(600-READER_SAMPLE_W)/2,267,READER_SAMPLE_W,READER_SAMPLE_H);
+        lumen_cmd("reader_sample",(600-READER_SAMPLE_W)/2,READER_SAMPLE_Y,READER_SAMPLE_W,READER_SAMPLE_H);
         fputs(",\"text\":",stdout);lumen_json(data);
         printf(",\"book_default\":%d}",profile==READER_STYLE_BOOK);
     }
-    lumen_text(28,672,544,33,profile==READER_STYLE_BOOK ?
+    lumen_text(28,716,544,27,profile==READER_STYLE_BOOK ?
         word("Beispiel · Das Layout hängt vom Buch ab.","Sample · Layout depends on the book.",
             "Exemple · La mise en page dépend du livre.") :
         word("Leseprobe","Sample page","Page d’exemple"),PAINT_SECONDARY,-1,0);
     if(!profile_pending && saved_styles.count)
-        lumen_button_action("delete-style",142,720,316,48,
+        lumen_button_action("delete-style",142,748,316,42,
             word("Vorlage löschen","Delete preset","Supprimer le préréglage"),0);
     else if(!profile_pending)
-        lumen_text(28,720,544,37,word("Eigene Vorlagen unter Erweitert speichern.",
+        lumen_text(28,748,544,35,word("Eigene Vorlagen unter Erweitert speichern.",
             "Save your own presets in Advanced.","Enregistrez vos préréglages dans Avancé."),PAINT_SECONDARY,-1,0);
 }
 static int choice_index(int id) {
@@ -248,14 +275,17 @@ static const char **choices(int id,int *count) {
         *count=2;values[0]=word("Linksbündig","Left aligned","Aligné à gauche");
         values[1]=word("Blocksatz","Justified","Justifié");
     } else if(id==8) {
-        *count=3;values[0]=word("Größere Rück-Zone","Wider back zone","Zone retour élargie");
+        *count=READER_TAP_COUNT;
+        values[0]=word("Größere Rück-Zone","Wider back zone","Zone retour élargie");
         values[1]=word("Mehr Platz vorwärts","More room forward","Plus d’espace pour avancer");
         values[2]=word("Gleich große Zonen","Equal thirds","Trois zones égales");
+        values[3]=word("Blättern am Rand","Edge turns","Tourner par les bords");
+        values[4]=word("Linkshändig","Left-handed","Pour gauchers");
     } else if(id==9) {
         *count=8;
         values[0]=word("Standard","Default","Par défaut");values[1]=word("Seitenpfeile","Page arrows","Flèches");
         values[2]=word("Prozent","Percentage","Pourcentage");values[3]=word("Seitenzahl","Page number","Numéro de page");
-        values[4]=word("Restzeit im Buch","Time left in book","Temps restant dans le livre");values[5]=word("Keine Anzeige","Hidden","Masqué");
+        values[4]=word("Restzeit im Buch","Time left in book","Temps restant dans le livre");values[5]=word("Keine","None","Aucun");
         values[6]=word("Fortschrittsbalken","Progress bar","Barre de progression");
         values[7]=word("Restzeit im Kapitel","Time left in chapter","Temps restant dans le chapitre");
     } else return NULL;
@@ -291,29 +321,18 @@ static void draw_settings(void) {
     if(remove_style<0)lumen_segments("reading-tab",28,128,544,44,tabs,3,settings_tab);
     if(settings_tab==PRESETS){draw_presets();return;}
     if(settings_tab==GENERAL) {
-        draw_setting(7,197);
-        lumen_list_divider(28,251,572);
-        draw_setting(8,261);
-        int x=28,y=321,w=544,left=x+w*previous_zone()/600,right=x+w*next_zone()/600;
-        ui_paint_surface(x,y,w,55,12,255,153);
-        ui_paint_line(left,y+2,left,y+53,1,153);
-        lumen_text(x+4,y,left-x-8,55,preferences[8]==1 ? "←" :
-            word("← Zurück","← Back","← Retour"),PAINT_BODY,-1,0);
-        if(right>left) {
-            ui_paint_line(right,y+2,right,y+53,1,153);
-            lumen_text(left+4,y,right-left-8,55,word("Menü","Tools","Outils"),PAINT_BODY,-1,0);
-        }
-        lumen_text(right+4,y,x+w-right-8,55,word("Weiter →","Next →","Suivante →"),PAINT_BODY,-1,0);
-        lumen_text(28,385,544,35,word("Oben oder unten tippen, um das Menü zu öffnen.",
-            "Tap the top or bottom edge for reading tools.","Touchez le haut ou le bas pour les outils."),
-            PAINT_SECONDARY,-1,1);
-        lumen_list_divider(28,436,572);
-        draw_setting(9,448);
-        ui_paint_surface(28,510,544,75,12,255,170);
-        draw_progress(524,total>0 ? page : 41,total>0 ? total : 120,
-                      total>0 ? book_minutes : 105,total>0 ? chapter_minutes : 8,1);
-        lumen_list_divider(28,608,572);
-        lumen_switch_row("reading-clock",28,623,544,48,
+        draw_setting(7,190);
+        lumen_list_divider(28,244,572);
+        draw_setting(8,251);
+        draw_tap_map((600-READER_MAP_W)/2,READER_MAP_Y);
+        lumen_text(28,562,544,28,word("Dunkle Zonen öffnen die Lesewerkzeuge.",
+            "Tap a dark zone for reading tools.","Les zones sombres ouvrent les outils."),
+            PAINT_SECONDARY,0,0);
+        lumen_list_divider(28,596,572);
+        draw_setting(9,603);
+        ui_paint_surface(28,654,544,64,12,255,170);
+        draw_progress(664,41,120,48,12,1);
+        lumen_switch_row("reading-clock",28,732,544,48,
                          word("Uhr auf der Leseseite","Show clock while reading","Afficher l’heure en lisant"),reading_clock);
         return;
     }
@@ -893,14 +912,13 @@ static int input(const Input *in) {
     }
     if(in->kind!=INPUT_TAP || view!=BOOK || !total)return 0;
     if(chrome)finish_preview(0);
-    else if(in->y<78 || in->y>=722 ||
-            (preferences[8]==READER_TAP_EQUAL && in->x>=previous_zone() && in->x<next_zone())) {
-        chrome=1;lumen_back=flip_page>=0;
-    }
     else {
-        char tap[48];snprintf(tap,sizeof(tap),"%d %d %d",in->x,in->y,
-                             in->x<previous_zone() ? -1 : 1);
-        request("tap",tap,1);
+        int zone=reader_tap_zone(reader_tap_layout(preferences[8]),in->x,in->y,600,800);
+        if(zone==READER_TOOLS){chrome=1;lumen_back=flip_page>=0;}
+        else {
+            char tap[48];snprintf(tap,sizeof(tap),"%d %d %d",in->x,in->y,zone);
+            request("tap",tap,1);
+        }
     }
     return 1;
 }

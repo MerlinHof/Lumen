@@ -173,14 +173,61 @@ static int document_surface(void) {
     return 0;
 }
 
+enum { DOCUMENT_CONCEPT_INK=25, DOCUMENT_ZONE_INK=72 };
+static int document_concept_dimension(int w,int measure) {return (measure*w+300)/600;}
+static void document_concept_mark(int center,int top,int chin) {
+    /* Five tiny uppercase glyphs, crisp at either preview scale. */
+    static const unsigned char glyphs[5][7]={
+        {16,16,16,16,16,16,31},  /* L */
+        {17,17,17,17,17,17,14},  /* U */
+        {17,27,21,21,17,17,17},  /* M */
+        {31,16,16,30,16,16,31},  /* E */
+        {17,25,25,21,19,19,17}   /* N */
+    };
+    int scale=chin>=50 ? 2 : 1, y=top+(chin-7*scale)/2;
+    int pitch=scale==2 ? 8 : 7;
+    int x=center-(4*pitch+5)*scale/2;
+    for(int n=0;n<5;n++)for(int j=0;j<7;j++) {
+        unsigned bits=glyphs[n][j];
+        for(int i=0;i<5;i++)if(bits & (16u>>i))rect(x+(pitch*n+i)*scale,y+j*scale,scale,scale,145);
+    }
+}
+static void document_concept_render(int x,int y,int w,int h,const unsigned char *pixels,int zones) {
+    int side=document_concept_dimension(w,READER_CASE_SIDE);
+    int chin=document_concept_dimension(w,READER_CASE_CHIN);
+    int radius=document_concept_dimension(w,READER_CASE_SCREEN_RADIUS);
+    if(x<side || x>WIDTH-w-side || y<STATUS_HEIGHT+side || y>HEIGHT-h-chin)return;
+    /* Circular arcs share a center at each top corner. The lower arc centers
+       move down by the extra chin, so the case sides remain straight. */
+    rounded_surface_profile(x-side,y-side,w+2*side,h+side+chin,radius+side,
+                            DOCUMENT_CONCEPT_INK,3,CORNER_CIRCLE);
+    const unsigned char *mask=corner_mask(radius,CORNER_CIRCLE);
+    ReaderTapLayout layout=reader_tap_layout(zones);
+    for(int row=0;row<h;row++) {
+        unsigned char *dest=ui_pixels+(y+row)*WIDTH+x;
+        if(pixels)memcpy(dest,pixels+row*w,w);
+        else for(int col=0;col<w;col++) {
+            int zone=reader_tap_zone(layout,col,row,w,h);
+            dest[col]=zone==READER_TOOLS ? DOCUMENT_ZONE_INK :
+                zone==READER_PREVIOUS ? 225 : 255;
+            if(zone!=READER_TOOLS && layout.left==layout.right && col==w*layout.left/600)
+                dest[col]=160;
+        }
+        int r=row<h/2 ? row : h-1-row;
+        if(r>=radius)continue;
+        for(int i=0;i<radius;i++) {
+            int alpha=mask[r*radius+i],right=w-1-i;
+            dest[i]=corner_blend(DOCUMENT_CONCEPT_INK,dest[i],alpha);
+            dest[right]=corner_blend(DOCUMENT_CONCEPT_INK,dest[right],alpha);
+        }
+    }
+    document_concept_mark(x+w/2,y+h,chin);
+}
 static void document_style_sample(int x,int y,int book_default,const char *profile) {
     static struct {
         int valid,book_default,values[READER_STYLE_FIELDS];
         unsigned char pixels[READER_SAMPLE_W*READER_SAMPLE_H];
     } sample;
-    enum { BEZEL_SIDE=7, BEZEL_TOP=7, BEZEL_BOTTOM=10, BEZEL_RADIUS=23, CASE_INK=25 };
-    if(x<BEZEL_SIDE || x>WIDTH-READER_SAMPLE_W-BEZEL_SIDE ||
-       y<STATUS_HEIGHT+BEZEL_TOP || y>HEIGHT-READER_SAMPLE_H-BEZEL_BOTTOM)return;
     int values[READER_STYLE_FIELDS];
     if(!reader_style_parse(profile,values))return;
     if(!sample.valid || sample.book_default!=book_default || memcmp(sample.values,values,sizeof(values))) {
@@ -188,22 +235,5 @@ static void document_style_sample(int x,int y,int book_default,const char *profi
         sample.book_default=book_default;
         memcpy(sample.values,values,sizeof(values));
     }
-    if(!sample.valid)return;
-    /* The device silhouette is round even when rounded system controls are off. */
-    rounded_surface_profile(x-BEZEL_SIDE,y-BEZEL_TOP,READER_SAMPLE_W+2*BEZEL_SIDE,
-                            READER_SAMPLE_H+BEZEL_TOP+BEZEL_BOTTOM,BEZEL_RADIUS,
-                            CASE_INK,3,CORNER_SUPERELLIPSE);
-    enum { SCREEN_RADIUS=16 };
-    const unsigned char *mask=corner_mask(SCREEN_RADIUS,CORNER_SUPERELLIPSE);
-    for(int row=0;row<READER_SAMPLE_H;row++) {
-        unsigned char *dest=ui_pixels+(y+row)*WIDTH+x;
-        memcpy(dest,sample.pixels+row*READER_SAMPLE_W,READER_SAMPLE_W);
-        int r=row<READER_SAMPLE_H/2 ? row : READER_SAMPLE_H-1-row;
-        if(r>=SCREEN_RADIUS)continue;
-        for(int i=0;i<SCREEN_RADIUS;i++) {
-            int alpha=mask[r*SCREEN_RADIUS+i],right=READER_SAMPLE_W-1-i;
-            dest[i]=corner_blend(CASE_INK,dest[i],alpha);
-            dest[right]=corner_blend(CASE_INK,dest[right],alpha);
-        }
-    }
+    if(sample.valid)document_concept_render(x,y,READER_SAMPLE_W,READER_SAMPLE_H,sample.pixels,0);
 }

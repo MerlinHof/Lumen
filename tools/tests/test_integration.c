@@ -511,15 +511,21 @@ int main(int argc, char **argv) {
     assert(strstr(app_process_frame(),"reader_sample"));
     shot17("reader-presets");
     int sample_left=(WIDTH-READER_SAMPLE_W)/2;
-    assert(ui_pixels[260*WIDTH+WIDTH/2]==25);
-    assert(ui_pixels[260*WIDTH+sample_left-7]==255);
-    assert(ui_pixels[267*WIDTH+sample_left]==25);
-    assert(ui_pixels[267*WIDTH+WIDTH/2]==255);
-
+    int side=document_concept_dimension(READER_SAMPLE_W,READER_CASE_SIDE);
+    int chin=document_concept_dimension(READER_SAMPLE_W,READER_CASE_CHIN);
+    int screen_top=READER_SAMPLE_Y,screen_end=screen_top+READER_SAMPLE_H;
+    assert(side==18 && chin==66);
+    assert(ui_pixels[(screen_top-side)*WIDTH+WIDTH/2]==DOCUMENT_CONCEPT_INK);
+    assert(ui_pixels[(screen_top-side)*WIDTH+sample_left-side]==255);
+    assert(ui_pixels[screen_top*WIDTH+sample_left]==DOCUMENT_CONCEPT_INK);
+    assert(ui_pixels[screen_top*WIDTH+WIDTH/2]==255);
+    assert(ui_pixels[(screen_end+chin-1)*WIDTH+WIDTH/2]==DOCUMENT_CONCEPT_INK);
+    assert(ui_pixels[(screen_end+(chin-14)/2)*WIDTH+WIDTH/2-37]==145);
+    assert(ui_pixels[(screen_end+chin)*WIDTH+WIDTH/2]==255);
     int previous_size=settings.size, previous_page=page;
     static unsigned char ordinary_sample[READER_SAMPLE_W*READER_SAMPLE_H];
     for(int y=0;y<READER_SAMPLE_H;y++)
-        memcpy(ordinary_sample+y*READER_SAMPLE_W,ui_pixels+(267+y)*WIDTH+(WIDTH-READER_SAMPLE_W)/2,READER_SAMPLE_W);
+        memcpy(ordinary_sample+y*READER_SAMPLE_W,ui_pixels+(READER_SAMPLE_Y+y)*WIDTH+(WIDTH-READER_SAMPLE_W)/2,READER_SAMPLE_W);
     char reader_back[128];snprintf(reader_back,sizeof(reader_back),"%s",status_navigation_title());
     tap_component17("preset-select");
     assert(dropdown && drop_first==0 && drop_count==6 && !strcmp(status_navigation_title(),reader_back));
@@ -529,7 +535,7 @@ int main(int argc, char **argv) {
            page>=0 && page<engine_count());
     int different=0;
     for(int y=0;y<READER_SAMPLE_H;y++)
-        different|=memcmp(ordinary_sample+y*READER_SAMPLE_W,ui_pixels+(267+y)*WIDTH+(WIDTH-READER_SAMPLE_W)/2,READER_SAMPLE_W)!=0;
+        different|=memcmp(ordinary_sample+y*READER_SAMPLE_W,ui_pixels+(READER_SAMPLE_Y+y)*WIDTH+(WIDTH-READER_SAMPLE_W)/2,READER_SAMPLE_W)!=0;
     assert(different);
     tap_component17("preset-select");
     tap17(drop_x+70,drop_y+25+50); /* Balanced */
@@ -545,10 +551,16 @@ int main(int argc, char **argv) {
     assert(dropdown && drop_target==2001);
     dropdown=0;
     tap_component17("setting-8");
-    assert(dropdown && drop_count==3);
-    int choice=drop_y+2*50+25;
+    assert(dropdown && drop_count==READER_TAP_COUNT);
+    int choice=drop_y+5+2*48+24;
     tap17(drop_x+70,choice);
     assert(strstr(app_process_frame(),"Gleich große Zonen"));
+    int map_x=(WIDTH-READER_MAP_W)/2;
+    assert(ui_pixels[(READER_MAP_Y+4)*WIDTH+map_x+26]==DOCUMENT_ZONE_INK);
+    assert(ui_pixels[(READER_MAP_Y+READER_MAP_H-7)*WIDTH+map_x+26]==DOCUMENT_ZONE_INK);
+    assert(ui_pixels[(READER_MAP_Y+54)*WIDTH+map_x+26]==225);
+    assert(ui_pixels[(READER_MAP_Y+54)*WIDTH+map_x+78]==DOCUMENT_ZONE_INK);
+    assert(ui_pixels[(READER_MAP_Y+54)*WIDTH+map_x+130]==255);
     tap_component17("setting-9");
     tap17(drop_x+70,drop_y+5+48+23); /* Page arrows */
     tap_component17("setting-7");   /* Disable swipe-to-turn. */

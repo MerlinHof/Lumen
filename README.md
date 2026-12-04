@@ -81,9 +81,9 @@ or account you configure yourself.
 </table>
 </details>
 
-*Native LUMEN 9.1 screenshots with demo content, presented in a fictional
-2030 Kindle concept with thin bezels and rounded display corners. The concept
-is for illustration only; supported hardware is listed below.* The
+*Native LUMEN screenshots with demo content, presented in a fictional
+2030 Kindle concept with even top and side bezels, rounded display corners,
+and a deeper Kindle-style chin. The concept is for illustration only; supported hardware is listed below.* The
 [documentation screenshot workflow](https://github.com/MerlinHof/Lumen/actions/workflows/screenshots.yml)
 rebuilds the native demo renders and applies their concept frames. Locally,
 run `python3 tools/screenshots.py --readme-only` after the host build.

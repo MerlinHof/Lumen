@@ -53,7 +53,8 @@ def concept_device(name):
     with Image.open(folder / f'{name}.pgm') as native:
         screen = native.convert('RGB')
     width, height = screen.size
-    edge, top, chin = 10, 10, 16
+    edge, top, chin = 38, 38, 138
+    screen_radius = 19
     size = (width + 2 * edge, height + top + chin)
 
     def mask(size, radius):
@@ -64,8 +65,13 @@ def concept_device(name):
         return hi.resize(size, Image.Resampling.LANCZOS)
 
     casing = Image.new('RGB', size, '#252523')
-    casing.paste(screen, (edge, top), mask(screen.size, 27))
-    casing.putalpha(mask(size, 37))
+    casing.paste(screen, (edge, top), mask(screen.size, screen_radius))
+    # Quiet, centered product mark on the chin; never touches the screen.
+    ImageDraw.Draw(casing).text((size[0] / 2, top + height + chin / 2), 'L U M E N',
+        font=ImageFont.truetype(sans, 28), fill='#8a8a88', anchor='mm')
+    # The upper arcs are concentric. The extra chin lengthens the straight
+    # sides before the lower arcs rather than warping the corners.
+    casing.putalpha(mask(size, screen_radius + edge))
     return casing
 
 views = ('home', 'reader', 'library', 'control-center', 'notes', 'todo',
@@ -80,9 +86,9 @@ ink.text((80, 120), 'A calm personal computer for your Kindle', font=hero_small,
 ink.text((1408, 85), (ROOT / 'VERSION').read_text().strip(), anchor='rm', font=hero_small, fill='#55534d')
 for x, name, label in ((82, 'home', 'Home'), (541, 'reader', 'Reader'), (1000, 'notes', 'Notes')):
     device = concept_device(name)
-    device.thumbnail((406, 600), Image.Resampling.LANCZOS)
-    hero.paste(device, (x, 201), device)
-    ink.text((x + device.width // 2, 772), label, font=hero_small, fill='#55534d', anchor='mm')
+    device.thumbnail((406, 545), Image.Resampling.LANCZOS)
+    hero.paste(device, (x + (406 - device.width) // 2, 201), device)
+    ink.text((x + 203, 772), label, font=hero_small, fill='#55534d', anchor='mm')
 hero.save(images / 'intentional-hero.png', optimize=True)
 if args.readme_only:
     print('README concept screenshots regenerated:', images)

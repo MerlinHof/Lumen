@@ -916,6 +916,27 @@ assert any(0<f.get('tick',0)<=60000 and f.get('fullscreen') for f in polished)
 assert struct.unpack('=iii',(state_dir/'reader-controls').read_bytes())==(1,2,1)
 assert (state_dir/'reader-clock-v1').read_bytes()==struct.pack('=i',1)
 assert b'Balanced plus' in (state_dir/'reader-presets-v1').read_bytes()
+tap_layouts,_=app_session('lumen.reader',[style_fixture,tap(300,70),component('settings'),
+    component('setting-8'),dict(event='select',action=18,value=3),
+    component('setting-9'),dict(event='select',action=19,value=7),
+    dict(event='back'),tap(100,400),tap(500,400),tap(300,400),component('settings'),
+    component('setting-8'),dict(event='select',action=18,value=4),
+    component('setting-9'),dict(event='select',action=19,value=3),
+    component('setting-9'),dict(event='select',action=19,value=5),
+    dict(event='back'),tap(100,400),tap(550,400),tap(300,30),
+    component('dismiss-preview'),tap(300,760)],profile='reader-tap-map-911')
+assert [f.get('text') for f in tap_layouts if f.get('operation')=='tap']==[
+    '100 400 -1','500 400 1','100 400 1','550 400 -1']
+assert any({'Edge turns','Left-handed'} <= set(f.get('options',[])) for f in tap_layouts)
+assert any('None' in f.get('options',[]) for f in tap_layouts)
+for mode in (3,4):
+    assert any(c.get('type')=='reader_tap_map' and c.get('layout')==mode for f in tap_layouts for c in f.get('ui',[]))
+assert any(c.get('text')=='12 minutes left in chapter' and c.get('ink')==0
+           for f in tap_layouts for c in f.get('ui',[]))
+assert any(c.get('text')=='42 / 120' and c.get('ink')==0 and c.get('x')==380
+           for f in tap_layouts for c in f.get('ui',[]))
+assert any(c.get('text')=='No progress indicator' and c.get('ink')==0
+           for f in tap_layouts for c in f.get('ui',[]))
 print('PASS Reader settings tabs, instant preset application, persistence and protected deletion.')
 
 flip_events,_=app_session('lumen.reader',[

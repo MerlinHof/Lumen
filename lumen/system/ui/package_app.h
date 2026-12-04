@@ -611,6 +611,11 @@ static void package_paint_frame_mode(const char *text,int mode) {
                 active_app()==document_provider() && w==READER_SAMPLE_W && h==READER_SAMPLE_H) {
             document_style_sample(x,y,package_value(&j,item,"book_default")==1,label);
         }
+        else if(!strcmp(type,"reader_tap_map") && mode==PACKAGE_PAINT_FOREGROUND &&
+                active_app()==document_provider() && w==READER_MAP_W && h==READER_MAP_H) {
+            int layout=package_value(&j,item,"layout");
+            if(layout>=0 && layout<READER_TAP_COUNT)document_concept_render(x,y,w,h,NULL,layout);
+        }
         else if(!strcmp(type,"document_page") && active_app()==document_provider()) {
             package_document_visible=1;
             reader_ui.reader_chrome=!!package_value(&j,item,"chrome");
