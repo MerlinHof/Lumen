@@ -4,3 +4,4 @@
 *.ttf binary
 *.epub binary
 *.tar.gz binary
+tools/vendor/*.patch whitespace=-space-before-tab

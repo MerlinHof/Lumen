@@ -194,9 +194,13 @@ static int package_device(const char *operation,const char *data,int action,int 
     if(!strncmp(operation,"wifi_",5))return device_emulated() ?
         settings_emulated_wifi(operation,data,action) : settings_wifi_operation(operation,data,action);
     if(!strcmp(operation,"battery")) {
+        int hours=168;
+        char tail;
+        if(*data && (sscanf(data,"%d %c",&hours,&tail)!=1 ||
+           (hours!=24 && hours!=168 && hours!=720 && hours!=8760)))return package_acknowledge(action,0);
         char *message=NULL;size_t length=0;FILE *out=package_reply(&message,&length,action,1);
         if(!out)return 0;
-        battery_history_fields(out);
+        battery_history_fields(out,hours);
         fprintf(out,",\"low_battery_warnings\":%d",options[OPT_LOW_BATTERY_WARNINGS]);
         package_reply_end(out,&message);
         return 1;

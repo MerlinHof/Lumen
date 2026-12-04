@@ -97,7 +97,15 @@ static void header(void) {
         OverlayAction *action=&status_actions[i];
         OverlayBounds box=action->bounds;
         if(box.y+box.h>STATUS_HEIGHT || !strcmp(action->command,"back"))continue;
+        int before=widget_count;
         system_region(box.x,box.y,box.w,box.h);
+        if(action->compact_feedback && widget_count>before && box.h>=36) {
+            Widget *button=&widgets[before];
+            button->paint_x=button->x;button->paint_w=button->w;
+            button->paint_h=36;button->paint_y=button->y+(button->h-button->paint_h)/2;
+            button->radius=RADIUS_MEDIUM;
+            button->system=2; /* Include the antialiased glyph in the inversion. */
+        }
     }
     if(back) {
         system_region(0,0,62,STATUS_HEIGHT);

@@ -1,6 +1,7 @@
 #include <mupdf/ucdn.h>
 #include "image.h"
 #include "engine.h"
+#include "preferences.h"
 #include "fonts.h"
 #include <math.h>
 #include <ctype.h>
@@ -11,7 +12,7 @@
 #include <string.h>
 #include <unistd.h>
 static fz_context *ctx;
-static int preferred_font, preferred_align, preferred_spacing, preferred_paragraph = 8, preferred_indent;
+static int preferred_font, preferred_align, preferred_spacing, preferred_paragraph = READER_PARAGRAPH_AUTO, preferred_indent;
 static fz_document *doc;
 static fz_stext_page *selection_text;
 static int selection_number = -1;
@@ -77,23 +78,27 @@ int engine_metadata(const char *path, char *title, size_t nt, char *author, size
     return ok;
 }
 static void style(int leading, int margin) {
-    char css[2048];
+    char css[2048], paragraph_css[96]="";
+    if (preferred_paragraph != READER_PARAGRAPH_AUTO)
+        snprintf(paragraph_css, sizeof(paragraph_css),
+                 "margin-top:0 !important; margin-bottom:%dpx !important;", preferred_paragraph);
     snprintf(css, sizeof(css),
-             "@page { margin: %dpx !important; } "
+             "%s@page { margin: %dpx !important; } "
              "html, body { margin:0 !important; padding:0 !important; } "
              "body, p, div, span, li { font-family: %s !important; font-size:1em !important; "
              "line-height:%.2f !important; text-align:%s !important; letter-spacing:%.2fpx "
              "!important; } "
-             "p { orphans:2; widows:2; margin-top:0 !important; margin-bottom:%dpx !important; %s } "
+             "p { orphans:2; widows:2; %s %s } "
              "em, i { font-style:italic !important; } strong, b { font-weight:bold !important; } "
              "img { max-width:100%%; height:auto; }",
+             preferred_paragraph == READER_PARAGRAPH_AUTO ? "/* lumen-reader-auto-spacing */" : "",
              margin,
              lumen_reader_font_css(preferred_font),
              leading / 100.0, preferred_align ? "justify" : "left", preferred_spacing / 10.0,
-             preferred_paragraph,
+             paragraph_css,
              preferred_indent==1 ? "text-indent:1em !important;" :
              preferred_indent==2 ? "text-indent:2em !important;" : "");
-    fz_style_document(ctx, doc, 0, css);
+    fz_style_document(ctx, doc, 1, css);
 }
 int engine_open(const char *path, int size, int leading, int margin) {
     engine_close();

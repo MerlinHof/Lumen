@@ -40,7 +40,15 @@ def setup(target):
         archive=cache/data['tarball'].split('/')[-1];download(data['tarball'],archive,data['shasum']);extract(archive,zig)
     env=dict(os.environ,MUPDF=str(mupdf),ZIG=str(zig/'zig'),ZIG_GLOBAL_CACHE_DIR=str(cache/'zig'),ZIG_LOCAL_CACHE_DIR=str(cache/'zig-local'))
     lib=mupdf/'build'/('lumen-host' if target=='host' else 'lumen-arm')/'libmupdf.a'
-    if not lib.exists():subprocess.run(['sh',str(ROOT/'tools/vendor/build-mupdf.sh')]+(['host'] if target=='host' else []),env=env,check=True)
+    patch=ROOT/'tools/vendor/mupdf-reader-spacing.patch'
+    revision=hashlib.sha256(patch.read_bytes()).hexdigest()
+    marker=lib.parent/'.lumen-reader-spacing'
+    command=['patch','--batch','--silent','-p1','-i',str(patch)]
+    if not (lib.exists() and marker.exists() and marker.read_text()==revision):
+        if subprocess.run(command+['--dry-run','--reverse','--force'],cwd=mupdf,stdout=subprocess.DEVNULL).returncode:
+            subprocess.run(command+['--forward'],cwd=mupdf,check=True)
+        subprocess.run(['sh',str(ROOT/'tools/vendor/build-mupdf.sh')]+(['host'] if target=='host' else []),env=env,check=True)
+        marker.write_text(revision)
     if target=='kindle':
         # libmobi's small pinned source archive is included for reproducibility.
         mobi=deps/'libmobi'

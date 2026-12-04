@@ -73,14 +73,17 @@ static const char *setting_label(int i) {
       {"Erstzeileneinzug","First-line indent","Retrait de première ligne"}};
     return word(names[i][0],names[i][1],names[i][2]);
 }
+/* Keep the service sentinel and the persisted pixel values distinct. */
+static const int paragraph_sizes[]={25,0,4,8,12,16,18,24};
 static const int margin_sizes[]={0,6,12,24};
 static const int leading_sizes[]={120,145,170};
 static const char **reading_presets(void) {
-    static const char *names[4];
+    static const char *names[5];
     names[0]=word("Klassisch","Classic","Classique");
     names[1]=word("Modern","Modern","Moderne");
     names[2]=word("Kompakt","Compact","Compact");
     names[3]=word("Gut lesbar","Accessible","Accessible");
+    names[4]=word("Standard","Default","Par défaut");
     return names;
 }
 static int choice_index(int id) {
@@ -91,6 +94,10 @@ static int choice_index(int id) {
     }
     if(id==3) {
         for(int i=0;i<4;i++)if(preferences[id]==margin_sizes[i])return i;
+        return -1;
+    }
+    if(id==5) {
+        for(int i=0;i<8;i++)if(preferences[id]==paragraph_sizes[i])return i;
         return -1;
     }
     return preferences[id];
@@ -111,6 +118,10 @@ static const char **choices(int id,int *count) {
         *count=4;values[0]=word("Sehr schmal","Tiny","Très étroites");
         values[1]=word("Schmal","Small","Étroites");
         values[2]=word("Mittel","Medium","Moyennes");values[3]=word("Breit","Large","Larges");
+    } else if(id==5) {
+        *count=8;values[0]=word("Auto","Auto","Auto");
+        values[1]="0 px";values[2]="4 px";values[3]="8 px";values[4]="12 px";
+        values[5]="16 px";values[6]="18 px";values[7]="24 px";
     } else if(id==10) {
         *count=3;values[0]=word("Buchstandard","Book default","Selon le livre");
         values[1]="1 em";values[2]="2 em";
@@ -142,7 +153,10 @@ static void draw_settings(void) {
         int id=settings_page*8+row,y=(settings_page ? 155 : 175)+row*65,n=0;
         const char **options=choices(id,&n);
         char key[16];snprintf(key,sizeof(key),"setting-%d",id);
-        if(id==10 && !reflowable) {
+        if(id==5 && !reflowable) {
+            lumen_text(30,y,544,48,word("Absatzabstand · nur für Fließtext",
+                "Paragraph spacing · reflowable books only","Espacement · livres à texte redistribuable"),PAINT_SECONDARY,0,1);
+        } else if(id==10 && !reflowable) {
             lumen_text(30,y,544,48,word("Erstzeileneinzug · nur für Fließtext",
                 "First-line indent · reflowable books only","Retrait · livres à texte redistribuable"),PAINT_SECONDARY,0,1);
         } else if(options) {
@@ -375,18 +389,18 @@ static int activate(const char *id) {
     }
     if(view==SETTINGS) {
         if(reflowable && !strcmp(id,"reader-preset")) {
-            lumen_select_anchored(reading_presets(),4,-1,21,id);
+            lumen_select_anchored(reading_presets(),5,-1,21,id);
             return 1;
         }
         int index=index_for(id,"setting-");
         if(index>=0) {
             int count=0;const char **options=choices(index,&count);
             if(index==0)lumen_select_reader_fonts(options,count,preferences[0],10,id);
-            else if(options && (index!=10 || reflowable))
+            else if(options && ((index!=5 && index!=10) || reflowable))
                 lumen_select_anchored(options,count,choice_index(index),10+index,id);
             else if(index==7)setting(index,!preferences[index]);
         } else {
-            static const int step[]={0,2,5,3,0,4,2},low[]={0,16,110,0,0,0,0},
+            static const int step[]={0,0,0,0,0,0,2},low[]={0,16,110,0,0,0,0},
                 high[]={0,34,190,30,0,24,20};
             int increase=index_for(id,"increase-"),decrease=index_for(id,"decrease-");
             int index=increase>=0 ? increase : decrease;
@@ -468,11 +482,12 @@ static int input(const Input *in) {
         return 1;
     }
     if(in->kind==INPUT_SELECT && view==SETTINGS && reflowable && in->x==21 &&
-       in->y>=0 && in->y<4)number("preset",in->y,1);
+       in->y>=0 && in->y<5)number("preset",in->y,1);
     if(in->kind==INPUT_SELECT && view==SETTINGS && in->x>=10 && in->x<=20 && in->y>=0) {
         int id=in->x-10,count=0;
-        if(choices(id,&count) && in->y<count && (id!=10 || reflowable))
-            setting(id,id==1 ? in->y+16 : id==2 ? leading_sizes[in->y] : id==3 ? margin_sizes[in->y] : in->y);
+        if(choices(id,&count) && in->y<count && ((id!=5 && id!=10) || reflowable))
+            setting(id,id==1 ? in->y+16 : id==2 ? leading_sizes[in->y] : id==3 ? margin_sizes[in->y] :
+                id==5 ? paragraph_sizes[in->y] : in->y);
     }
     if(in->kind==INPUT_TEXT && in->x==91 && view==SEARCH) {
         char query[129];

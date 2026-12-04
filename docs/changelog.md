@@ -1,5 +1,9 @@
 # Changelog
 
+## 9.0.8 beta
+
+- [Reader defaults and safer book deletion](releases/9.0.8.md).
+
 ## 9.0.7 beta
 
 - [Back destinations, short-spike monitoring and dark refresh](releases/9.0.7.md).

@@ -57,13 +57,14 @@ static void symbol(int x,int y,int width,int icon) {
     lumen_cmd("symbol",x,y,width,width);
     printf(",\"icon\":%d}",icon);
 }
-static void action(int x,int width,const char *command,const char *package,const char *intent) {
+static void action(int x,int width,const char *command,const char *package,const char *intent,int compact) {
     if(x<0){width+=x;x=0;}
     if(width>600-x)width=600-x;
     lumen_cmd("overlay_action",x,0,width,56);
     fputs(",\"command\":",stdout);lumen_json(command);
     fputs(",\"app\":",stdout);lumen_json(package);
     fputs(",\"intent\":",stdout);lumen_json(intent);
+    if(compact)fputs(",\"compact_feedback\":1",stdout);
     putchar('}');
 }
 static void meter(int x,int battery,int charging) {
@@ -96,7 +97,7 @@ static void status(void) {
     lumen_begin();
     if(back) {
         symbol(9,6,44,IC_BACK);
-        action(0,62,"back","","");
+        action(0,62,"back","","",0);
     }
     if(lumen_number("show_battery")) {
         right-=32;battery_left=right;
@@ -109,26 +110,26 @@ static void status(void) {
         right-=width;battery_left=right;
         label(right,width,percent,1,0,0);
     }
-    if(battery_left>=0)action(battery_left-6,587-battery_left,"battery","","");
+    if(battery_left>=0)action(battery_left-6,587-battery_left,"battery","","",1);
     if(lumen_number("show_wifi")) {
-        if(right<581)right-=11;
+        if(right<581)right-=15;
         right-=30;
         lumen_cmd("wifi_symbol",right,6,30,44);
         printf(",\"offline\":%d}",lumen_number("offline"));
-        action(right-5,44,"open","lumen.settings","wifi");
+        action(right-5,44,"open","lumen.settings","wifi",1);
     }
     if(lumen_number("show_clock")) {
         if(right<581)right-=9;
         right-=65;
         label(right,65,clock,1,0,0);
-        action(right,65,"open","lumen.clock","clock-face");
+        action(right,65,"open","lumen.clock","clock-face",0);
     }
     if(lumen_number("show_date") && right>=373) {
         int date_width=right-332;
         if(date_width>72)date_width=72;
         right-=date_width;
         label(right,date_width,date,1,0,0);
-        action(right,date_width,"open","lumen.calendar","");
+        action(right,date_width,"open","lumen.calendar","",0);
     }
     if(right>270)right=270;
     int timer_width=*timer ? 29+10*(int)strlen(timer) : 0;
@@ -140,13 +141,13 @@ static void status(void) {
     if(timer_width) {
         symbol(left,15,25,IC_CLOCK);
         label(left+29,timer_width-29,timer,0,0,1);
-        action(left,timer_width,"open","lumen.clock","clock-timer");
+        action(left,timer_width,"open","lumen.clock","clock-timer",0);
     }
     int open=lumen_number("control_center_open");
     int edge=open ? 31 : 24,middle=open ? 24 : 31;
     ui_paint_line(292,edge,300,middle,2,0);
     ui_paint_line(300,middle,308,edge,2,0);
-    action(271,58,"sheet","lumen.quick-actions","");
+    action(271,58,"sheet","lumen.quick-actions","",0);
     lumen_end();
 }
 int main(void) {

@@ -52,6 +52,27 @@ def check_book_details():
         path=Path(directory)/'subject.pdf'
         path.write_bytes(pdf)
         subprocess.run([str(binary),*names,str(path)],check=True)
+def check_reader_spacing():
+    binary=compile_test('reader-spacing','tools/tests/test_reader_spacing.c')
+    with tempfile.TemporaryDirectory(dir=OUT) as directory:
+        names=[]
+        for styled in (False,True):
+            path=Path(directory)/('styled.epub' if styled else 'plain.epub')
+            names.append(str(path))
+            with zipfile.ZipFile(path,'w') as z:
+                z.writestr('mimetype','application/epub+zip')
+                z.writestr('META-INF/container.xml','<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
+                           '<rootfiles><rootfile full-path="package.opf" /></rootfiles></container>')
+                z.writestr('package.opf','<package version="3.0" xmlns="http://www.idpf.org/2007/opf">'
+                    '<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Paragraph test</dc:title></metadata>'
+                    '<manifest><item id="text" href="text.xhtml" media-type="application/xhtml+xml" />'
+                    '<item id="style" href="style.css" media-type="text/css" /></manifest>'
+                    '<spine><itemref idref="text" /></spine></package>')
+                z.writestr('text.xhtml','<html xmlns="http://www.w3.org/1999/xhtml"><head>'
+                    '<link rel="stylesheet" type="text/css" href="style.css" /></head>'
+                    '<body><p>First line of text.</p><p>Second line of text.</p></body></html>')
+                z.writestr('style.css','p { margin: 0; text-indent: 1em; }' if styled else '')
+        subprocess.run([str(binary),*names],check=True)
 def run(http=False,native_only=False):
     os.chdir(ROOT);OUT.mkdir(parents=True,exist_ok=True)
     version=(ROOT/'VERSION').read_text().strip()
@@ -65,6 +86,7 @@ def run(http=False,native_only=False):
     binary=compile_test('integration','tools/tests/test_integration.c',True);subprocess.run([str(binary)],check=True)
     binary=compile_test('fresh-settings','tools/tests/test_fresh_settings.c');subprocess.run([str(binary)],check=True)
     check_book_details()
+    check_reader_spacing()
     sdk=OUT/'sdk'
     subprocess.run(['clang','-O1','-g','-fsanitize=address,undefined','tools/tests/test_sdk.c','-o',str(sdk)],check=True)
     with tempfile.TemporaryDirectory(dir=OUT) as data:
@@ -91,6 +113,9 @@ def run(http=False,native_only=False):
     battery=OUT/'battery-warning'
     subprocess.run(['clang','-O1','-g','-fsanitize=address,undefined','tools/tests/test_battery_warning.c','-o',str(battery)],check=True)
     subprocess.run([str(battery)],check=True)
+    history=OUT/'battery-history'
+    subprocess.run(['clang','-O1','-g','-fsanitize=address,undefined','tools/tests/test_battery_history.c','-o',str(history)],check=True)
+    subprocess.run([str(history)],check=True)
     binary=compile_test('release-client','tools/tests/test_release_update.c');subprocess.run([str(binary)],check=True)
     subprocess.run([sys.executable,'tools/tests/test_packages.py'],check=True)
     if not native_only: subprocess.run([sys.executable,'tools/tests/test_installation.py'],check=True)

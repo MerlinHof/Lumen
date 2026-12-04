@@ -1015,7 +1015,7 @@ static void position_signature(int *v) {
     v[3] = options[OPT_FONT];
     v[4] = options[OPT_ALIGN];
     v[5] = options[OPT_LETTERSPACE];
-    v[6] = options[OPT_PARAGRAPH] + 2000;
+    v[6] = 3000 + 32 * options[OPT_PARAGRAPH_INDENT] + options[OPT_PARAGRAPH];
 }
 static void save_anchor(const Book *book, int page, int bookmark) {
     ReaderPosition p;
@@ -2291,8 +2291,9 @@ void ui_feedback_draw(void) {
         if(right+x0>WIDTH)right=WIDTH-x0;
         for(int x=left;x<right;x++) {
             unsigned char *pixel=&ui_pixels[(y+y0)*WIDTH+x+x0];
-            /* Leave gray edges and artwork intact so touch-down stays binary. */
-            if(*pixel==0 || *pixel==255)*pixel=255-*pixel;
+            /* Status glyphs include antialiased arcs that must invert with the
+             * icon. Keep other controls' existing binary feedback policy. */
+            if(r.system==2 || *pixel==0 || *pixel==255)*pixel=255-*pixel;
         }
     }
 }

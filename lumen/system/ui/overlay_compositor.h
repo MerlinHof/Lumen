@@ -51,6 +51,7 @@ static void overlay_paint(const char *frame,OverlayBounds bounds,const char *tit
 typedef struct {
     OverlayBounds bounds;
     char command[24],app[64],intent[48];
+    int compact_feedback;
 } OverlayAction;
 static int overlay_actions(const char *frame,OverlayAction *actions,int capacity) {
     Json json;
@@ -72,6 +73,7 @@ static int overlay_actions(const char *frame,OverlayAction *actions,int capacity
            bounds.w>WIDTH-bounds.x || bounds.h>HEIGHT-bounds.y)continue;
         OverlayAction *action=&actions[count++];
         action->bounds=bounds;
+        action->compact_feedback=package_value(&json,item,"compact_feedback")==1;
         json_string(&json,json_get(&json,item,"command"),action->command,sizeof(action->command));
         json_string(&json,json_get(&json,item,"app"),action->app,sizeof(action->app));
         json_string(&json,json_get(&json,item,"intent"),action->intent,sizeof(action->intent));

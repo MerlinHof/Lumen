@@ -1,0 +1,13 @@
+--- a/source/html/html-parse.c
++++ b/source/html/html-parse.c
+@@ -2177,6 +2177,10 @@
+ 			/* Our markdown overrides count as the publisher_css for md files. */
+ 			if (flavor == FZ_HTML_FLAVOR_MARKDOWN && publisher_css)
+ 				fz_parse_css(ctx, g.css, markdown_publisher_css, "<default:markdown>");
++			/* LUMEN Reader's Auto spacing is a default, not an author override.
++			 * Same-specificity publisher rules must come after it. */
++			if (user_css && !strncmp(user_css, "/* lumen-reader-auto-spacing */", 31))
++				fz_parse_css(ctx, g.css, "p{margin:0 0 8px}", "<lumen:reader-defaults>");
+ 			if (publisher_css)
+ 				html_load_css(ctx, g.set, g.zip, g.base_uri, g.css, root);
+ 		}

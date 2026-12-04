@@ -9,7 +9,7 @@ int main(void) {
     data_root="build/tests/fresh-data";mkdir(data_root,0700);
     unlink("build/tests/fresh-data/options-v3.txt");unlink("build/tests/fresh-data/settings.txt");
     library_settings_load();
-    assert(settings.size==24&&settings.grid==1&&settings.sort==2);
+    assert(settings.size==26&&options[OPT_PARAGRAPH]==READER_PARAGRAPH_AUTO&&settings.grid==1&&settings.sort==2);
     assert(options[OPT_AUTO_TIME]&&options[OPT_AUTOSTART]);
     assert(options[OPT_COVER_CROP]&&options[OPT_ROUNDING]&&!options[OPT_BATTERY_PERCENT]);
     assert(!options[OPT_KEYBOARD_LANGUAGE]);

@@ -2,7 +2,8 @@
 
 enum {SHELF,DETAIL,PREFERENCES,BOOK_INFO};
 static struct {char id[17],title[384],author[256];int pin,progress;} books[7],item;
-static char query[128],selected[17],filename[256],raw_author[192],format[16];
+static char query[128],selected[17],raw_author[192],format[16];
+static char delete_id[17],delete_title[384],selected_title[384];
 static char summary[2049],book_language[96],publisher[192],published[64],subjects[384];
 static int detail_ready,detail_failed;
 static int view,page,pages,sort=-1,has_recent,query_api=1,grid=1,detail_page,detail_total,kilobytes,supported,confirm;
@@ -10,6 +11,13 @@ static const char *word(const char *de,const char *en,const char *fr) {
     return lumen_language==1 ? en : lumen_language==2 ? fr : de;
 }
 static void set_back(void){lumen_back=view!=SHELF || confirm || *query;}
+static void cancel_delete(void) {confirm=0;delete_id[0]=0;}
+static void ask_delete(const char *title) {
+    if(!*selected)return;
+    snprintf(delete_id,sizeof(delete_id),"%s",selected);
+    snprintf(delete_title,sizeof(delete_title),"%s",title);
+    confirm=1;set_back();
+}
 static const char *catalog_service(void){return query_api ? "books" : "library";}
 static void load(void) {
     if(view==DETAIL) {
@@ -154,10 +162,9 @@ static void draw_book_detail(void) {
             word("Über dieses Buch","About this book","À propos de ce livre"),0);
     lumen_list_divider(28,581,572);
     lumen_button_action("pin",28,593,264,48,item.pin ? word("Loslösen","Unpin","Désépingler") : word("Anheften","Pin","Épingler"),0);
-    lumen_button_action("rename",308,593,264,48,word("Umbenennen","Rename file","Renommer"),0);
+    lumen_button_action("delete",308,593,264,48,word("Buch löschen","Delete book","Supprimer le livre"),0);
     lumen_button_action("title",28,650,264,48,word("Titel bearbeiten","Edit title","Modifier le titre"),0);
     lumen_button_action("author",308,650,264,48,word("Autor bearbeiten","Edit author","Modifier l’auteur"),0);
-    lumen_button_action("delete",28,707,264,48,word("Buch löschen","Delete book","Supprimer le livre"),0);
 }
 static void draw(void) {
     if(lumen_back)lumen_set_back_title(view==BOOK_INFO || (view==DETAIL && confirm) ?
@@ -175,10 +182,11 @@ static void draw(void) {
     else shelf();
     if(confirm) {
         ui_paint_surface(20,274,560,218,16,255,100);
-        ui_paint_text(30,294,540,90,word("Dieses Buch dauerhaft löschen?","Permanently delete this book?",
+        ui_paint_text(30,294,540,50,word("Buch dauerhaft löschen?","Permanently delete this book?",
             "Supprimer définitivement ce livre ?"),PAINT_HEADING);
+        ui_paint_text(36,350,528,44,*delete_title ? delete_title : word("Ohne Titel","Untitled","Sans titre"),PAINT_BODY);
         lumen_button_action("cancel",36,414,250,52,word("Abbrechen","Cancel","Annuler"),0);
-        lumen_button_action("confirm",312,414,250,52,word("Löschen","Delete","Supprimer"),1);
+        lumen_button_action("confirm",312,414,250,52,word("Buch löschen","Delete book","Supprimer le livre"),1);
     }
 }
 static void read_row(int row,int field) {
@@ -210,21 +218,22 @@ static int input(const Input *in) {
         char operation[24];
         if(lumen_string("operation",operation,sizeof(operation))) {
             if(!strcmp(operation,"search") && lumen_string("text",query,sizeof(query))) {
-                view=SHELF;page=0;set_back();load();
+                cancel_delete();view=SHELF;page=0;set_back();load();
             } else if(!strcmp(operation,"book-detail") && lumen_string("text",selected,sizeof(selected))) {
-                open_detail();
+                cancel_delete();open_detail();
             }
         }
         return 1;
     }
     if(in->kind==INPUT_BACK) {
-        if(confirm)confirm=0;
+        if(confirm)cancel_delete();
         else if(view==BOOK_INFO)view=DETAIL;
         else if(view!=SHELF){view=SHELF;load();}
         else if(*query){query[0]=0;page=0;load();}
         set_back();return 1;
     }
     if(in->kind==INPUT_PAGE && !confirm && view==SHELF){page=in->x>=0 && in->x<342 ? in->x : 0;load();return 1;}
+    if(confirm && (in->kind==INPUT_SELECT || in->kind==INPUT_TEXT))return 1;
     if(in->kind==INPUT_SELECT) {
         if(query_api && in->x==7 && (in->y==0 || in->y==1)) {
             grid=in->y;
@@ -242,10 +251,11 @@ static int input(const Input *in) {
                 char value[2]={(char)('0'+in->y),0};lumen_service("library","sort",value,3);
             }
         }
-        if(in->x==3 && in->y>=0 && in->y<3) {
+        if(view==SHELF && in->x==3 && in->y>=0 && in->y<3 && *selected_title) {
             if(in->y==0)action("pin",NULL);
             if(in->y==1)open_detail();
-            if(in->y==2)confirm=1;
+            if(in->y==2)ask_delete(selected_title);
+            selected_title[0]=0;
             set_back();
         }
         return 1;
@@ -254,7 +264,7 @@ static int input(const Input *in) {
         char value[384];
         if(lumen_string("text",value,sizeof(value))) {
             if(in->x==1){snprintf(query,sizeof(query),"%.*s",(int)sizeof(query)-1,value);page=0;set_back();load();}
-            if(in->x>=4 && in->x<=6 && *value)action((const char *[]){"rename","title","author"}[in->x-4],value);
+            if(view==DETAIL && *value && (in->x==5 || in->x==6))action(in->x==5 ? "title" : "author",value);
         }
         return 1;
     }
@@ -278,7 +288,9 @@ static int input(const Input *in) {
             }
         } else if(in->x==2 && view==DETAIL) {
             if(!in->y){detail_failed=1;return 1;}
-            typeof(item) original=books[0];read_row(0,0);item=books[0];books[0]=original;
+            typeof(item) original=books[0];read_row(0,0);
+            if(strcmp(books[0].id,selected)){books[0]=original;return 1;}
+            item=books[0];books[0]=original;
             detail_ready=1;detail_failed=0;
             summary[0]=book_language[0]=publisher[0]=published[0]=subjects[0]=0;
             lumen_string("summary",summary,sizeof(summary));
@@ -286,7 +298,7 @@ static int input(const Input *in) {
             lumen_string("publisher",publisher,sizeof(publisher));
             lumen_string("published",published,sizeof(published));
             lumen_string("subjects",subjects,sizeof(subjects));
-            lumen_string("filename",filename,sizeof(filename));lumen_string("raw_author",raw_author,sizeof(raw_author));
+            lumen_string("raw_author",raw_author,sizeof(raw_author));
             lumen_string("format",format,sizeof(format));supported=lumen_number("supported");
             detail_page=lumen_number("page");detail_total=lumen_number("total");kilobytes=lumen_number("kilobytes");
         } else if(in->x==4 && !in->y && view==SHELF){open_detail();}
@@ -300,9 +312,12 @@ static int input(const Input *in) {
     int clicked=lumen_action(in,id,"clicked");
     if(!clicked)return 0;
     if(confirm) {
-        if(clicked && !strcmp(id,"confirm")){action("delete",NULL);view=SHELF;}
+        if(!strcmp(id,"confirm")) {
+            lumen_service(catalog_service(),"delete",delete_id,3);
+            view=SHELF;
+        }
         else if(!clicked || strcmp(id,"cancel"))return 0;
-        confirm=0;set_back();
+        cancel_delete();set_back();
         return 1;
     }
     if(view==DETAIL && clicked) {
@@ -310,10 +325,9 @@ static int input(const Input *in) {
         if(!strcmp(id,"book-info")){view=BOOK_INFO;set_back();}
         else if(!strcmp(id,"read"))action("read",NULL);
         else if(!strcmp(id,"pin"))action("pin",NULL);
-        else if(!strcmp(id,"rename"))lumen_request("input",word("Datei umbenennen","Rename file","Renommer"),filename,4);
         else if(!strcmp(id,"title"))lumen_request("input",word("Titel","Title","Titre"),item.title,5);
         else if(!strcmp(id,"author"))lumen_request("input",word("Autor","Author","Auteur"),raw_author,6);
-        else if(!strcmp(id,"delete")){confirm=1;set_back();}
+        else if(!strcmp(id,"delete"))ask_delete(item.title);
         return 1;
     }
     if(view==PREFERENCES && clicked && query_api && !strcmp(id,"layout")) {
@@ -336,7 +350,9 @@ static int input(const Input *in) {
     int index=id[5]-'0';
     if(!*books[index].id)return 0;
     snprintf(selected,sizeof(selected),"%s",books[index].id);
+    selected_title[0]=0;
     if(more) {
+        snprintf(selected_title,sizeof(selected_title),"%s",*books[index].title ? books[index].title : word("Ohne Titel","Untitled","Sans titre"));
         const char *modes[]={books[index].pin ? word("Loslösen","Unpin","Désépingler") :
             word("Anheften","Pin","Épingler"),word("Buchdetails","Book details","Détails"),
             word("Löschen","Delete","Supprimer")};

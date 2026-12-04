@@ -1,7 +1,8 @@
 #ifndef LUMEN_DEFAULTS_H
 #define LUMEN_DEFAULTS_H
 #include "library.h"
-#define LUMEN_DEFAULT_SETTINGS {24, 145, 12, 8, 1, 2, 0}
+#include "preferences.h"
+#define LUMEN_DEFAULT_SETTINGS {26, 145, 12, 8, 1, 2, 0}
 #define LUMEN_DEFAULT_OPTIONS { \
     [OPT_FONT] = 0, \
     [OPT_ALIGN] = 0, \
@@ -20,7 +21,7 @@
     [OPT_AUTOSTART] = 1, \
     [OPT_CONFIRM] = 1, \
     [OPT_LETTERSPACE] = 0, \
-    [OPT_PARAGRAPH] = 8, \
+    [OPT_PARAGRAPH] = READER_PARAGRAPH_AUTO, \
     [OPT_STARTPAGE] = 0, \
     [OPT_LANGUAGE] = 0, \
     [OPT_LOCK_HINT] = 0, \

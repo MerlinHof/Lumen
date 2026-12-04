@@ -698,7 +698,9 @@ grid_events=[dict(event='service',action=1,ok=1,count=0,has_recent=0,sort=0),
                   supported=1,page=20,total=40,filename='cover.epub',format='EPUB',kilobytes=1400,
                   summary='A synopsis from the local book.',language='en',publisher='Book Press',
                   published='2026',subjects='Fiction; Travel'),
-             component('book-info'),dict(event='back'),component('rename'),component('read')]
+             component('book-info'),dict(event='back'),component('rename'),
+             dict(event='text',action=4,text='unexpected.epub'),
+             component('delete'),component('cancel'),component('delete'),dict(event='back'),component('read')]
 saved_list,_=app_session('lumen.library',[])
 assert any(f.get('operation')=='query' and f.get('text','').startswith('0 6 -1 3\n') for f in saved_list)
 grid_frames,_=app_session('lumen.library',grid_events,profile='library-fresh-grid')
@@ -717,7 +719,14 @@ for cover in covers:
 operations=[(f.get('operation'),f.get('text')) for f in grid_frames if f.get('operation') in ('detail','read')]
 assert operations==[('detail','0000000000000006'),('read','0000000000000006')]
 assert any(c.get('type')=='progress_ring' and c.get('value')==54 for f in grid_frames for c in f.get('ui',[]))
-assert any(f.get('request')=='input' and f.get('action')==4 and f.get('text')=='cover.epub' for f in grid_frames)
+assert not any(c.get('id')=='rename' for f in grid_frames for c in f.get('ui',[]))
+assert not any(f.get('operation') in ('rename','delete') or
+               (f.get('request')=='input' and f.get('action')==4) for f in grid_frames)
+assert any({'Permanently delete this book?','Cover 6','Cancel','Delete book'} <=
+           {c.get('text') for c in f.get('ui',[])} for f in grid_frames)
+deleted,_=app_session('lumen.library',grid_events[:4]+[
+    component('delete'),component('confirm'),component('confirm')],profile='library-confirm-delete')
+assert [f.get('text') for f in deleted if f.get('operation')=='delete']==['0000000000000006']
 detail_text={c.get('text') for f in grid_frames for c in f.get('ui',[])}
 assert {'Page 21 of 40','A synopsis from the local book.','Book Press','en','2026','Fiction; Travel'}<=detail_text
 missing,_=app_session('lumen.library',[
@@ -824,10 +833,12 @@ print('PASS packaged Reader document surface, page navigation, contents and pref
 styles,_=app_session('lumen.reader',[
     dict(event='service',action=1,ok=1,title='Style sample',page=1,total=7,reflowable=1,setting2=145),
     tap(300,70),component('settings'),component('setting-2'),dict(event='select',action=12,value=2),
-    component('reader-preset'),dict(event='select',action=21,value=3)])
+    component('setting-5'),dict(event='select',action=15,value=0),
+    component('reader-preset'),dict(event='select',action=21,value=4)])
 assert any(f.get('operation')=='setting' and f.get('text')=='2 170' for f in styles)
-assert any(f.get('operation')=='preset' and f.get('text')=='3' for f in styles)
-assert any(f.get('anchor')=='reader-preset' and len(f.get('options',[]))==4 for f in styles)
+assert any(f.get('operation')=='setting' and f.get('text')=='5 25' for f in styles)
+assert any(f.get('operation')=='preset' and f.get('text')=='4' for f in styles)
+assert any(f.get('anchor')=='reader-preset' and len(f.get('options',[]))==5 for f in styles)
 print('PASS Reader spacing choices and named presets.')
 
 flip_events,_=app_session('lumen.reader',[
@@ -1016,14 +1027,22 @@ assert any(c.get('id')=='web-interface' for c in web[-1]['ui'])
 print('PASS Settings Web Interface keeps QR, toggle, and navigation without editable connection policy.')
 
 battery,_=app_session('lumen.settings',[
-    component('battery'),dict(event='service',action=7,ok=1,level=22,remaining=100,low_battery_warnings=1),
+    component('battery'),dict(event='service',action=7,ok=1,level=22,remaining=100,low_battery_warnings=1,
+                              hours=168,battery_graph='-1,-1,88,80,-1,35,22',awake_today=40),
+    component('battery-range','selected','0'),component('battery-range','selected','2'),
+    component('battery-range','selected','3'),
     component('low_battery_warnings','changed','0'),
-    dict(event='service',action=7,ok=1,level=22,remaining=100,low_battery_warnings=0),
+    dict(event='service',action=7,ok=1,level=22,remaining=100,low_battery_warnings=0,
+         hours=8760,battery_graph='-1,-1,22'),
     dict(event='back'),component('system')])
 toggles=[c for f in battery for c in f.get('ui',[]) if c.get('id')=='low_battery_warnings']
 assert toggles
 assert {c['checked'] for c in toggles}=={0,1} and all(c['type']=='switch_row' for c in toggles)
-assert any(f.get('operation')=='battery' and f.get('action')==7 for f in battery)
+assert [f.get('text') for f in battery if f.get('operation')=='battery']==['168','24','720','8760']
+battery_ui=[c for f in battery for c in f.get('ui',[])]
+assert any(c.get('type')=='component_segments' and c.get('id')=='battery-range' for c in battery_ui)
+assert all(any(c.get('type')=='line' and c.get('gray')==g and c.get('x2',0)>c.get('x',0) and
+               c.get('y2')!=c.get('y') for c in battery_ui) for g in (0,166))
 assert any(f.get('operation')=='preference' and f.get('text')=='low_battery_warnings 0' for f in battery)
 assert any('under the supervision of Merlin Hof' in c.get('text','') for c in battery[-1]['ui'])
 assert not any(c.get('id')=='low_battery_warnings' for c in battery[-1]['ui'])

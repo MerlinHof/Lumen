@@ -617,10 +617,26 @@ int main(int argc, char **argv) {
     tap17(20, 20);
     assert(active_app()==app_package_find("lumen.photos"));
 
-    options[OPT_BATTERY] = 1;
+    options[OPT_BATTERY]=options[OPT_BATTERY_PERCENT]=options[OPT_WIFI]=1;
     ui_draw();
-    for(int i=0;i<100 && action_x("","")<0;i++){usleep(3000);status_overlay_poll();ui_draw();}
-    assert(action_x("","")>=0);
+    for(int i=0;i<100 && (action_x("","")<0 || action_x("lumen.settings","wifi")<0);i++){
+        usleep(3000);status_overlay_poll();ui_draw();
+    }
+    int battery_hit=hit(action_x("",""),28),wifi_hit=hit(action_x("lumen.settings","wifi"),28);
+    assert(battery_hit>=0 && wifi_hit>=0);
+    assert(widgets[wifi_hit].x+widgets[wifi_hit].w<=widgets[battery_hit].x);
+    for(int i=0;i<2;i++){
+        Widget target=widgets[i ? wifi_hit : battery_hit];
+        assert(target.system==2 && target.h==STATUS_HEIGHT && target.paint_y==10 &&
+               target.paint_h==36 && target.paint_w==target.w);
+        int x=target.x+target.w/2;
+        ui_pixels[14*WIDTH+x]=184;ui_pixels[5*WIDTH+x]=184;
+        assert(ui_input(&(Input){.kind=INPUT_DOWN,.x=x,.y=28})==3);
+        ui_feedback_draw();
+        assert(ui_pixels[14*WIDTH+x]==71 && ui_pixels[5*WIDTH+x]==184);
+        pressed=-1;ui_draw();
+    }
+    puts("PASS compact Wi-Fi and battery highlights, full-size non-overlapping touch targets and gray glyph feedback.");
     tap17(action_x("",""),20);
     assert(battery_popup);
     tap17(549, 96);

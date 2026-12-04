@@ -23,7 +23,7 @@ static int reader_set_value(int id,int value) {
         return 1;
     }
     static const int low[]={0,16,110,0,0,0,0};
-    static const int high[]={4,34,190,30,1,24,20};
+    static const int high[]={4,34,190,30,1,READER_PARAGRAPH_AUTO,20};
     if(id<0 || id>=7 || value<low[id] || value>high[id])return 0;
     switch(id) {
     case 0:options[OPT_FONT]=value;break;
@@ -152,14 +152,15 @@ static int package_document(const char *operation,const char *data,int action) {
     }
     if(!strcmp(operation,"preset")) {
         /* Apply the profile as a single transaction: one save and repagination. */
-        static const int presets[4][8]={
+        static const int presets[5][8]={
             /* font, size, leading, margin, align, paragraph, letter space, indent */
             {0,22,145,12,1, 4,0,1},
             {1,22,155,12,0,16,0,0},
             {0,19,120, 6,1, 4,0,1},
-            {1,31,175,24,0,18,4,0}
+            {1,31,175,24,0,18,4,0},
+            {0,26,145,12,0,READER_PARAGRAPH_AUTO,0,0}
         };
-        if(data[0]<'0' || data[0]>'3' || data[1] ||
+        if(data[0]<'0' || data[0]>'4' || data[1] ||
            current<0 || !engine_reflowable())return package_acknowledge(action,0);
         const int *p=presets[data[0]-'0'];
         options[OPT_FONT]=p[0];settings.size=p[1];settings.leading=p[2];settings.margin=p[3];
