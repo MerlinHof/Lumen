@@ -6,6 +6,28 @@
 #include <stdio.h>
 #include <time.h>
 
+#include <string.h>
+#include "../../lumen/system/network.h"
+static struct {time_t status_time;} status_ui;
+WifiNetwork wifi_networks[WIFI_LIMIT]={{.ssid="Fixture"}};
+int wifi_count=1;
+static int hint=-1,join_success=1;
+static void device_wifi_status_hint(int connected){hint=connected;}
+static int device_wifi_enabled(void){return 1;}
+static int device_emulated(void){return 0;}
+static void app_process_detach_inherited(void){}
+static int64_t extra_millis(void){
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC,&t);
+    return (int64_t)t.tv_sec*1000+t.tv_nsec/1000000;
+}
+int network_connect(int index,const char *password){(void)index;(void)password;return join_success;}
+int network_status(char *ssid,int size){snprintf(ssid,(size_t)size,"%s","Fixture");return 1;}
+int network_results(void){return 1;}
+int network_scan(void){return 1;}
+const char *network_error(void){return "join failed";}
+#include "../../lumen/system/ui/network_state.h"
+
 static void pause_ms(unsigned ms) {
     struct timespec delay={.tv_sec=ms/1000,.tv_nsec=(long)(ms%1000)*1000000};
     while(nanosleep(&delay,&delay) && errno==EINTR){}
@@ -58,5 +80,18 @@ int main(void) {
     close(pipefd[1]);
     DeviceJob failed={0,pipefd[0]};
     assert(!device_job_take(&failed,&result,sizeof(result)) && failed.fd==-1);
-    puts("PASS device poll: no worker tick, exact probe deadlines, result before exit, EOF cleanup.");
+    wifi_open();
+    status_ui.status_time=42;
+    assert(wifi_join_start(0,"") && wifi_join.state==1 && hint==-1);
+    for(int try=0;try<200 && wifi_join.child>0;try++){pause_ms(5);wifi_join_poll();}
+    assert(!wifi_join.child && wifi_join.state==2 && !strcmp(wifi_ui.ssid,"Fixture"));
+    assert(hint==1 && !status_ui.status_time && wifi_networks[0].saved);
+    join_success=0;hint=-1;status_ui.status_time=42;
+    assert(wifi_join_start(0,""));
+    for(int try=0;try<200 && wifi_join.child>0;try++){pause_ms(5);wifi_join_poll();}
+    assert(!wifi_join.child && wifi_join.state==3 && !strcmp(wifi_join.reason,"join failed"));
+    assert(hint==-1 && status_ui.status_time==42);
+    wifi_status_changed(0);
+    assert(hint==0 && !status_ui.status_time);
+    puts("PASS device poll: no worker tick, exact probe deadlines, result before exit, EOF cleanup, observed Wi-Fi join/disable invalidation.");
 }

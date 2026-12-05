@@ -168,7 +168,7 @@ static void apps_pause(void);
 static void apps_checkpoint(void);
 static void apps_save(void);
 static void apps_page_turned(void);
-static void turn(int);
+static void turn(int,int);
 
 static void extra_init(void);
 static int extra_poll(void);
@@ -1490,13 +1490,13 @@ int ui_full_refresh(void) {
     full = 0;
     return n;
 }
-static void turn(int delta) {
+static void turn(int delta,int sequential) {
     if (selected < 0)
         return;
     int next = page + delta;
     if (next < 0 || next >= engine_count())
         return;
-    if(delta){reading_pace_sample(delta);if(delta==1)apps_page_turned();}
+    if(delta){reading_pace_sample(sequential && delta==1);if(delta==1)apps_page_turned();}
     page = next;
     panx = pany = 0;
     library_progress(&library[selected], page, engine_count());
@@ -2066,7 +2066,8 @@ int ui_poll_interval(void) {
     if(context>=0 && (other<0 || context<other))other=context;
     int vp=v1_poll();
     if(vp>=0 && (other<0 || vp<other))other=vp;
-    int status_wait = status_ui.battery_charging ? 5000 : 30000;
+    int status_wait = !status_ui.status_time ? 0 : wifi_join.child>0 ? 250 :
+        status_ui.battery_charging ? 5000 : 30000;
     if (wait < 0 || status_wait < wait)
         wait = status_wait;
     return other >= 0 && (wait < 0 || other < wait) ? other : wait;

@@ -18,8 +18,11 @@ args = parser.parse_args()
 manifests = [json.loads(path.read_text()) for path in
              (root/'lumen/apps').glob('*/package.json')]
 package_ids = {app['id'] for app in manifests}
-if len(manifests) != 56 or len(package_ids) != 56:
-    raise SystemExit('Expected 56 unique bundled app IDs')
+if len(manifests) != 55 or len(package_ids) != 55:
+    raise SystemExit('Expected 55 unique bundled app IDs')
+retired_ids = set(json.loads((root/'tools/config/retired-apps.json').read_text()))
+if package_ids & retired_ids:
+    raise SystemExit('Retired app is still bundled: ' + ', '.join(sorted(package_ids & retired_ids)))
 
 legacy = re.compile(r'\b(?:app_for_route|app_route_valid|app_factory_definition|ui_route|route_to)\s*\(')
 imports = re.compile(r'^\s*#\s*include\s*"[^"]*apps/')
@@ -44,7 +47,7 @@ for source in (root/'tools/config/sources.txt').read_text().splitlines():
 
 if violations:
     raise SystemExit('Numeric app routes returned:\n'+'\n'.join(violations))
-print('PASS 56 distinct packages and no numeric app routing.')
+print(f'PASS {len(package_ids)} distinct packages, no retired built-ins, and no numeric app routing.')
 if args.reading:
     if reading_dependencies:
         raise SystemExit('Remaining Library and Reader imports or identities:\n'+'\n'.join(reading_dependencies))

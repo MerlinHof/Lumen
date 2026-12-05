@@ -10,6 +10,7 @@ int device_refresh_busy(void);
 void device_present_async(const unsigned char *pixels,int full);
 void device_present(const unsigned char *pixels, int full, int interval);
 void device_status(char *battery, int cap, char *wifi, int nc);
+void device_wifi_status_hint(int connected);
 int device_charging(void);
 int device_battery_reading(int *level,int *charging);
 void device_activity(void);

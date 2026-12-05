@@ -13,7 +13,7 @@ import zlib
 
 ROOT = Path(__file__).resolve().parents[3]
 APP = ROOT / 'build/apps/host/lumen.maps/app'
-CURL = """#!/usr/bin/env python3
+CURL = r"""#!/usr/bin/env python3
 import json, os, sys, time
 from pathlib import Path
 from urllib.parse import unquote
@@ -33,14 +33,29 @@ elif "photon.komoot.io/" in url:
     lon, lat = (12.145,47.860) if end else (12.122,47.853)
     print(json.dumps({"features": [{"geometry":{"coordinates":[lon,lat]},
                         "properties":{"name":"Munich" if end else "Rosenheim","country":"Germany"}}]}))
-elif "routing.openstreetmap.de/routed-bike/" in url:
-    print(json.dumps({"routes":[{"geometry":{"coordinates":[[12.122,47.853],[12.143,47.860],[12.145,47.860]]},
-                                 "distance":2023,"duration":480}]}))
-elif "overpass.private.coffee/" in url or "ovp.dresel.systems/" in url:
-    post = sys.stdin.read()
-    assert "data-binary" in post and "%5Btimeout%3A12%5D" in post
-    print(json.dumps({"elements":[{"type":"item","tags":{"highway":"primary","name":"Fixture Street"},
-                                   "geometry":{"coordinates":[[12.119,47.852],[12.124,47.854]]}}]}))
+elif "routing.openstreetmap.de/routed-" in url:
+    assert "geometries=polyline6" in url and "generate_hints=false" in url
+    def polyline(coords):
+        out=""
+        last=[0,0]
+        for c in coords:
+            for i,value in enumerate(c):
+                value=round(value*1_000_000)
+                d=value-last[i]
+                last[i]=value
+                v=2*d if d>=0 else -2*d-1
+                while v>=32:
+                    out+=chr((v&31)+95)
+                    v>>=5
+                out+=chr(v+63)
+        return out
+    failed=(d/"route-no-path").exists()
+    if failed:
+        print(json.dumps({"code":"NoRoute","message":"No route found"}),end="")
+    else:
+        print(json.dumps({"code":"Ok","routes":[{"geometry":polyline([(47.853,12.122),
+                         (47.860,12.143),(47.86,12.145)]),"distance":2023,"duration":480}]}),end="")
+    print("\nLUMEN-EFFECTIVE-URL:"+url+"\t"+("400" if failed else "200"))
 else:
     raise SystemExit(22)
 """
@@ -121,10 +136,13 @@ with tempfile.TemporaryDirectory() as tmp:
         partial=app.wait(lambda m:m.get('tick',0)>0 and
                          any(c.get('type')=='bitmap' for c in m.get('ui',[])))
         assert any('Loading streets' in c.get('text','') for c in partial['ui'])
+        raster=next(c for c in partial['ui'] if c['type']=='bitmap')
+        assert partial['fullscreen']==1 and (raster['x'],raster['y'],raster['w'],raster['h'])==(0,0,600,800)
+        assert not any(c.get('id') in ('download','downloads','saved') for c in partial['ui'])
         app.wait(lambda m:not m.get('tick',0) and
                  any(c.get('type')=='bitmap' for c in m.get('ui',[])))
         first_urls=(base/'requests').read_text().splitlines()
-        assert len(first_urls)==len(set(first_urls)) and 2<len(first_urls)<=12
+        assert len(first_urls)==len(set(first_urls)) and 2<len(first_urls)<=20
         assert first_urls[0].endswith('/6/34/22.png'), first_urls # tile containing the viewport center
         app.click('search')
         app.wait(lambda m:m.get('request')=='input' and m.get('action')==1)
@@ -132,38 +150,13 @@ with tempfile.TemporaryDirectory() as tmp:
         app.label('Rosenheim, Germany')
         app.click('place:0')
         app.bitmap()
-        app.click('download')
-        app.wait(lambda m:m.get('request')=='input' and m.get('action')==4)
-        app.send('text', action=4, text='My offline town')
-        app.label('My offline town')
-        before=(base/'requests').read_text()
-        assert 'ovp.dresel.systems/' in before
-        app.click('area:0')
-        app.label('Offline · Saved streets and paths')
-        app.label('Fixture Street')
-        frame=app.bitmap()
-        pixels=(app.raster_dir/next(c['text'] for c in frame['ui'] if c['type']=='bitmap')).read_bytes()
-        assert len(pixels)==540*470 and min(pixels)==35
-        app.click('zoom-in')
-        app.send('input',kind=7,x=305,y=335)
-        app.send('input',kind=2,x=345,y=380,dx=40,dy=45)
-        app.bitmap()
-        assert before==(base/'requests').read_text(), 'Offline operations must never start HTTP requests'
-        app.send('back')
-        app.label('My offline town')
-        app.click('delete:0')
-        app.label('Delete area?')
-        app.click('keep')
-        app.label('My offline town')
-        app.click('delete:0')
-        app.click('confirm-delete')
-        app.label('No offline areas yet.')
-        assert not list((base/'appdata'/'areas-v1').glob('*.bin'))
-        app.send('back')
         app.click('route')
         app.label('Plan a route')
-        app.click('use-map')
-        app.label('Map center')
+        app.click('pick-from')
+        app.label('Tap the map to set the start')
+        app.send('input',kind=7,x=305,y=335)
+        app.send('input',kind=1,x=305,y=335)
+        app.wait(lambda m:any(c.get('id')=='from' and ',' in c.get('text','') for c in m.get('ui',[])))
         app.click('from')
         app.wait(lambda m:m.get('request')=='input' and m.get('action')==2)
         app.send('text', action=2, text='Rosenheim')
@@ -178,18 +171,49 @@ with tempfile.TemporaryDirectory() as tmp:
         app.wait(lambda m:any(c.get('id')=='from' and c.get('text')=='Munich, Germany'
                               for c in m.get('ui',[])))
         app.click('mode')
-        app.wait(lambda m:m.get('request')=='select' and m.get('action')==5)
-        app.send('select', action=5, value=1)
+        app.wait(lambda m:m.get('request')=='select' and m.get('action')==4)
+        app.send('select', action=4, value=1)
+        (base/'route-no-path').touch()
         app.click('plan')
-        app.label('2.0 km · 8 min · Bike')
+        app.label('No route for this travel mode.')
+        (base/'route-no-path').unlink()
+        time.sleep(1.05) # Respect the service's one-request-per-second limit.
+        app.click('plan')
+        app.wait(lambda m:any(c.get('text')=='2.0 km  ·  8 min  ·  Bike' for c in m.get('ui',[])))
         frame=app.bitmap()
         pixels=(app.raster_dir/next(c['text'] for c in frame['ui'] if c['type']=='bitmap')).read_bytes()
-        assert min(pixels) < 70 # route or endpoint marker painted on the test tile
+        assert min(pixels)==0 # Black route on a contrasted map
         app.click('info')
         app.label('Map services')
         app.click('fix-map')
         app.wait(lambda m:m.get('request')=='intent' and m.get('operation')=='open_url' and
                  m.get('text','').startswith('https://www.openstreetmap.org/'))
+    finally:
+        app.close()
+    # Existing version-1 offline data is still browsable, never changed.
+    area_dir=base/'appdata'/'areas-v1'
+    area_dir.mkdir()
+    x,y,z=.532,.350,15
+    source=struct.pack('<III4x2di4x4d96s',1,1,1,x,y,z,x-.00003,y-.000025,
+                       x+.00003,y+.000025,b'Legacy offline map')
+    source+=struct.pack('<HHB63s',24000,31000,2,b'Fixture Street')+bytes(68*63)
+    source+=struct.pack('<HHHHBB',8000,16000,60000,45000,2,0)
+    saved=area_dir/'0.bin'
+    saved.write_bytes(source)
+    app=Maps(base)
+    try:
+        # The old collection remains accessible as a read-only folder.
+        app.click('saved')
+        app.label('Legacy offline map')
+        before=(base/'requests').read_text()
+        app.click('area:0')
+        app.label('Fixture Street')
+        app.bitmap()
+        app.click('zoom-in')
+        app.send('input',kind=7,x=305,y=335)
+        app.send('input',kind=2,x=345,y=380,dx=40,dy=45)
+        app.bitmap()
+        assert saved.read_bytes()==source and before==(base/'requests').read_text()
     finally:
         app.close()
 with tempfile.TemporaryDirectory() as tmp:
@@ -216,9 +240,9 @@ with tempfile.TemporaryDirectory() as tmp:
         loaded=app.bitmap()
         cmd=next(c for c in loaded['ui'] if c.get('type')=='bitmap')
         assert cmd.get('transient')==1
-        assert (app.raster_dir/cmd['text']).stat().st_size==540*470
+        assert (app.raster_dir/cmd['text']).stat().st_size==600*800
         assert (base/'appdata').read_text()=='unavailable userstore'
     finally:
         app.close()
 
-print('Maps fixtures: center-first progressive tiles, place search, route & swap, download, offline zoom/pan, delete, attribution, TLS fallback and retry without userstore')
+print('Maps fixtures: center-first progressive tiles, place search, routing with map point, no-route and ETA, attribution, TLS fallback and retry without userstore')

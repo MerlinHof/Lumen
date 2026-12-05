@@ -1,5 +1,9 @@
 # Changelog
 
+## 9.3.6 beta
+
+- [Maps, Ink Adventures, Reader and system refinements](releases/9.3.6.md).
+
 ## 9.3.5 beta
 
 - [City Builder's engraved maps, driveways, routed traffic, and expanded simulation](releases/9.3.5.md).

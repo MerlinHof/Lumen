@@ -15,6 +15,7 @@ static const int battery_hours[]={24,168,720,8760};
 static int low_battery_warnings=1;
 static int brightness=-1,bluetooth=-1,beta_updates;
 static int bluetooth_discovery=-1,bluetooth_connected,bluetooth_remote;
+enum { RESET_SETTINGS=1, RESET_APPS, APP_DEFAULTS_REPLY=11 };
 static int remove_row=-1,reset,joining;
 static char joining_name[129],wifi_error[192];
 static int update_check_requested;
@@ -192,7 +193,11 @@ static void draw_time(void) {
         lumen_select_action("time_zone",480,label(14),options[selected<n ? selected : 0]);
     }
 }
+static const char *restore_apps_label(void) {
+    return word("Standard wiederherstellen","Restore defaults","Rétablir les réglages");
+}
 static void draw_apps(void) {
+    lumen_button_action("restore-app-defaults",338,74,234,44,restore_apps_label(),0);
     for(int i=0;i<8 && page*8+i<count;i++) {
         int y=174+i*68;
         lumen_app_icon(30,y+9,44,rows[i].id);
@@ -252,10 +257,10 @@ static void draw_battery(void) {
     if(battery_remaining>=0)duration_label(value,sizeof(value),battery_remaining);
     else snprintf(value,sizeof(value),"—");
     lumen_text(304,122,268,54,value,PAINT_TITLE,0,1);
-    lumen_text(304,174,268,34,word("Geschätzte Restlaufzeit","Estimated time remaining","Autonomie estimée"),PAINT_SECONDARY,-1,1);
+    lumen_text(304,174,268,34,word("Geschätzte aktive Nutzung","Estimated active use","Autonomie en utilisation"),PAINT_SECONDARY,-1,1);
     if(battery_received && battery_remaining<0 && !battery_charging)
-        lumen_text(28,220,544,29,word("Für die Schätzung fehlen noch Entladedaten.",
-            "The estimate needs more unplugged history.","L’estimation nécessite davantage de données hors charge."),PAINT_SECONDARY,-1,1);
+        lumen_text(28,220,544,29,word("Noch nicht genug Messwerte bei aktiver Nutzung.",
+            "Not enough active use on battery to estimate yet.","Utilisation sur batterie encore insuffisante."),PAINT_SECONDARY,-1,1);
     lumen_list_divider(28,267,572);
     lumen_text(28,276,544,33,word("Akkuverlauf","Battery history","Historique de la batterie"),PAINT_HEADING,0,1);
     const char *ranges[]={word("24 Std.","24 hours","24 heures"),word("7 Tage","7 days","7 jours"),
@@ -388,7 +393,7 @@ static void draw_content(void) {
         return;
     }
     if(screen==WEB){draw_web_interface();return;}
-    ui_paint_heading(name(screen),0);
+    ui_paint_heading(name(screen),screen==APPS ? 4 : 0);
     if(screen==WIFI) {
         const char *tabs[]={word("WLAN","Wi-Fi","Wi-Fi"),"Bluetooth"};
         toggle_row_plain("airplane",122,word("Flugmodus","Airplane mode","Mode avion"),airplane);
@@ -408,7 +413,18 @@ static void draw(void) {
     if(screen!=HOME)lumen_set_back_title(reset || remove_row>=0 ? name(screen) : name(HOME));
     if((screen==WIFI && !tab && enabled) || (screen==SYSTEM && tab==0))lumen_schedule(2000);
     if(screen==SYSTEM && tab==SYSTEM_MONITOR_TAB && !reset)lumen_schedule(MONITOR_INTERVAL);
-    if(reset || remove_row>=0) {
+    if(reset==RESET_APPS) {
+        ui_paint_heading(name(screen),0);
+        ui_paint_surface(24,245,552,256,16,255,105);
+        ui_paint_text(35,264,530,48,word("App-Standard wiederherstellen?",
+            "Restore app defaults?","Rétablir les réglages des apps ?"),PAINT_HEADING);
+        lumen_wrapped(48,323,504,74,word(
+            "Reihenfolge und Sichtbarkeit werden zurückgesetzt. Alle Apps und ihre Daten bleiben erhalten.",
+            "Reset app order and visibility. Installed apps and their data will be kept.",
+            "L’ordre et la visibilité seront réinitialisés. Les apps et leurs données seront conservées."),PAINT_BODY,3);
+        lumen_button_action("cancel",38,426,228,52,word("Abbrechen","Cancel","Annuler"),0);
+        lumen_button_action("confirm",292,426,270,52,restore_apps_label(),1);
+    } else if(reset || remove_row>=0) {
         ui_paint_heading(name(screen),0);
         ui_paint_surface(24,275,552,220,16,255,105);
         ui_paint_text(35,294,530,88,reset ? management(3) :
@@ -447,7 +463,8 @@ static int component_input(void) {
     int changed=!strcmp(gesture,"changed") && (value[0]=='0' || value[0]=='1') && !value[1];
     if(reset || remove_row>=0) {
         if(clicked && !strcmp(id,"confirm")) {
-            if(reset)request("reset","",5);
+            if(reset==RESET_APPS)request("app_defaults","",APP_DEFAULTS_REPLY);
+            else if(reset==RESET_SETTINGS)request("reset","",5);
             else app_change("remove",remove_row);
         } else if(!clicked || strcmp(id,"cancel"))return 0;
         reset=0;remove_row=-1;
@@ -523,6 +540,7 @@ static int component_input(void) {
             } else if(changed)preference((int)key,value[0]-'0');
         }
     } else if(screen==APPS) {
+        if(clicked && !strcmp(id,"restore-app-defaults")){reset=RESET_APPS;return 1;}
         int row=row_action(id,"remove-",8);
         if(clicked && row>=0 && rows[row].remove)remove_row=row;
         const char *verbs[]={"up","down","visible"},*prefixes[]={"up-","down-","visible-"};
@@ -559,7 +577,7 @@ static int component_input(void) {
         else if(!tab && clicked && !strcmp(id,"install") && release_state>=3)request("install","",5);
         else if(tab==2 && changed && !strcmp(id,"autostart"))request("autostart",value,5);
         else if(tab==2 && clicked) {
-            if(!strcmp(id,"reset"))reset=1;
+            if(!strcmp(id,"reset"))reset=RESET_SETTINGS;
             else if(!strcmp(id,"export") || !strcmp(id,"import") || !strcmp(id,"amazon"))request(id,"",5);
         }
     }
@@ -603,6 +621,13 @@ static int input(const Input *in) {
         return 1;
     }
     if(in->kind==INPUT_SERVICE) {
+        if(in->x==APP_DEFAULTS_REPLY) {
+            if(in->y) {
+                if(screen==APPS){page=0;load();}
+            } else lumen_request("notify",name(APPS),word("App-Standard konnte nicht gespeichert werden.",
+                "Could not save app defaults.","Impossible d’enregistrer les réglages des apps."),0);
+            return 1;
+        }
         if(in->x==WEB_REPLY){web_response(in->y);return 1;}
         if(in->x==SYSTEM_MONITOR_REPLY) {
             if(in->y && screen==SYSTEM && tab==SYSTEM_MONITOR_TAB && !reset)monitor_record();

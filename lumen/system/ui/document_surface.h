@@ -43,7 +43,6 @@ static void document_previews(void) {
         int start=x<0 ? -x : 0,end=x+w>WIDTH ? WIDTH-x : w;
         int radius=delta ? 12 : 16, profile=rounding_profile();
         const unsigned char *corners=profile ? corner_mask(radius,profile) : NULL;
-        if(!delta)ui_paint_surface(x+3,y+4,w,h,radius,216,-1);
         for(int row=0;row<h;row++)
             for(int col=start;col<end;col++) {
                 int shade=pixels[(row*PREVIEW_H/h)*PREVIEW_W+col*PREVIEW_W/w];
@@ -79,14 +78,15 @@ static void document_previews(void) {
     }
 }
 /* App-owned module; assembled by apps/host/compose.h. */
+enum { READING_BASE_WPM=220, READING_SLOW_WPM=200, READING_FAST_WPM=240 };
 static struct {
-    int epoch,page,words,density,samples,wpm,learned;
+    int epoch,page,words,wpm,learned;
     int64_t shown;
 } reading_pace={.epoch=-1,.page=-1};
 static int reading_pace_words(void) {
     if(reading_pace.epoch!=reader_ui.layout_epoch){
         reading_pace.epoch=reader_ui.layout_epoch;
-        reading_pace.page=-1;reading_pace.samples=0;reading_pace.density=0;reading_pace.shown=0;
+        reading_pace.page=-1;reading_pace.shown=0;
     }
     if(reading_pace.page!=page){
         reading_pace.page=page;
@@ -102,20 +102,28 @@ static int reading_pace_rate(void) {
         char path[2048];reading_pace_path(path);
         FILE *in=fopen(path,"r");
         if(in){if(fscanf(in,"%d",&reading_pace.wpm)!=1)reading_pace.wpm=0;fclose(in);}
-        if(reading_pace.wpm<70 || reading_pace.wpm>650)reading_pace.wpm=220;
+        /* Old firmware could learn very fast/slow rates from navigation.
+         * Keep the file format, but only trust values inside the new band. */
+        if(reading_pace.wpm<READING_SLOW_WPM || reading_pace.wpm>READING_FAST_WPM)
+            reading_pace.wpm=READING_BASE_WPM;
     }
     return reading_pace.wpm;
 }
-static void reading_pace_sample(int delta) {
-    int words=reading_pace_words();
+static int reading_pace_unobstructed(void) {
+    return !reader_ui.reader_chrome && !reader_ui.selecting && !editor_ui.keyboard &&
+           !dropdown && !status_sheet_open();
+}
+static void reading_pace_sample(int adjacent_forward) {
     int64_t elapsed=extra_millis()-reading_pace.shown;
-    if(delta==1 && reading_pace.shown && !reader_ui.reader_chrome && package_document_visible &&
-       elapsed>=5000 && elapsed<=180000 && words>=30) {
-        int measured=(int)(60000LL*words/elapsed);
-        if(measured>=70 && measured<=650) {
-            reading_pace.wpm=(reading_pace_rate()*7+measured)/8;
-            reading_pace.density=reading_pace.samples ? (reading_pace.density*7+words)/8 : words;
-            reading_pace.samples++;
+    if(adjacent_forward && reading_pace.shown && package_document_visible &&
+       reading_pace_unobstructed() && elapsed>=12000 && elapsed<=180000) {
+        int words=reading_pace_words();
+        int measured=(int)(60000LL*words/elapsed),old=reading_pace_rate();
+        if(reading_pace.shown && words>=40 && measured>=100 && measured<=400) {
+            if(measured<READING_SLOW_WPM)measured=READING_SLOW_WPM;
+            if(measured>READING_FAST_WPM)measured=READING_FAST_WPM;
+            int shift=measured-old;
+            reading_pace.wpm=old+(shift>0 ? (shift+7)/8 : (shift-7)/8);
             if(++reading_pace.learned%6==0) {
                 char path[2048],value[16];reading_pace_path(path);
                 int n=snprintf(value,sizeof(value),"%d\n",reading_pace.wpm);
@@ -125,13 +133,26 @@ static void reading_pace_sample(int delta) {
     }
     reading_pace.shown=0;
 }
+static int reading_baseline_page_words(void) {
+    if(!engine_reflowable())return 160; /* Includes image-only PDFs. */
+    ReaderPreferences p=preferences_reader();
+    int size=p.book_default ? 22 : p.size,leading=p.book_default ? 145 : p.leading;
+    int margin=p.book_default ? 12 : p.margin, height=engine_viewport_height();
+    /* Estimate the capacity of an unseen page. Never extrapolate from the
+     * current page: chapter starts and artworks can be almost empty. */
+    if(size<16 || size>34 || leading<110 || leading>190)return 160;
+    if(height<600)height=720;
+    int64_t words=160LL*26*26*145*(READER_BODY_W-2*margin)*(height-2*margin)/
+                  ((int64_t)size*size*leading*(READER_BODY_W-24)*(732-24));
+    return words<60 ? 60 : words>480 ? 480 : (int)words;
+}
 static int reading_minutes(int end) {
     int remaining=end-page;
     if(remaining<=0)return 0;
-    int words=reading_pace_words();
-    int density=reading_pace.samples ? reading_pace.density : words>=45 && words<=350 ? words : 160;
+    int words=reading_pace_words(),density=reading_baseline_page_words();
+    if(words<=0)words=density;
     int wpm=reading_pace_rate();
-    long long estimate=(long long)(remaining-1)*density+(words>0 ? words : density);
+    int64_t estimate=(int64_t)(remaining-1)*density+words;
     return (int)((estimate+wpm-1)/wpm);
 }
 static int document_full_art;
@@ -141,7 +162,8 @@ static int document_surface(void) {
         return 0;
     if(reader_ui.reader_chrome){reading_pace.shown=0;document_previews();return 0;}
     reading_pace_words();
-    if(!reading_pace.shown)reading_pace.shown=extra_millis();
+    if(!reading_pace_unobstructed())reading_pace.shown=0;
+    else if(!reading_pace.shown)reading_pace.shown=extra_millis();
     static unsigned epoch;
     static int image_page=-1,standalone;
     static unsigned char full_image[WIDTH*HEIGHT];

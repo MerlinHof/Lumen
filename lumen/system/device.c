@@ -57,7 +57,8 @@ static DeviceJob status_job={.fd=-1},power_job={.fd=-1};
 static pid_t activity_pid,reclaim_pid,sleep_pid,wake_pid;
 static int64_t status_sample;
 static unsigned status_generation,status_probe_generation;
-static struct {char battery[32],wifi[32];int charging,battery_valid;} status_cache;
+typedef struct {char battery[32],wifi[32];int charging,battery_valid;} DeviceStatus;
+static DeviceStatus status_cache;
 static int64_t monotonic_ms(void) {
     struct timespec now;
     clock_gettime(CLOCK_MONOTONIC,&now);
@@ -376,6 +377,12 @@ void device_status(char *battery,int cap,char *wifi,int nc) {
     if(*status_cache.battery)snprintf(battery,cap,"%s",status_cache.battery);
     if(*status_cache.wifi)snprintf(wifi,nc,"%s",status_cache.wifi);
     sample_status();
+}
+void device_wifi_status_hint(int connected) {
+    if(virtual_hardware)return;
+    snprintf(status_cache.wifi,sizeof(status_cache.wifi),"%s",connected ? "WLAN" : "Offline");
+    status_generation++;
+    status_sample=0;
 }
 int device_charging(void) {
     if(virtual_hardware)return virtual_device_charging();
@@ -876,9 +883,12 @@ int device_wait(Input *input) {
         reap_command(&reclaim_pid);
         reap_command(&sleep_pid);
         reap_command(&wake_pid);
-        if(device_job_take(&status_job,&status_cache,sizeof(status_cache))) {
-            if(status_probe_generation==status_generation)status_sample=monotonic_ms();
-            else {status_cache.battery_valid=0;status_sample=0;}
+        DeviceStatus measured;
+        if(device_job_take(&status_job,&measured,sizeof(measured))) {
+            if(status_probe_generation==status_generation) {
+                status_cache=measured;
+                status_sample=monotonic_ms();
+            } else status_sample=0;
             input->kind=INPUT_STATUS;
             input->x=-1;
             return 1;
@@ -1102,6 +1112,7 @@ void device_status(char *b, int n, char *w, int nc) {
     snprintf(b, n, "68");
     snprintf(w, nc, "Offline");
 }
+void device_wifi_status_hint(int connected) {(void)connected;}
 int device_charging(void) {
     if(virtual_hardware)return virtual_device_charging();
 

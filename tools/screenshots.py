@@ -52,7 +52,7 @@ def concept_device(name):
 
 views = ('home', 'reader', 'library', 'control-center', 'notes', 'todo',
          'reader-general', 'reader-presets', 'reader-advanced', 'apps',
-         'library-more', 'wifi', 'settings', 'calculator', 'city')
+         'library-more', 'wifi', 'settings', 'calculator')
 for name in views:
     concept_device(name).save(images / f'intentional-{name}.png', optimize=True)
 hero = Image.new('RGB', (1488, 866), '#f2f0e9')

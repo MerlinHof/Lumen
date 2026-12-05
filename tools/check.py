@@ -123,11 +123,6 @@ def run(http=False,native_only=False):
     subprocess.run([str(history)],check=True)
     binary=compile_test('release-client','tools/tests/test_release_update.c');subprocess.run([str(binary)],check=True)
     subprocess.run([sys.executable,'tools/tests/test_packages.py'],check=True)
-    subprocess.run([sys.executable,'lumen/apps/city/test_app.py','build/apps/host/lumen.city/app'],check=True)
-    traffic=OUT/'city-traffic'
-    subprocess.run(['clang','-O1','-g','-fsanitize=address,undefined','-Itools/sdk',
-                    'lumen/apps/city/test_traffic.c','-o',str(traffic)],check=True)
-    subprocess.run([str(traffic)],check=True)
     subprocess.run([sys.executable,'tools/tests/test_adventures.py'],check=True)
     subprocess.run([sys.executable,'lumen/apps/maps/test_maps.py'],check=True)
     if not native_only: subprocess.run([sys.executable,'tools/tests/test_installation.py'],check=True)

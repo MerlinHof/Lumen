@@ -15,6 +15,22 @@ static int launcher_save(void) {
     local_path(file,sizeof(file),"launcher-order.txt");
     return atomic_write(file,output,used);
 }
+/* Explicit Preferences action, independent of the one-time order migration.
+ * Each installed app (including custom packages) uses its manifest defaults.
+ * This only changes launcher preferences, not packages or app data. */
+static int launcher_restore_defaults(void) {
+    int order[APP_LIMIT],visible[APP_LIMIT];
+    memcpy(order,launcher_order,sizeof(order));
+    memcpy(visible,launcher_visible,sizeof(visible));
+    launcher_defaults();
+    if(launcher_save()) {
+        v1_dirty=0;
+        return 1;
+    }
+    memcpy(launcher_order,order,sizeof(order));
+    memcpy(launcher_visible,visible,sizeof(visible));
+    return 0;
+}
 static void launcher_apply(const int *ordered,int count) {
     int seen[APP_LIMIT]={0},next[APP_LIMIT],used=0;
     for(int i=0;i<count;i++) {

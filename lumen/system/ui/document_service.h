@@ -213,22 +213,22 @@ static int package_document(const char *operation,const char *data,int action) {
             if(sscanf(data,"%d %d %d %c",&x,&y,&delta,&tail)!=3 || x<0 || x>=WIDTH ||
                y<0 || y>=HEIGHT || (delta!=-1 && delta!=1))return package_acknowledge(action,0);
             int linked=document_full_art ? -1 : engine_link_page(page,x-28,y-12);
-            turn(linked>=0 ? linked-page : delta);
+            turn(linked>=0 ? linked-page : delta,linked<0);
         }
         else {
             char *end;long value=strtol(data,&end,10);
             if(!*data || *end)return package_acknowledge(action,0);
-            if(!strcmp(operation,"turn") && (value==-1 || value==1))turn((int)value);
+            if(!strcmp(operation,"turn") && (value==-1 || value==1))turn((int)value,1);
             else if(!strcmp(operation,"chapter") && value>=0 && value<reader_ui.chapter_count)
-                turn(reader_ui.chapters[value].page-page);
+                turn(reader_ui.chapters[value].page-page,0);
             else if((!strcmp(operation,"goto") || !strcmp(operation,"search_continue")) &&
                     value>=0 && value<engine_count()) {
                 document_match_page=!strcmp(operation,"search_continue") ? (int)value : -1;
                 document_preview_target=-1;document_preview_highlight=0;
-                turn((int)value-page);
+                turn((int)value-page,0);
             }
             else if(!strcmp(operation,"annotation") && value>=0 && value<reader_ui.annotation_count)
-                turn(engine_restore(&reader_ui.annotations[value].position)-page);
+                turn(engine_restore(&reader_ui.annotations[value].position)-page,0);
             else if(!strcmp(operation,"remove_annotation") && value>=0 && value<reader_ui.annotation_count) {
                 int i=(int)value;Annotation saved=reader_ui.annotations[i];
                 memmove(reader_ui.annotations+i,reader_ui.annotations+i+1,
@@ -258,7 +258,7 @@ static int package_document(const char *operation,const char *data,int action) {
                 reading_minutes(total),reading_minutes(end));
     }
     fprintf(out,",\"reflowable\":%d",!engine_count() || engine_reflowable());
-    fprintf(out,",\"book_default\":%d",options[OPT_READER_BOOK_DEFAULT]);
+    fprintf(out,",\"book_default\":%d,\"tap_default\":%d",options[OPT_READER_BOOK_DEFAULT],READER_TAP_EQUAL);
     for(int i=0;i<READER_STYLE_FIELDS;i++)fprintf(out,",\"setting%d\":%d",i,reader_value(i));
     if(!strcmp(operation,"contents") && total>0) {
         int category,list_page;char tail;

@@ -3,12 +3,36 @@
   "api": 2,
   "id": "lumen.adventures",
   "name": "Ink Adventures",
-  "version": "1.0.2",
-  "native_dependencies": ["quickjs", "stb_image"],
-  "sources": ["app.c", "image.c"],
-  "assets": ["assets/icon.pgm", "assets/ink.js", "assets/upstream.txt", "assets/inkjs-LICENSE.txt", "assets/QuickJS-LICENSE.txt", "assets/stb-LICENSE.txt"],
+  "version": "1.0.3",
+  "native_dependencies": [
+    "quickjs",
+    "stb_image"
+  ],
+  "sources": [
+    "app.c",
+    "image.c"
+  ],
+  "assets": [
+    "assets/icon.pgm",
+    "assets/ink.js",
+    "assets/upstream.txt",
+    "assets/inkjs-LICENSE.txt",
+    "assets/QuickJS-LICENSE.txt",
+    "assets/stb-LICENSE.txt",
+    "assets/catalog/the-intercept.json",
+    "assets/catalog/dark-aisle.json",
+    "assets/catalog/the-intercept-cover.png",
+    "assets/catalog/the-intercept-LICENSE.txt",
+    "assets/catalog/dark-aisle-LICENSE.txt",
+    "assets/catalog/README.md"
+  ],
   "entry": "app",
-  "surfaces": ["foreground"],
+  "surfaces": [
+    "foreground"
+  ],
   "story_inbox": true,
-  "launcher": {"order": 37, "visible": true}
+  "launcher": {
+    "order": 37,
+    "visible": true
+  }
 }

@@ -3,7 +3,7 @@
   "api": 2,
   "id": "lumen.maps",
   "name": "Maps",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "native_dependencies": ["stb_image"],
   "sources": ["app.c", "image.c"],
   "assets": ["assets/icon.pgm", "assets/world-overview.pgm", "assets/stb-LICENSE.txt"],

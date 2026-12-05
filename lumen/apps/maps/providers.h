@@ -4,7 +4,7 @@
 #define LUMEN_JSON_IMPLEMENTATION
 #include "lumen_json.h"
 
-static const char agent[]="LUMEN Maps/1.1.1 (https://github.com/MerlinHof/Lumen)";
+static const char agent[]="LUMEN Maps/1.2.0 (https://github.com/MerlinHof/Lumen)";
 static const char *profiles[]={"car","bike","foot"};
 int map_decode_tile(const unsigned char *png,int size,unsigned char *gray);
 
@@ -77,8 +77,11 @@ static void compose_tile(unsigned char *frame,const unsigned char *bytes,
                          int dx,int dy) {
     int left=dx<0 ? 0 : dx,right=(dx+TILE>MAP_W ? MAP_W : dx+TILE);
     int top=dy<0 ? 0 : dy,bottom=(dy+TILE>MAP_H ? MAP_H : dy+TILE);
-    for(int y=top;y<bottom;y++)
-        memcpy(frame+y*MAP_W+left,bytes+(y-dy)*TILE+(left-dx),(size_t)(right-left));
+    for(int y=top;y<bottom;y++)for(int x=left;x<right;x++) {
+        int gray=bytes[(y-dy)*TILE+x-dx];
+        frame[y*MAP_W+x]=(unsigned char)(gray<=35 ? 0 : gray<160 ? (gray-35)*112/125 :
+                            gray<240 ? 112+(gray-160)*143/80 : 255);
+    }
 }
 typedef int (*RasterPublish)(const unsigned char *,int,int);
 static int raster(unsigned char *frame,const Camera *c,RasterPublish publish,int overlay) {
@@ -186,120 +189,78 @@ static int search_request(const char *query,Places *places) {
     free(tokens);
     return ok;
 }
-static int route_request(Point a,Point b,int mode,Route *out) {
-    char url[360];
-    snprintf(url,sizeof(url),"https://routing.openstreetmap.de/routed-%s/route/v1/driving/%.6f,%.6f;%.6f,%.6f?overview=simplified&geometries=geojson&steps=false",
-             profiles[mode],to_lon(a.x),to_lat(a.y),to_lon(b.x),to_lat(b.y));
-    size_t capacity=240*1024;int token_count=20000;
-    char *body=malloc(capacity);
-    JsonToken *tokens=malloc((size_t)token_count*sizeof(*tokens));Json j;
-    int ok=body && tokens &&
-           lumen_http_text((LumenHttpRequest){.url=url,.timeout=12,.compressed=1,.user_agent=agent},body,capacity) &&
-           json_parse(&j,body,tokens,token_count);
-    memset(out,0,sizeof(*out));
-    if(ok) {
-        int record=json_at(&j,json_get(&j,0,"routes"),0);
-        int points=json_get(&j,json_get(&j,record,"geometry"),"coordinates");
-        int n=json_count(&j,points);
-        out->distance=json_number(&j,json_get(&j,record,"distance"));
-        out->seconds=json_number(&j,json_get(&j,record,"duration"));
-        ok=n>=2 && n<=ROUTE_POINTS && out->distance>=0 && out->distance<=50000000 &&
-           out->seconds>=0 && out->seconds<=100*86400;
-        int next=points+1;
-        for(int i=0;ok && i<n;i++,next=j.tokens[next].next)ok=json_point(&j,next,&out->points[i]);
-        if(ok)out->count=n;
+static int route_delta(const char **at, int64_t *delta) {
+    uint32_t bits=0;unsigned shift=0;
+    for(;;shift+=5) {
+        unsigned c=(unsigned char)**at;
+        if(c<63 || c>126 || shift>30 || (shift==30 && c-63>3))return 0;
+        (*at)++;
+        c-=63;bits|=(c&31u)<<shift;
+        if(c<32)break;
     }
-    free(body);free(tokens);
-    return ok;
-}
-static int add_way(Area *out,const Json *j,int way) {
-    int geometry=json_get(j,way,"geometry"),tags=json_get(j,way,"tags");
-    char highway[32];json_string(j,json_get(j,tags,"highway"),highway,sizeof(highway));
-    int style=1;
-    if(!*highway || !strcmp(highway,"footway") || !strcmp(highway,"path") ||
-       !strcmp(highway,"track") || !strcmp(highway,"cycleway") || !strcmp(highway,"service"))style=0;
-    else if(!strcmp(highway,"primary") || !strcmp(highway,"secondary") || !strcmp(highway,"trunk") ||
-            !strcmp(highway,"motorway") || !strcmp(highway,"tertiary"))style=2;
-    int coords=json_get(j,geometry,"coordinates");
-    int prev=0,count=json_count(j,coords),node=coords+1;
-    Point last={0},mid={0};double longest=0;
-    for(int i=0;i<count && node<j->count;i++,node=j->tokens[node].next) {
-        Point here;
-        if(!json_point(j,node,&here)){prev=0;continue;}
-        if(prev) {
-            Point a=last,b=here;
-            if(clip(out->head.bounds,&a,&b)) {
-                if(out->head.count>=AREA_SEGMENTS)return 0;
-                out->items[out->head.count++]=encode_segment(out->head.bounds,a,b,style);
-                double len=fabs(a.x-b.x)+fabs(a.y-b.y);
-                if(len>longest){longest=len;mid=(Point){(a.x+b.x)/2,(a.y+b.y)/2};}
-            }
-        }
-        last=here;prev=1;
-    }
-    if(style && longest*scale(&out->head.view)>=16) {
-        char label[63];
-        json_string(j,json_get(j,tags,"name"),label,sizeof(label));
-        int at=-1;
-        if(*label) {
-            for(uint32_t i=0;i<out->head.marks;i++)
-                if(!strcmp(out->head.names[i].label,label))return 1;
-            if(out->head.marks<AREA_MARKS)at=out->head.marks++;
-            else if(style==2)for(uint32_t i=0;i<out->head.marks;i++)
-                if(out->head.names[i].style==1){at=i;break;}
-        }
-        if(at>=0) {
-            Bounds b=out->head.bounds;
-            AreaMark mark={coor(mid.x,b.west,b.east),coor(mid.y,b.north,b.south),style,{0}};
-            snprintf(mark.label,sizeof(mark.label),"%s",label);
-            out->head.names[at]=mark;
-        }
-    }
+    *delta=(bits&1) ? -(int64_t)(bits>>1)-1 : bits>>1;
     return 1;
 }
-
-static int area_request(Area *out,Camera view,const char *name) {
-    Bounds b=visible(&view);
-    if(!fits_area(b))return 0;
-    char bounds[96],query[720],encoded[2180],form[2192];
-    snprintf(bounds,sizeof(bounds),"%.7f,%.7f,%.7f,%.7f",to_lat(b.south),to_lon(b.west),
-             to_lat(b.north),to_lon(b.east));
-    // Send only the tags used for the monochrome style/labels, not full OSM metadata.
-    snprintf(query,sizeof(query),"[out:json][timeout:12][maxsize:33554432];(way[\"highway\"](%s);"
-             "way[\"railway\"~\"^(rail|light_rail|tram)$\"](%s);way[\"waterway\"~\"^(river|canal|stream)$\"](%s););"
-             "convert item ::geom=geom(),highway=t[\"highway\"],name=t[\"name\"];out geom;",
-             bounds,bounds,bounds);
-    if(!lumen_url_encode(query,encoded,sizeof(encoded)))return 0;
-    snprintf(form,sizeof(form),"data=%s",encoded);
-    size_t cap=1350*1024;int limit=115000;
-    char *body=malloc(cap);JsonToken *tokens=malloc((size_t)limit*sizeof(*tokens));Json j;
-    int ok=0;
-    if(body && tokens) {
-        double lng=to_lon(view.center.x),lat=to_lat(view.center.y);
-        // dresel.systems serves continent extracts and permits small API clients.
-        // Prefer its European dataset well inside that region; elsewhere use
-        // Private.coffee's global service. Always have a global fallback for Europe.
-        int europe=lng>=-20 && lng<=38 && lat>=37 && lat<=69;
-        const char *sources[]={"https://ovp.dresel.systems/api/interpreter",
-                               "https://overpass.private.coffee/api/interpreter"};
-        for(int i=europe ? 0 : 1;i<2;i++) {
-            LumenHttpResult transfer=lumen_http_text_result((LumenHttpRequest){
-                .url=sources[i],.form_post=form,.timeout=30,.compressed=1,.user_agent=agent},body,cap);
-            if(transfer==LUMEN_HTTP_TOO_LARGE)break;
-            if(transfer==LUMEN_HTTP_OK && json_parse(&j,body,tokens,limit) &&
-               json_get(&j,0,"remark")<0 && json_get(&j,0,"elements")>=0) {ok=1;break;}
+static int route_line(const char *text,Route *out) {
+    int count=0;
+    // Decode first to count points, then downsample very long routes while
+    // retaining both ends. Coordinates are polyline6 latitude, longitude.
+    for(int pass=0;pass<2;pass++) {
+        int i=0, written=0;
+        int stride=count<=ROUTE_POINTS ? 1 : (count-2)/(ROUTE_POINTS-2)+1;
+        int64_t lat=0,lon=0;
+        const char *at=text;
+        while(*at) {
+            int64_t a,b;
+            if(!route_delta(&at,&a) || !route_delta(&at,&b))return 0;
+            lat+=a;lon+=b;
+            if(llabs(lat)>90000000 || llabs(lon)>180000000)return 0;
+            if(pass && (i%stride==0 || !*at))
+                out->points[written++]=to_world(lon/1e6,lat/1e6);
+            i++;
+        }
+        if(!pass)count=i;
+        else out->count=written;
+    }
+    return out->count>=2;
+}
+static int route_request(Point a,Point b,int mode,Route *out) {
+    memset(out,0,sizeof(*out));
+    out->problem=ROUTE_NETWORK;
+    char url[430],final[430];
+    snprintf(url,sizeof(url),"https://routing.openstreetmap.de/routed-%s/route/v1/driving/%.6f,%.6f;%.6f,%.6f?overview=simplified&geometries=polyline6&steps=false&generate_hints=false",
+             profiles[mode],to_lon(a.x),to_lat(a.y),to_lon(b.x),to_lat(b.y));
+    size_t capacity=164*1024;
+    char *body=malloc(capacity);
+    JsonToken tokens[320];Json j;
+    int status=0;
+    if(body && lumen_http_page_status((LumenHttpRequest){.url=url,.timeout=20,.connect_timeout=6,
+        .compressed=1,.user_agent=agent},body,capacity,final,sizeof(final),&status)==LUMEN_HTTP_OK &&
+        json_parse(&j,body,tokens,sizeof(tokens)/sizeof(*tokens))) {
+        char code[32];
+        json_string(&j,json_get(&j,0,"code"),code,sizeof(code));
+        if(!strcmp(code,"NoRoute") || !strcmp(code,"NoSegment"))out->problem=ROUTE_NO_PATH;
+        else if(status==200 && !strcmp(code,"Ok")) {
+            out->problem=ROUTE_FORMAT;
+            int record=json_at(&j,json_get(&j,0,"routes"),0);
+            int geometry=json_get(&j,record,"geometry");
+            double distance=json_number(&j,json_get(&j,record,"distance"));
+            double seconds=json_number(&j,json_get(&j,record,"duration"));
+            if(geometry>=0 && j.tokens[geometry].type=='"' &&
+               distance>=0 && distance<=50000000 && seconds>=0 && seconds<=100*86400) {
+                size_t length=(size_t)(j.tokens[geometry].end-j.tokens[geometry].start)+1;
+                char *line=malloc(length);
+                if(line) {
+                    json_string(&j,geometry,line,(int)length);
+                    if(route_line(line,out)) {
+                        out->distance=distance;out->seconds=seconds;out->problem=ROUTE_OK;
+                    }
+                    free(line);
+                }
+            }
         }
     }
-    memset(&out->head,0,sizeof(out->head));
-    out->head.version=1;out->head.bounds=b;out->head.view=view;
-    snprintf(out->head.name,sizeof(out->head.name),"%s",name);
-    if(ok) {
-        int ways=json_get(&j,0,"elements"),count=json_count(&j,ways),child=ways+1;
-        ok=ways>=0 && j.tokens[ways].type=='[';
-        for(int i=0;ok && i<count && child<j.count;i++,child=j.tokens[child].next)
-            ok=add_way(out,&j,child);
-    }
-    free(tokens);free(body);
-    return ok && out->head.count;
+    free(body);
+    return 1; // Pass the classified result to the UI even if no route exists.
 }
 #endif

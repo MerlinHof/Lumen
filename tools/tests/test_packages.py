@@ -135,7 +135,8 @@ def app_session(key,events,legacy=None,profile=None):
 
 # Launch every package from its own executable with fresh private storage.
 manifests=sorted((ROOT/'lumen/apps').glob('*/package.json'))
-assert len(manifests)==56
+assert len(manifests)==55
+assert "lumen.city" not in {json.loads(m.read_text())["id"] for m in manifests}
 default_launcher=sorted((definition['launcher']['order'],definition['id'])
                         for path in manifests for definition in [json.loads(path.read_text())]
                         if definition.get('launcher',{}).get('visible'))
@@ -147,15 +148,15 @@ assert default_ids[:12]==[
 ]
 assert {'lumen.maps','lumen.adventures'}.issubset(default_ids)
 # The launcher accepts exact 76×76 P5 artwork. A larger PGM silently falls back.
-for app_icon in ('adventures','city','maps','todo'):
+for app_icon in ('adventures','maps','todo'):
     artwork=(ROOT/'lumen/apps'/app_icon/'assets/icon.pgm').read_bytes()
     signature=b'P5\n76 76\n255\n'
     assert artwork.startswith(signature) and len(artwork)==len(signature)+76*76,app_icon
 
-assert default_ids[-22:]==['lumen.'+key for key in (
+assert default_ids[-21:]==['lumen.'+key for key in (
     'braintrain','minesweeper','hangman','tetris','snake','chess','tic-tac-toe','2048',
     'solitaire','sudoku','wordle','nonograms','hex','bingo','connect-four','knights-tour',
-    'sokoban','maze','crossword','sliding-puzzle','frog-solitaire','city',
+    'sokoban','maze','crossword','sliding-puzzle','frog-solitaire',
 )]
 system_ids={'lumen.home','lumen.keyboard','lumen.lock-screen','lumen.notifications',
             'lumen.quick-actions','lumen.reader','lumen.status-bar'}
@@ -962,7 +963,7 @@ polished,state_dir=app_session('lumen.reader',start_style+[
     component('setting-5'),dict(event='select',action=15,value=1),
     dict(style_fixture,setting0=0,setting1=26,setting5=36,setting6=0,setting10=1),
     component('save-style'),dict(event='text',action=92,text='Balanced plus'),
-    component('reading-tab','selected','0'),component('setting-8'),dict(event='select',action=18,value=2),
+    component('reading-tab','selected','0'),component('setting-8'),dict(event='select',action=18,value=0),
     component('footer-arrows','changed','1'),
     component('footer-clock','changed','1'),dict(event='back'),
     tap(100,400),tap(500,400),tap(300,400),component('dismiss-preview'),dict(event='tick')
@@ -994,6 +995,17 @@ assert [f.get('text') for f in tap_layouts if f.get('operation')=='tap']==[
     '100 400 -1','500 400 1','100 400 1','550 400 -1']
 assert any({'Edge turns','Left-handed'} <= set(f.get('options',[])) for f in tap_layouts)
 assert any(f.get('options',[])[0]=='Default' for f in tap_layouts if f.get('anchor')=='setting-8')
+default_events=[dict(style_fixture,setting8=0,tap_default=2),tap(300,70),component('settings'),component('setting-8')]
+default_layout,layout_folder=app_session('lumen.reader',default_events,profile='reader-new-default')
+assert any(f.get('selected')==0 and f.get('options',[])[2]=='Wider back zone'
+           for f in default_layout if f.get('anchor')=='setting-8')
+assert any(c.get('type')=='reader_tap_map' and c.get('layout')==2
+           for f in default_layout for c in f.get('ui',[]))
+(layout_folder/'reader-controls').write_bytes(struct.pack('=iii',1,0,3))
+saved_layout,_=app_session('lumen.reader',default_events,profile='reader-new-default')
+assert any(f.get('selected')==2 for f in saved_layout if f.get('anchor')=='setting-8')
+assert any(c.get('type')=='reader_tap_map' and c.get('layout')==0
+           for f in saved_layout for c in f.get('ui',[]))
 for mode in (3,4):
     assert any(c.get('type')=='reader_tap_map' and c.get('layout')==mode for f in tap_layouts for c in f.get('ui',[]))
 assert any(c.get('text')=='12 minutes left in chapter' and c.get('ink')==0
@@ -1239,7 +1251,9 @@ assert any(c.get('id')=='web-interface' for c in web[-1]['ui'])
 print('PASS Settings Web Interface keeps QR, toggle, and navigation without editable connection policy.')
 
 battery,_=app_session('lumen.settings',[
-    component('battery'),dict(event='service',action=7,ok=1,level=22,remaining=100,low_battery_warnings=1,
+    component('battery'),
+    dict(event='service',action=7,ok=1,level=23,remaining=-1,charging=0,hours=168,low_battery_warnings=1),
+    dict(event='service',action=7,ok=1,level=22,remaining=100,low_battery_warnings=1,
                               hours=168,battery_graph='-1,-1,88,80,-1,35,22',awake_today=40),
     component('battery-range','selected','0'),component('battery-range','selected','2'),
     component('battery-range','selected','3'),
@@ -1252,6 +1266,9 @@ assert toggles
 assert {c['checked'] for c in toggles}=={0,1} and all(c['type']=='switch_row' for c in toggles)
 assert [f.get('text') for f in battery if f.get('operation')=='battery']==['168','24','720','8760']
 battery_ui=[c for f in battery for c in f.get('ui',[])]
+assert any(c.get('text')=='Estimated active use' for c in battery_ui)
+assert any(c.get('text')=='Not enough active use on battery to estimate yet.' for c in battery_ui)
+assert any(c.get('text')=='1 h 40 min' for c in battery_ui)
 assert any(c.get('type')=='component_segments' and c.get('id')=='battery-range' for c in battery_ui)
 assert all(any(c.get('type')=='line' and c.get('gray')==g and c.get('x2',0)>c.get('x',0) and
                c.get('y2')!=c.get('y') for c in battery_ui) for g in (0,166))

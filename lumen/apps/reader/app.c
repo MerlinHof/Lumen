@@ -64,8 +64,13 @@ static void setting(int id,int value) {
     char data[32];snprintf(data,sizeof(data),"%d %d",id,value);request("setting",data,1);
 }
 static void import_controls(void) {
+    /* Only the modern host marks the new default. Untouched legacy host
+       option zero was indistinguishable from an explicit zero; an actual
+       app-owned reader-controls choice, including zero, is never migrated. */
+    if(preferences[8]==0 && lumen_number("tap_default")==READER_TAP_EQUAL)
+        preferences[8]=READER_TAP_EQUAL;
     if(!valid_preferences(preferences+7)) {
-        preferences[7]=1;preferences[8]=0;preferences[9]=0;
+        preferences[7]=1;preferences[8]=READER_TAP_EQUAL;preferences[9]=0;
     }
     if(preferences[9]!=5) {
         char text[32];size_t length;
@@ -306,7 +311,11 @@ static void draw_presets(void) {
             word("Vorlage löschen","Delete preset","Supprimer le préréglage"),0);
 
 }
+/* Visible Default stays first without renumbering persisted gesture modes.
+ * This permutation is its own inverse, for displaying and applying choices. */
+static const int tap_choices[READER_TAP_COUNT]={READER_TAP_EQUAL,1,0,3,4};
 static int choice_index(int id) {
+    if(id==8)return preferences[id]>=0 && preferences[id]<READER_TAP_COUNT ? tap_choices[preferences[id]] : 0;
     if(id==1) {
         for(int i=0;i<READER_FONT_SIZE_COUNT;i++)if(preferences[id]==lumen_reader_font_sizes[i])return i;
         return -1;
@@ -365,7 +374,7 @@ static const char **choices(int id,int *count) {
         *count=READER_TAP_COUNT;
         values[0]=word("Standard","Default","Par défaut");
         values[1]=word("Mehr Platz vorwärts","More room forward","Plus d’espace pour avancer");
-        values[2]=word("Gleich große Zonen","Equal thirds","Trois zones égales");
+        values[2]=word("Breitere Zurück-Zone","Wider back zone","Zone de retour élargie");
         values[3]=word("Blättern am Rand","Edge turns","Tourner par les bords");
         values[4]=word("Linkshändig","Left-handed","Pour gauchers");
     } else return NULL;
@@ -879,7 +888,7 @@ static int input(const Input *in) {
         int id=in->x-10,count=0;
         if(setting_on_tab(id) && choices(id,&count) && in->y<count)
             setting(id,id==1 ? lumen_reader_font_sizes[in->y] : id==2 ? leading_sizes[in->y] : id==3 ? margin_sizes[in->y] :
-                id==5 ? paragraph_sizes[in->y] : in->y);
+                id==5 ? paragraph_sizes[in->y] : id==8 ? tap_choices[in->y] : in->y);
     }
     if(in->kind==INPUT_TEXT && in->x==PRESET_SAVE && view==SETTINGS && settings_tab==ADVANCED && reflowable && !book_default && !profile_pending) {
         char name[PRESET_NAME];

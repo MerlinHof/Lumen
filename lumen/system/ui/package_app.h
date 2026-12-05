@@ -1,6 +1,6 @@
 /* All installed app packages use the same system controls and input bridge. */
-static void package_bitmap(const char *name,int x,int y,int width,int height,int transient,int skip) {
-    if(x<0 || y<STATUS_HEIGHT || width<=0 || width>WIDTH-x || height<=0 || height>HEIGHT-y)return;
+static void package_bitmap(const char *name,int x,int y,int width,int height,int transient,int skip,int fullscreen) {
+    if(x<0 || y<(fullscreen ? 0 : STATUS_HEIGHT) || width<=0 || width>WIDTH-x || height<=0 || height>HEIGHT-y)return;
     char leaf[256];
     int parent=lumen_storage_parent_at(transient ? app_process_render_dir() : app_process_data_dir(),name,0,leaf);
     if(parent<0)return;
@@ -56,7 +56,7 @@ static void package_clock_tick(void) {
     }
 }
 static struct { int y,page,count; } package_pager;
-static void package_asset_paint(const char *name,int x,int y,int w,int h) {
+static void package_asset_paint(const char *name,int x,int y,int w,int h,int fullscreen) {
     char path[2048];
     if(w<1 || h<1 || w>WIDTH || h>HEIGHT ||
        !app_package_asset(active_app(),name,path,sizeof(path)))return;
@@ -68,7 +68,7 @@ static void package_asset_paint(const char *name,int x,int y,int w,int h) {
     unsigned char row[WIDTH];
     int left=x<0 ? -x : 0,right=x+w>WIDTH ? WIDTH-x : w;
     for(int r=0;r<h && fread(row,1,w,file)==(size_t)w;r++)
-        if(y+r>=STATUS_HEIGHT && y+r<HEIGHT && right>left)
+        if(y+r>=(fullscreen ? 0 : STATUS_HEIGHT) && y+r<HEIGHT && right>left)
             memcpy(ui_pixels+(y+r)*WIDTH+x+left,row+left,right-left);
     fclose(file);
 }
@@ -588,7 +588,7 @@ static void package_paint_frame_mode(const char *text,int mode) {
             }
             label_ellipsis(x+shift,y,w-shift,h,value,font,0);
         }
-        else if(!strcmp(type,"asset"))package_asset_paint(label,x,y,w,h);
+        else if(!strcmp(type,"asset"))package_asset_paint(label,x,y,w,h,mode==PACKAGE_PAINT_FOREGROUND && package_fullscreen);
         else if(!strcmp(type,"sprite") && h==w)
             package_sprite(label,x,y,w,package_value(&j,item,"index"),package_value(&j,item,"transparent"));
         else if(!strcmp(type,"qr")) {
@@ -602,7 +602,8 @@ static void package_paint_frame_mode(const char *text,int mode) {
             }
         }
         else if(!strcmp(type,"bitmap"))package_bitmap(label,x,y,w,h,
-            package_value(&j,item,"transient"),package_value(&j,item,"skip"));
+            package_value(&j,item,"transient"),package_value(&j,item,"skip"),
+            mode==PACKAGE_PAINT_FOREGROUND && package_fullscreen);
         else if(!strcmp(type,"pointer_area") && x>=0 && w>0 && w<=WIDTH-x && h>0 && h<=HEIGHT-y) {
             package_pointer.x=x;package_pointer.y=y;package_pointer.w=w;package_pointer.h=h;
             package_pointer.owner=app_process_owner();

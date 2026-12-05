@@ -17,8 +17,8 @@ if sha256(archive.read_bytes()).hexdigest() != DIGEST:
     raise SystemExit('Incorrect Natural Earth source archive digest')
 with zipfile.ZipFile(archive) as source:
     shp = source.read('ne_110m_land.shp')
-w, h, k = 540, 470, 3
-x0, y0, plot_w, plot_h = 10, 102, 520, 260
+w, h, k = 600, 800, 3
+x0, y0, plot_w, plot_h = 28, 245, 544, 272
 image = Image.new('L', (w*k, h*k), 255)
 d = ImageDraw.Draw(image)
 

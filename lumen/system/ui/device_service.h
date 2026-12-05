@@ -70,6 +70,7 @@ static int settings_airplane_set(int enabled) {
         connect_stop();
         if(!device_emulated())network_disconnect();
         wifi_ui.ssid[0]=0;wifi_count=0;wifi_ui.scanning=0;
+        wifi_status_changed(0);
     }
     if(enabled)emulator_bluetooth_discovery=0;
     status_ui.status_time=0;
@@ -100,12 +101,13 @@ static int settings_wifi_operation(const char *operation,const char *data,int ac
         wifi_join.state=0;wifi_join.reason[0]=0;
         int enabled=*data=='1';
         if(!device_wifi(enabled))return package_acknowledge(action,0);
-        if(device_emulated())status_ui.status_time=0;
+        status_ui.status_time=0;
         wifi_ui.enabled=enabled;
         if(enabled)wifi_open();
         else {
             connect_stop();network_disconnect();
             wifi_ui.ssid[0]=0;wifi_count=0;wifi_ui.scanning=0;
+            wifi_status_changed(0);
         }
         return package_acknowledge(action,1);
     }
@@ -119,7 +121,7 @@ static int settings_wifi_operation(const char *operation,const char *data,int ac
                 ok=network_forget(i);
                 if(ok && connected){
                     connect_stop();network_disconnect();wifi_ui.ssid[0]=0;
-                    if(device_emulated())status_ui.status_time=0;
+                    wifi_status_changed(0);
                 }
             } else return package_acknowledge(action,wifi_join_start(i,end ? end+1 : ""));
             if(!ok)ui_message(network_error());
@@ -272,6 +274,8 @@ static int package_device(const char *operation,const char *data,int action,int 
         auto_sleep_minutes=10;extra_write_text("auto-sleep16.txt","10");
         return package_acknowledge(action,1);
     }
+    if(!strcmp(operation,"app_defaults"))
+        return package_acknowledge(action,!*data && launcher_restore_defaults());
     if(!strcmp(operation,"app_change")) {
         char key[64],verb[12],tail;
         if(sscanf(data,"%11s %63s %c",verb,key,&tail)!=2)return package_acknowledge(action,0);

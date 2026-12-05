@@ -4,18 +4,28 @@
 
 enum { SHELF, PLAY, DISCOVER, RESTART, ADD, PROJECT };
 enum { EDIT_SEARCH=11, EDIT_URL=12, MEASURE_BASE=200, ART_W=504, ART_H=177, CARD_W=248, CARD_H=87, PROJECT_ART_W=528, PROJECT_ART_H=130, SHELF_MAX=48 };
-enum { JOB_SEARCH=1, JOB_DOWNLOAD, JOB_IMAGE, JOB_LINKS };
+enum { JOB_DOWNLOAD=1, JOB_IMAGE };
 typedef struct { char slug[65],title[128]; int choices,complete,started; } Adventure;
 static Adventure shelf[SHELF_MAX];
-static int shelf_count,view,page,selection=-1,add_from,checked_links;
+static int shelf_count,view,page,selection=-1,add_from;
 static InkScene scene;
 static char active[65],remote[INK_URL_MAX],query[96],status[176];
 static int job,layout_ticket,rows,ready,image_on,revision,project_revision;
 static unsigned short offsets[INK_TEXT_MAX];
 static pid_t worker;
-static ItchProjects projects;
-static ItchExports exports;
 int ink_image(const unsigned char *,size_t,unsigned char *,int,int);
+typedef struct { const char *id,*title,*author,*summary,*asset,*cover; } CatalogStory;
+static const CatalogStory catalog[]={
+ {"catalog-the-intercept","The Intercept","inkle","Bletchley Park, 1942. A component from the Bombe machine has vanished, and you are under suspicion.","assets/catalog/the-intercept.json","assets/catalog/the-intercept-cover.png"},
+ {"catalog-dark-aisle","Dark Aisle: A Retail Roguelike","Nick Bush","The mall has closed for the night. Find your way out in this replayable Ink mini-roguelike.","assets/catalog/dark-aisle.json",NULL}
+};
+static const CatalogStory *matches[sizeof(catalog)/sizeof(*catalog)];
+static int match_count,project_art;
+static const CatalogStory *catalog_story(const char *id) {
+ for(size_t i=0;i<sizeof(catalog)/sizeof(*catalog);i++)if(!strcmp(catalog[i].id,id))return &catalog[i];
+ return NULL;
+}
+
 
 static const char *word(const char *de,const char *en,const char *fr) {
     return lumen_language==1 ? en : lumen_language==2 ? fr : de;
@@ -52,6 +62,8 @@ static int read_head(const char *slug,InkScene *head) {
     return ok;
 }
 static void display_name(char title[128],const char *slug) {
+    const CatalogStory *verified=catalog_story(slug);
+    if(verified){snprintf(title,128,"%s",verified->title);return;}
     snprintf(title,128,"%s",slug);
     for(char *p=title;*p;p++)if(*p=='-' || *p=='_')*p=' ';
     if(*title>='a' && *title<='z')*title=(char)(*title-'a'+'A');
@@ -190,7 +202,7 @@ static void art_load(void) {
         image_on=1;revision++;free(data);return;
     }
     free(data);
-    if(!itch_path(remote,0))return;
+    if(!itch_path(remote))return;
     char url[INK_URL_MAX];
     size_t end=strcspn(remote,"?");
     while(end && remote[end-1]!='/')end--;
@@ -234,16 +246,39 @@ static int text_pages(void) {
     return rows<=first ? 1 : 1+(rows-first+13)/14;
 }
 static void start_search(void) {
-    stop_job();memset(&projects,0,sizeof(projects));page=0;view=DISCOVER;set_status("");
-    worker=lumen_worker_start();
-    if(worker<0){mark_failure();return;}
-    if(!worker) {
-        ItchProjects result={0};
-        int ok=itch_search(query,&result) && lumen_storage_write("itch.results",&result,sizeof(result));
-        _exit(ok ? 0 : 1);
+    stop_job();match_count=0;page=0;view=DISCOVER;set_status("");
+    for(size_t i=0;i<sizeof(catalog)/sizeof(*catalog);i++) {
+        const CatalogStory *story=&catalog[i];
+        if(*query && !strcasestr(story->title,query) && !strcasestr(story->author,query))continue;
+        matches[match_count++]=story;
     }
-    job=JOB_SEARCH;
 }
+static int catalog_cover(const CatalogStory *story) {
+    if(!story->cover)return 0;
+    unsigned char *data=malloc(INK_JSON_MAX);size_t size=0;
+    int ok=data && lumen_storage_read_at(getenv("LUMEN_APP_ASSETS"),story->cover,data,INK_JSON_MAX,&size) &&
+        build_raster(data,size,"project.gray",PROJECT_ART_W,PROJECT_ART_H);
+    free(data);return ok;
+}
+static void catalog_play(const CatalogStory *story) {
+    char path[256];path_for(path,story->id,".json",1);
+    if(lumen_storage_exists(path)){enter_adventure(story->id,0);return;}
+    if(shelf_count>=SHELF_MAX){set_status(word("Das Regal ist voll.","Your shelf is full.","Votre bibliothèque est pleine."));return;}
+    unsigned char *data=malloc(INK_JSON_MAX+1);size_t size=0;
+    if(!data || !lumen_storage_read_at(getenv("LUMEN_APP_ASSETS"),story->asset,data,INK_JSON_MAX,&size) || !size) {
+        free(data);mark_failure();return;
+    }
+    data[size]=0;InkScene first={0};
+    int ok=ink_start((const char*)data,size,NULL) && ink_advance(&first,-1);
+    ink_close();
+    if(ok)ok=lumen_storage_write(path,data,size);
+    if(ok && story->cover && lumen_storage_read_at(getenv("LUMEN_APP_ASSETS"),story->cover,data,INK_JSON_MAX,&size)) {
+        snprintf(path,sizeof(path),"inbox/%s/cover.png",story->id);lumen_storage_write(path,data,size);
+    }
+    free(data);
+    if(ok)enter_adventure(story->id,0);else mark_failure();
+}
+
 static void start_download(const char *url) {
     if(worker>0)return;
     if(shelf_count>=SHELF_MAX) {
@@ -290,27 +325,7 @@ static void start_download(const char *url) {
     }
     job=JOB_DOWNLOAD;set_status("");
 }
-static void start_link_check(void) {
-    if(worker>0 || selection<0 || selection>=projects.count)return;
-    memset(&exports,0,sizeof(exports));
-    set_status("");
-    worker=lumen_worker_start();
-    if(worker<0){mark_failure();return;}
-    if(!worker) {
-        ItchExports result={0};
-        int ok=itch_public_exports(projects.items[selection].url,&result);
-        if(ok && *result.image) {
-            unsigned char *bytes=malloc(INK_JSON_MAX);
-            size_t size=0;
-            result.has_art=bytes && itch_binary(result.image,bytes,INK_JSON_MAX,&size) &&
-                build_raster(bytes,size,"project.gray",PROJECT_ART_W,PROJECT_ART_H);
-            free(bytes);
-        }
-        ok=ok && lumen_storage_write("itch.exports",&result,sizeof(result));
-        _exit(ok ? 0 : 1);
-    }
-    job=JOB_LINKS;
-}
+
 static void poll_job(void) {
     if(worker<=0)return;
     int result=lumen_worker_poll(&worker);
@@ -324,27 +339,11 @@ static void poll_job(void) {
         if(kind==JOB_DOWNLOAD)set_status(word("Download fehlgeschlagen: öffentliche Ink-JSON prüfen.",
             "Download failed. Check that the link is a public Ink JSON file.",
             "Échec du téléchargement. Vérifiez le lien Ink JSON public."));
-        else if(kind==JOB_SEARCH)set_status(word("itch.io ist gerade nicht erreichbar.","Could not reach itch.io.",
-            "Impossible de joindre itch.io."));
-        else set_status(word("Diese Projektseite konnte nicht geprüft werden.","Could not check this project page.",
-            "Impossible de vérifier cette page."));
         return;
     }
-    if(kind==JOB_LINKS) {
-        size_t size;
-        checked_links=1;
-        if(!lumen_storage_read("itch.exports",&exports,sizeof(exports),&size) || size!=sizeof(exports) ||
-            exports.count<0 || exports.count>ITCH_EXPORTS){exports.count=0;mark_failure();}
-        lumen_storage_delete("itch.exports");project_revision++;
-    } else if(kind==JOB_SEARCH) {
-        size_t size;
-        if(!lumen_storage_read("itch.results",&projects,sizeof(projects),&size) || size!=sizeof(projects) ||
-            projects.count<0 || projects.count>ITCH_RESULTS){projects.count=0;mark_failure();}
-        lumen_storage_delete("itch.results");
-    } else {
-        reload_shelf();view=SHELF;page=0;
-        set_status(word("Zum Regal hinzugefügt.","Added to your shelf.","Ajoutée à votre bibliothèque."));
-    }
+    reload_shelf();view=SHELF;page=0;
+    set_status(word("Zum Regal hinzugefügt.","Added to your shelf.","Ajoutée à votre bibliothèque."));
+
 }
 /* Ink branches have no fixed page count. Discrete milestones avoid promising
    a percentage of endings seen. The decision count is always factual. */
@@ -383,7 +382,7 @@ static void draw_shelf(void) {
             word("Entdecke interaktive Geschichten oder füge eine Ink-Datei hinzu. Deine Entscheidungen werden gespeichert.",
                  "Discover interactive stories or add an Ink file. Your choices are saved as you go.",
                  "Découvrez des histoires ou ajoutez un fichier Ink. Vos choix sont enregistrés."),PAINT_BODY,4);
-        lumen_button_action("discover",28,483,544,50,word("Auf itch.io entdecken","Discover on itch.io","Découvrir sur itch.io"),1);
+        lumen_button_action("discover",28,483,544,50,word("Geschichten entdecken","Discover stories","Découvrir des histoires"),1);
         lumen_button_action("add",28,551,544,50,word("Ink-Datei hinzufügen","Add an Ink story","Ajouter une histoire Ink"),0);
     }
     for(int i=0;i<6 && page*6+i<shelf_count;i++) {
@@ -404,29 +403,27 @@ static void draw_search(void) {
     ui_paint_heading(word("Entdecken","Discover","Découvrir"),2);
     lumen_icon_action("search",468,73,IC_SEARCH);
     lumen_icon_action("add",528,73,IC_PLUS);
-    lumen_text(28,124,544,32,*query ? query : word("Ink-Projekte auf itch.io","Ink projects on itch.io","Projets Ink sur itch.io"),
+    lumen_text(28,124,544,32,*query ? query : word("Geprüfte Ink-Geschichten","Verified playable stories","Histoires Ink vérifiées"),
         PAINT_BODY,0,1);
     if(worker>0 || *status)
         lumen_text(28,159,544,38,worker>0 ? word("Wird geladen …","Loading stories…","Chargement des histoires…") : status,PAINT_SECONDARY,0,1);
-    for(int i=0;i<6 && page*6+i<projects.count;i++) {
+    for(int i=0;i<6 && page*6+i<match_count;i++) {
         int at=page*6+i,y=206+i*71;
         char id[24];snprintf(id,sizeof(id),"project-%d",at);
         lumen_rounded_action(id,28,y,544,68,9);
-        lumen_wrapped(32,y+4,486,60,projects.items[at].title,PAINT_BODY,2);
+        lumen_wrapped(32,y+4,486,60,matches[at]->title,PAINT_BODY,2);
         ui_paint_icon_button(528,y+9,IC_NEXT);
         lumen_list_divider(28,y+68,572);
     }
-    if(worker<=0 && !projects.count) {
-        if(!*status)lumen_wrapped(28,237,544,72,word("Keine Projekte gefunden.","No projects found.",
-            "Aucun projet trouvé."),PAINT_BODY,3);
+    if(worker<=0 && !match_count) {
+        if(!*status)lumen_wrapped(28,237,544,72,word("Keine passenden Geschichten.","No matching stories.",
+            "Aucune histoire correspondante."),PAINT_BODY,3);
         lumen_button_action("search",28,315,544,48,word("Suchbegriff ändern","Change search","Modifier la recherche"),1);
         lumen_button_action("add",28,380,544,48,word("Ink-Datei hinzufügen","Add an Ink file",
             "Ajouter un fichier Ink"),0);
     }
-    lumen_wrapped(28,666,544,64,word("Die Autorin oder der Autor muss eine Ink-JSON-Datei anbieten.",
-        "Import needs a compiled Ink JSON file offered by the author.",
-        "L’import nécessite un fichier Ink JSON fourni par son auteur."),PAINT_SECONDARY,2);
-    lumen_pager(746,page,(projects.count+5)/6);
+    lumen_wrapped(28,666,544,64,word("Geprüft und ohne Browser spielbar.","Tested and playable without a browser.","Testées et jouables sans navigateur."),PAINT_SECONDARY,2);
+    lumen_pager(746,page,(match_count+5)/6);
 }
 static void draw_add(void) {
     ui_paint_heading(word("Geschichte hinzufügen","Add an Ink story","Ajouter une histoire Ink"),0);
@@ -451,43 +448,21 @@ static void draw_add(void) {
 }
 static void draw_project(void) {
     ui_paint_heading(word("Geschichte","Story details","Fiche d’histoire"),0);
-    if(selection<0 || selection>=projects.count)return;
-    const ItchProject *item=&projects.items[selection];
-    if(exports.has_art)lumen_bitmap("project.gray",36,125,PROJECT_ART_W,PROJECT_ART_H,project_revision);
+    if(selection<0 || selection>=match_count)return;
+    const CatalogStory *story=matches[selection];
+    if(!story)return;
+    if(project_art)lumen_bitmap("project.gray",36,125,PROJECT_ART_W,PROJECT_ART_H,project_revision);
     else folio_mark(36,125,PROJECT_ART_W,PROJECT_ART_H,IC_BOOK);
-    lumen_wrapped(36,267,528,65,item->title,PAINT_HEADING,2);
-    const char *path=itch_path(item->url,1);
-    if(path) {
-        char label[180];
-        snprintf(label,sizeof(label),"%.*s",(int)(path-item->url-8),item->url+8);
-        lumen_text(36,333,528,24,label,PAINT_SECONDARY,70,1);
-    }
-    if(*exports.summary)lumen_wrapped(36,363,528,60,exports.summary,PAINT_BODY,2);
-    if(worker>0 || *status)
-        lumen_wrapped(36,438,528,77,worker>0 ? (job==JOB_DOWNLOAD ?
-            word("Ink-Datei wird geladen …","Downloading the Ink file…","Téléchargement du fichier Ink…") :
-            word("Öffentliche Ink-Dateien werden gesucht …","Looking for public Ink files…","Recherche de fichiers Ink publics…")) :
-            status,PAINT_BODY,3);
-    if(!job && !*status && checked_links && !exports.count)
-        lumen_wrapped(36,438,528,115,word(
-            "Dieses Projekt bietet keinen direkten öffentlichen Ink-Export. Wenn du eine Ink-JSON-Datei vom Autor hast, importiere sie über die Web-Oberfläche.",
-            "This project has no public Ink export I can download directly. If you have the author’s compiled Ink file, import it through the Web Interface.",
-            "Pas d’export Ink public téléchargeable ici. Si vous avez le fichier compilé de l’auteur, importez-le via l’interface web."),PAINT_BODY,4);
-    if(!job && exports.count) {
-        int base=*status ? 506 : 437;
-        for(int i=0;i<exports.count && base+i*47<=674;i++) {
-            char id[24],slug[65],label[160];
-            if(!itch_json_slug(exports.url[i],slug))continue;
-            snprintf(id,sizeof(id),"export-%d",i);
-            snprintf(label,sizeof(label),word("Ink laden: %s","Download Ink: %s","Télécharger Ink : %s"),slug);
-            lumen_button_action(id,36,base+i*47,528,43,label,i==0);
-        }
-    }
-    if(!job && *status && !checked_links)
-        lumen_button_action("check-links",36,566,528,48,word("Erneut versuchen","Try again","Réessayer"),1);
-    if(!job)lumen_button_action("add",36,724,528,46,word("Vorhandene Datei importieren","Import a file you have",
-        "Importer un fichier existant"),!exports.count && !*status);
+    lumen_wrapped(36,273,528,78,story->title,PAINT_HEADING,2);
+    lumen_text(36,354,528,30,story->author,PAINT_SECONDARY,70,1);
+    lumen_wrapped(36,407,528,105,story->summary,PAINT_BODY,4);
+    lumen_text(36,530,528,30,word("Offline spielbar · MIT-Lizenz","Playable offline · MIT licensed","Jouable hors ligne · Licence MIT"),PAINT_SECONDARY,70,1);
+    if(*status)lumen_wrapped(36,566,528,60,status,PAINT_SECONDARY,2);
+    char path[256];path_for(path,story->id,".json",1);
+    lumen_button_action("verified-play",36,641,528,49,lumen_storage_exists(path) ?
+        word("Spielen","Play story","Jouer") : word("Hinzufügen und spielen","Add and play","Ajouter et jouer"),1);
 }
+
 static void passage_line(int index,int y) {
     size_t start=offsets[index],end=offsets[index+1];
     while(end>start && (scene.text[end-1]=='\n' || scene.text[end-1]=='\r'))end--;
@@ -552,8 +527,8 @@ static void draw(void) {
         lumen_set_back_title(word("Abenteuer","Adventures","Aventures"));
     if(view==PROJECT || (view==ADD && add_from==DISCOVER))
         lumen_set_back_title(word("Entdecken","Discover","Découvrir"));
-    if(view==ADD && add_from==PROJECT && selection>=0 && selection<projects.count)
-        lumen_set_back_title(projects.items[selection].title);
+    if(view==ADD && add_from==PROJECT && selection>=0 && selection<match_count)
+        lumen_set_back_title(matches[selection]->title);
     if(worker>0)lumen_schedule(250);
     switch(view) {
     case SHELF:draw_shelf();break;
@@ -619,7 +594,7 @@ static int handle_input(const Input *in) {
         if(view==PLAY) {
             const int count=scene.picking ? (scene.count+5)/6 : text_pages();
             if(in->x<count)scene.page=in->x;
-        } else if((view==DISCOVER && in->x<(projects.count+5)/6) ||
+        } else if((view==DISCOVER && in->x<(match_count+5)/6) ||
                   (view==SHELF && in->x<(shelf_count+5)/6))page=in->x;
         return 1;
     }
@@ -658,7 +633,7 @@ static int handle_input(const Input *in) {
         }
     } else if(view==SHELF) {
         if(!strcmp(id,"discover")) {
-            if(projects.count){view=DISCOVER;page=0;set_status("");}
+            if(match_count){view=DISCOVER;page=0;set_status("");}
             else {query[0]=0;start_search();}
         } else {
             int index=action_index(id,"story-",shelf_count);
@@ -666,20 +641,20 @@ static int handle_input(const Input *in) {
         }
     } else if(view==DISCOVER) {
         if(!strcmp(id,"search"))
-            lumen_request("input",word("Ink auf itch.io suchen","Search itch.io","Rechercher sur itch.io"),query,EDIT_SEARCH);
+            lumen_request("input",word("Geschichten suchen","Search stories","Rechercher des histoires"),query,EDIT_SEARCH);
         else {
-            int index=action_index(id,"project-",projects.count);
-            if(index>=0 && memchr(projects.items[index].url,0,sizeof(projects.items[index].url)) &&
-               itch_path(projects.items[index].url,1)) {
-                selection=index;view=PROJECT;checked_links=0;start_link_check();
+            int index=action_index(id,"project-",match_count);
+            if(index>=0) {
+                const CatalogStory *story=matches[index];
+                if(story) {
+                    selection=index;view=PROJECT;set_status("");
+                    project_art=catalog_cover(story);project_revision++;
+                }
             }
         }
-    } else if(view==PROJECT && !job && selection>=0 && selection<projects.count) {
-        if(!strcmp(id,"check-links"))start_link_check();
-        else {
-            int index=action_index(id,"export-",exports.count);
-            if(index>=0 && memchr(exports.url[index],0,sizeof(exports.url[index])))start_download(exports.url[index]);
-        }
+    } else if(view==PROJECT && selection>=0 && selection<match_count) {
+        const CatalogStory *story=matches[selection];
+        if(story && !strcmp(id,"verified-play"))catalog_play(story);
     } else if(view==PLAY && ready) {
         if(scene.picking || inline_choice_y()) {
             int index=action_index(id,"choice-",scene.count);

@@ -3,7 +3,7 @@
 
 #include <math.h>
 
-enum { MAP_W=540, MAP_H=470, MAP_X=30, MAP_Y=166, TILE=256,
+enum { MAP_W=600, MAP_H=800, MAP_X=0, MAP_Y=0, TILE=256,
        AREA_SLOTS=8, AREA_SEGMENTS=24000, AREA_MARKS=64, ROUTE_POINTS=4096, SEARCH_MAX=7 };
 typedef struct { double x,y; } Point;
 typedef struct { double west,north,east,south; } Bounds;
@@ -15,7 +15,8 @@ typedef struct { uint32_t version,count,marks; Camera view; Bounds bounds; char 
 typedef struct { AreaHead head; Segment items[AREA_SEGMENTS]; } Area;
 typedef struct { char label[144]; Point point; } Place;
 typedef struct { int count; Place hits[SEARCH_MAX]; } Places;
-typedef struct { int count; double distance,seconds; Point points[ROUTE_POINTS]; } Route;
+enum { ROUTE_OK, ROUTE_NO_PATH, ROUTE_NETWORK, ROUTE_FORMAT };
+typedef struct { int count,problem; double distance,seconds; Point points[ROUTE_POINTS]; } Route;
 
 static double clampd(double v,double lo,double hi){return fmax(lo,fmin(v,hi));}
 static double scale(const Camera *c){return ldexp(256.0,c->zoom);}
@@ -44,7 +45,7 @@ static int fits_area(Bounds b) {
     // At most about 7 km × 6 km at the equator; smaller at higher latitudes.
     return b.west>=0 && b.north>=0 && b.east<=1 && b.south<=1 &&
            b.east>b.west && b.south>b.north &&
-           b.east-b.west<=MAP_W/4194304.0 && b.south-b.north<=MAP_H/4194304.0;
+           b.east-b.west<=540/4194304.0 && b.south-b.north<=470/4194304.0;
 }
 static int clip_axis(double p,double q,double *lo,double *hi) {
     if(p==0)return q>=0;
@@ -67,13 +68,6 @@ static int clip(Bounds b,Point *a,Point *z) {
     *z=(Point){a->x+dx*high,a->y+dy*high};
     *a=(Point){a->x+dx*low,a->y+dy*low};
     return 1;
-}
-static unsigned short coor(double v,double lo,double hi) {
-    return (unsigned short)lround(clampd((v-lo)/(hi-lo),0,1)*65535);
-}
-static Segment encode_segment(Bounds b,Point a,Point z,int style) {
-    return (Segment){coor(a.x,b.west,b.east),coor(a.y,b.north,b.south),
-                     coor(z.x,b.west,b.east),coor(z.y,b.north,b.south),style,0};
 }
 static Point decode_point(Bounds b,uint16_t x,uint16_t y) {
     return (Point){b.west+(b.east-b.west)*x/65535.,b.north+(b.south-b.north)*y/65535.};

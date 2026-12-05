@@ -47,6 +47,7 @@ static void shot17(const char *n) {
 }
 #include "test_input_ui.h"
 #include "test_improvements.h"
+#include "test_restore_launcher.h"
 #include "test_quality.h"
 #include "../../lumen/system/power_state.h"
 static void test_ui_bounded_work(void) {
@@ -226,6 +227,19 @@ int main(int argc, char **argv) {
     assert(package_mkdirs("build/tests/appdata/lumen.transfer"));
     assert(atomic_write("build/tests/apps/lumen.transfer/app","obsolete",8));
     assert(atomic_write("build/tests/appdata/lumen.transfer/state","user",4));
+    assert(package_mkdirs("build/tests/apps/lumen.city"));
+    assert(package_mkdirs("build/tests/appdata/lumen.city"));
+    assert(package_mkdirs("build/tests/app-packages"));
+    assert(atomic_write("build/tests/apps/lumen.city/app","obsolete",8));
+    assert(atomic_write("build/tests/app-packages/lumen.city.lumen-app","obsolete",8));
+    assert(atomic_write("build/tests/appdata/lumen.city/city-v3","town",4));
+    app_packages_seed();
+
+    assert(app_package_find("lumen.city")<0);
+    assert(access("build/tests/apps/lumen.city",F_OK)!=0);
+    assert(access("build/tests/app-packages/lumen.city.lumen-app",F_OK)!=0);
+    assert(access("build/tests/appdata/lumen.city/city-v3",F_OK)==0);
+    assert(rmdir("build/tests/app-packages")==0);
     ui_init();
     assert(access("build/tests/apps/lumen.transfer",F_OK)!=0);
     assert(access("build/tests/appdata/lumen.transfer/state",F_OK)==0);
@@ -483,6 +497,8 @@ int main(int argc, char **argv) {
     int original_margin=settings.margin,original_indent=options[OPT_PARAGRAPH_INDENT];
     assert(engine_reflowable());
     assert(ui_pixels[(163-1)*WIDTH+WIDTH/2]==0);
+    assert(ui_pixels[(163+PREVIEW_H+3)*WIDTH+WIDTH/2]==255); /* no bottom shadow */
+    assert(ui_pixels[(163+PREVIEW_H/2)*WIDTH+(WIDTH+PREVIEW_W)/2+2]==255); /* no right shadow */
     static unsigned char original_preview[PREVIEW_W*PREVIEW_H];
     memcpy(original_preview,preview_tiles[page%3].pixels,sizeof(original_preview));
     assert(reader_set_value(3,24));
@@ -550,9 +566,9 @@ int main(int argc, char **argv) {
     assert(strstr(app_process_frame(),"footer-pages") && strstr(app_process_frame(),"footer-chapter"));
     tap_component17("setting-8");
     assert(dropdown && drop_count==READER_TAP_COUNT);
-    int choice=drop_y+5+2*48+24;
+    int choice=drop_y+5+24;
     tap17(drop_x+70,choice);
-    assert(strstr(app_process_frame(),"Gleich große Zonen"));
+    assert(strstr(app_process_frame(),"\"layout\":2"));
     int map_x=59;
     assert(ui_pixels[(READER_MAP_Y+4)*WIDTH+map_x+26]==DOCUMENT_ZONE_INK);
     assert(ui_pixels[(READER_MAP_Y+READER_MAP_H-7)*WIDTH+map_x+26]==DOCUMENT_ZONE_INK);
@@ -576,8 +592,27 @@ int main(int argc, char **argv) {
     reader_markdown17("Footer navigation",multipage,active_app());
     settle_app();ui_draw();
     assert(engine_count()>1 && page==0 && !reader_ui.reader_chrome);
+    /* A polluted old speed record must not become the denominator. */
+    char pace_file[2048];reading_pace_path(pace_file);
+    assert(atomic_write(pace_file,"650\n",4));
+    reading_pace.wpm=0;
+    assert(reading_pace_rate()==READING_BASE_WPM);
+    int minutes_before=reading_minutes(engine_count());
+    int estimate_words=reading_pace_words();
+    assert(estimate_words>=60);
+    reading_pace.shown=extra_millis()-60000LL*estimate_words/280;
+    /* The real Reader package's pager requests goto; even adjacent jumps
+       never learn a pace. Returning to the same page restores its estimate. */
+    assert(app_process_send("{\"event\":\"page\",\"page\":1}"));
+    settle_app();ui_draw();
+    assert(page==1 && reading_pace_rate()==READING_BASE_WPM);
+    assert(app_process_send("{\"event\":\"page\",\"page\":0}"));
+    settle_app();ui_draw();
+    assert(page==0 && reading_minutes(engine_count())==minutes_before);
+    reading_pace.shown=extra_millis()-60000LL*estimate_words/280;
     tap_component17("footer-next");
     assert(page==1 && !reader_ui.reader_chrome);
+    assert(reading_pace_rate()>READING_BASE_WPM && reading_pace_rate()<=READING_BASE_WPM+3);
     tap_component17("footer-prev");
     assert(page==0 && !reader_ui.reader_chrome);
     assert(engine_viewport_height()==reader_body_size(READER_FOOTER_FULL));
@@ -990,6 +1025,7 @@ int main(int argc, char **argv) {
     activate_app(app_package_find("lumen.settings"));settle_app();ui_draw();
     tap17(530,134+3*72+30);
     assert(active_app()==app_package_find("lumen.settings") && strstr(app_process_frame(),"Apps verwalten"));
+    test_restore_launcher_defaults();
     tap17(quick_x,25);
     quick_slot=package_overlay_front(0);
     assert(quick_slot>=0 && package_overlays[quick_slot].owner==-1);
@@ -1119,32 +1155,6 @@ int main(int argc, char **argv) {
     Input network_event={.kind=INPUT_NETWORK};
     assert(ui_input(&network_event)==0);
     unlink(restart_path);
-    /* Package JSON alone cannot prove a control is accepted by the compositor.
-       Exercise the actual SDK buttons and verify a car moves on the real surface. */
-    int city_language=options[OPT_LANGUAGE];
-    options[OPT_LANGUAGE]=1;
-    activate_app(app_package_find("lumen.city"));
-    settle_app();ui_draw();
-    assert(strstr(app_process_frame(),"Month 1"));
-    tap_component17("tool:6");
-    assert(strstr(app_process_frame(),"Clinic unlocks"));
-    tap_component17("budget");
-    assert(strstr(app_process_frame(),"Current forecast"));
-    tap17(20,25);
-    tap_component17("advance");
-    assert(strstr(app_process_frame(),"Month 2"));
-    const char *city_tick=strstr(app_process_frame(),"\"tick\":");
-    assert(city_tick && atoi(city_tick+7)>0 && atoi(city_tick+7)<=290);
-    static unsigned char city_before[WIDTH*HEIGHT];
-    memcpy(city_before,ui_pixels,sizeof(city_before));
-    assert(app_process_send("{\"event\":\"tick\"}"));
-    settle_app();ui_draw();
-    int city_changed=0;
-    for(int y=221;y<670;y++)for(int x=28;x<570;x++)
-        city_changed+=ui_pixels[y*WIDTH+x]!=city_before[y*WIDTH+x];
-    assert(city_changed>0 && city_changed<900);
-    options[OPT_LANGUAGE]=city_language;
-    puts("PASS City budget and advance paint as real tap targets, and a timed car moves on the visible map.");
     /* Model upgrading an existing Kindle, then reordering and restarting. */
     const char *home_order_root=data_root;
     char order_profile[]="/tmp/lumen-home-order-XXXXXX";

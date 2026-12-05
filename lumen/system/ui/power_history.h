@@ -11,10 +11,12 @@ static struct {
     BatteryHalfHour recent[BATTERY_HALF_HOURS];
 } battery_history;
 static int battery_history_loaded, battery_history_dirty;
-static int64_t battery_last_wall,battery_last_awake,battery_last_save;
+static int64_t battery_rate_at,battery_last_awake,battery_last_save;
+static int battery_rate_day,battery_rate_level=-1;
 static int battery_last_level=-1,battery_last_charging;
+enum { BATTERY_MAGIC_V2=0x42415432, BATTERY_MAGIC_V3=0x42415433 };
 static void battery_history_path(char path[2048]) {
-    snprintf(path,2048,"%s/battery-history-v2.bin",data_root);
+    snprintf(path,2048,"%s/battery-history-v3.bin",data_root);
 }
 static int battery_day_valid(BatteryDay b) {
     return b.day>=18262 && b.last>=0 && b.last<=100 &&
@@ -26,13 +28,27 @@ static void battery_history_load(void) {
     battery_history_loaded=1;
     char path[2048];battery_history_path(path);
     FILE *f=fopen(path,"rb");
+    if(!f) {
+        snprintf(path,sizeof(path),"%s/battery-history-v2.bin",data_root);
+        f=fopen(path,"rb");
+    }
     if(f) {
-        int ok=fread(&battery_history,sizeof(battery_history),1,f)==1 && battery_history.magic==0x42415432;
+        int ok=fread(&battery_history,sizeof(battery_history),1,f)==1;
         fclose(f);
-        if(ok)return;
+        if(ok && battery_history.magic==BATTERY_MAGIC_V3)return;
+        if(ok && battery_history.magic==BATTERY_MAGIC_V2) {
+            /* Retain all charts and awake counters, but not the old mixed-use rate. */
+            for(int i=0;i<BATTERY_DAYS;i++) {
+                battery_history.days[i].drain=0;
+                battery_history.days[i].observed=0;
+            }
+            battery_history.magic=BATTERY_MAGIC_V3;
+            battery_history_dirty=1;
+            return;
+        }
         memset(&battery_history,0,sizeof(battery_history));
     }
-    battery_history.magic=0x42415432;
+    battery_history.magic=BATTERY_MAGIC_V3;
     snprintf(path,sizeof(path),"%s/battery-history.bin",data_root);
     f=fopen(path,"rb");
     if(f) {
@@ -41,6 +57,7 @@ static void battery_history_load(void) {
             for(int i=0;i<BATTERY_OLD_DAYS;i++) {
                 BatteryDay b=old.days[i];
                 if(battery_day_valid(b)) {
+                    b.drain=b.observed=0;
                     battery_history.days[b.day%BATTERY_DAYS]=b;
                     battery_history_dirty=1;
                 }
@@ -71,8 +88,13 @@ static void battery_history_sample(void) {
         }
     }
     battery_last_awake=sleeping ? 0 : monotonic;
-    int level=-1;char tail;
-    if(sscanf(status_ui.battery,"%d%c",&level,&tail)!=1 || level<0 || level>100)return;
+    int level,charging;
+    if(!device_battery_reading(&level,&charging)) {
+        battery_rate_level=-1;
+        return;
+    }
+    battery_last_level=level;
+    battery_last_charging=charging;
     if(entry->min<0 || level<entry->min)entry->min=level;
     if(level>entry->max)entry->max=level;
     if(entry->last!=level){entry->last=level;battery_history_dirty=1;}
@@ -82,21 +104,27 @@ static void battery_history_sample(void) {
         *recent=(BatteryHalfHour){bin,level};
         battery_history_dirty=1;
     }
-    int64_t elapsed=now-battery_last_wall;
-    if(elapsed<0 || elapsed>=25 || battery_last_level<0 || status_ui.battery_charging!=battery_last_charging) {
-        int drop=battery_last_level-level;
-        if(!status_ui.battery_charging && !battery_last_charging && battery_last_level>=0 &&
-           elapsed>=25 && elapsed<=6*3600 && drop>=0 && drop<=30) {
-            entry->drain+=(unsigned)drop;entry->observed+=(unsigned)elapsed;
-            battery_history_dirty=1;
+    if(sleeping || charging || level==100)battery_rate_level=-1;
+    else {
+        int64_t elapsed=monotonic-battery_rate_at;
+        if(battery_rate_level<0 || battery_rate_day!=day || elapsed<0 ||
+           elapsed>=25 || level>battery_rate_level) {
+            int drop=battery_rate_level-level;
+            /* No sleep, boot, clock-correction, or slow sampler gaps. Ignore
+               upward gauge corrections and isolated, implausible steps. */
+            if(battery_rate_level>=0 && battery_rate_day==day &&
+               elapsed>=25 && elapsed<=120 && drop>=0 && drop<=3) {
+                entry->drain+=(unsigned)drop;entry->observed+=(unsigned)elapsed;
+                battery_history_dirty=1;
+            }
+            battery_rate_day=day;battery_rate_at=monotonic;battery_rate_level=level;
         }
-        battery_last_level=level;battery_last_charging=status_ui.battery_charging;battery_last_wall=now;
     }
     if(monotonic<battery_last_save || monotonic-battery_last_save>=900 || !battery_last_save) {
         battery_last_save=monotonic;battery_history_save();
     }
 }
-static void battery_history_sleep(void) {battery_last_awake=0;}
+static void battery_history_sleep(void) {battery_last_awake=0;battery_rate_level=-1;}
 static int battery_chart_values(int hours,int64_t now,int values[53]) {
     if(hours==24) {
         int bin=(int)(now/1800);
@@ -132,12 +160,14 @@ static void battery_history_fields(FILE *out,int hours) {
             if(!age)today_awake=b.awake;
         }
     }
-    int level=battery_last_level, minutes=-1;
-    if(level>=0 && drain>=3 && seconds>=3600 && !status_ui.battery_charging)
-        minutes=(int)((uint64_t)level*seconds/(60*drain));
+    int level=battery_last_level, charging=battery_last_charging, minutes=-1;
+    int fresh=device_battery_reading(&level,&charging);
+    if(!fresh){level=battery_last_level;charging=battery_last_charging;}
+    if(fresh && !charging && drain>=5 && seconds>=90*60)
+        minutes=(int)(((uint64_t)level*seconds+30*drain)/(60*drain));
     int values[53],count=now>=1577836800 ? battery_chart_values(hours,now,values) : 0;
     fprintf(out,",\"level\":%d,\"charging\":%d,\"remaining\":%d,\"awake_week\":%u,\"awake_today\":%u,\"hours\":%d,\"battery_graph\":\"",
-            level,status_ui.battery_charging,minutes,total_awake/60,today_awake/60,hours);
+            level,charging,minutes,total_awake/60,today_awake/60,hours);
     for(int i=0;i<count;i++)fprintf(out,"%s%d",i ? "," : "",values[i]);
     fputc('"',out);
 }

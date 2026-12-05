@@ -4,11 +4,11 @@
 #include "data.h"
 #include "providers.h"
 
-enum { VIEW_MAP, VIEW_RESULTS, VIEW_ROUTE, VIEW_DOWNLOADS, VIEW_INFO, VIEW_DELETE };
-enum { WORK_NONE, WORK_MAP, WORK_SEARCH, WORK_ROUTE, WORK_AREA };
-enum { TEXT_SEARCH=1, TEXT_FROM, TEXT_TO, TEXT_AREA, PICK_MODE };
-static int view,offline=-1,remove_slot=-1,area_page,route_mode;
-static int job,request_kind,saved_slot=-1,profile,next_pan,pending,refresh_on_resume;
+enum { VIEW_MAP, VIEW_RESULTS, VIEW_ROUTE, VIEW_SAVED, VIEW_INFO };
+enum { WORK_NONE, WORK_MAP, WORK_SEARCH, WORK_ROUTE, WORK_SAVED };
+enum { TEXT_SEARCH=1, TEXT_FROM, TEXT_TO, PICK_MODE };
+static int view,offline=-1,area_page,route_mode,legacy_saved,map_pick,route_problem;
+static int job,request_kind,profile,next_pan,pending,refresh_on_resume;
 static int ready,raster_slot,raster_revision,last_error,missing;
 static int map_slot,map_sequence,map_needs_load,map_problem;
 static int have_from,have_to,route_visible,pinned;
@@ -21,7 +21,7 @@ static AreaHead areas[AREA_SLOTS];
 static Places places;
 static Place from,to;
 static Route route;
-static char label[144],query[144],place_query[3][144],area_title[96];
+static char label[144],query[144],place_query[3][144];
 static unsigned char pixels[MAP_W*MAP_H];
 static const char result_leaf[]="map-work-v2.bin";
 static const char *map_surface;
@@ -47,7 +47,7 @@ static void map_delete(const char *name) {
     int fd=lumen_storage_parent_at(surface_root(),name,0,leaf);
     if(fd>=0){unlinkat(fd,leaf,0);close(fd);}
 }
-static void update_back(void){lumen_back=view!=VIEW_MAP || offline>=0 || route_visible;}
+static void update_back(void){lumen_back=view!=VIEW_MAP || offline>=0 || route_visible || map_pick;}
 static void to_view(int screen){view=screen;update_back();}
 static void save_camera(void) {
     SavedCamera saved={.version=1,.view=online};
@@ -55,6 +55,7 @@ static void save_camera(void) {
     lumen_storage_write("camera-v1.bin",&saved,sizeof(saved));
 }
 static void scan_areas(void) {
+    legacy_saved=0;
     char name[40],leaf[256];
     for(int i=0;i<AREA_SLOTS;i++) {
         areas[i]=(AreaHead){0};
@@ -68,8 +69,9 @@ static void scan_areas(void) {
         if(!fstat(fd,&st) && S_ISREG(st.st_mode) && read(fd,&h,sizeof(h))==sizeof(h) &&
            h.version==1 && h.count && h.count<=AREA_SEGMENTS && h.marks<=AREA_MARKS &&
            st.st_size==(off_t)(sizeof(h)+h.count*sizeof(Segment)) &&
-           valid_camera(h.view) && fits_area(h.bounds) && h.name[sizeof(h.name)-1]==0 && *h.name)
-            areas[i]=h;
+           valid_camera(h.view) && fits_area(h.bounds) && h.name[sizeof(h.name)-1]==0 && *h.name) {
+            areas[i]=h;legacy_saved++;
+        }
         close(fd);
     }
 }
@@ -80,13 +82,13 @@ static void paint_route(unsigned char *dst) {
             a.x+=round(camera.center.x-a.x);
             b.x+=round(a.x-b.x);
             Point aa=screen_point(&camera,a),bb=screen_point(&camera,b);
-            segment(dst,aa,bb,251,3);
+            segment(dst,aa,bb,255,4);
         }
         for(int i=1;i<route.count;i++) {
             Point a=route.points[i-1],b=route.points[i];
             a.x+=round(camera.center.x-a.x);
             b.x+=round(a.x-b.x);
-            segment(dst,screen_point(&camera,a),screen_point(&camera,b),20,1);
+            segment(dst,screen_point(&camera,a),screen_point(&camera,b),0,2);
         }
     }
     Point marker[2];int count=0;
@@ -128,8 +130,8 @@ static void set_camera(Camera c) {
     if(area) {
         Bounds b=area->head.bounds;
         double mx=MAP_W/(2*scale(&c)),my=MAP_H/(2*scale(&c));
-        c.center.x=clampd(c.center.x,b.west+mx,b.east-mx);
-        c.center.y=clampd(c.center.y,b.north+my,b.south-my);
+        c.center.x=b.east-b.west<2*mx ? (b.west+b.east)/2 : clampd(c.center.x,b.west+mx,b.east-mx);
+        c.center.y=b.south-b.north<2*my ? (b.north+b.south)/2 : clampd(c.center.y,b.north+my,b.south-my);
     }
     camera=c;
     if(offline<0)online=c;
@@ -152,7 +154,7 @@ static int publish_view(const unsigned char *frame,int absent,int problem) {
 static int poll_view(void) {
     MapResult m;size_t n=0;
     if(map_read(result_leaf,&m,sizeof(m),&n) && n==sizeof(m) &&
-       m.slot==map_slot && m.sequence>0 && m.missing>=0 && m.missing<=12 &&
+       m.slot==map_slot && m.sequence>0 && m.missing>=0 && m.missing<=20 &&
        m.problem>=MAP_PROBLEM_NONE && m.problem<=MAP_PROBLEM_SURFACE &&
        (m.bitmap==0 || m.bitmap==1)) {
         if(m.sequence!=map_sequence) {
@@ -189,16 +191,6 @@ static int start(int task) {
                 ok=route_request(from.point,to.point,profile,r) &&
                     map_write(result_leaf,r,sizeof(*r));free(r);
             }
-        } else if(task==WORK_AREA) {
-            Area *record=malloc(sizeof(*record));
-            if(record) {
-                ok=area_request(record,camera,area_title);
-                if(ok) {
-                    char name[40];area_leaf(name,saved_slot);
-                    ok=lumen_storage_write(name,record,sizeof(record->head)+record->head.count*sizeof(Segment));
-                }
-                free(record);
-            }
         }
         _exit(ok?0:1);
     }
@@ -221,7 +213,7 @@ static void area_open(int i) {
     if(!record || !lumen_storage_read(name,record,sizeof(*record),&n) ||
        n!=sizeof(record->head)+areas[i].count*sizeof(Segment) ||
        memcmp(&record->head,&areas[i],sizeof(AreaHead))) {
-        free(record);last_error=WORK_AREA;return;
+        free(record);last_error=WORK_SAVED;return;
     }
     stop();area_close();
     area=record;offline=i;camera=record->head.view;
@@ -238,7 +230,7 @@ static void fit_route(void) {
         north=fmin(north,p.y);south=fmax(south,p.y);
     }
     Camera c={.center={(west+east)/2,(north+south)/2},.zoom=16};
-    while(c.zoom>2 && ((east-west)*scale(&c)>MAP_W-76 || (south-north)*scale(&c)>MAP_H-76))c.zoom--;
+    while(c.zoom>2 && ((east-west)*scale(&c)>MAP_W-76 || (south-north)*scale(&c)>MAP_H-300))c.zoom--;
     set_camera(c);
 }
 static void poll(void) {
@@ -261,11 +253,12 @@ static void poll(void) {
                n==sizeof(places) && places.count>=0 && places.count<=SEARCH_MAX;
             if(!ok)places.count=0;
         } else if(worked==WORK_ROUTE) {
-            ok=map_read(result_leaf,&route,sizeof(route),&n) &&
-               n==sizeof(route) && route.count>=2 && route.count<=ROUTE_POINTS;
-        } else if(worked==WORK_AREA) {
-            scan_areas();
-            ok=saved_slot>=0 && areas[saved_slot].count;
+            Route *reply=malloc(sizeof(*reply));
+            ok=reply && map_read(result_leaf,reply,sizeof(*reply),&n) && n==sizeof(*reply);
+            route_problem=ok ? reply->problem : ROUTE_NETWORK;
+            ok=ok && route_problem==ROUTE_OK && reply->count>=2 && reply->count<=ROUTE_POINTS;
+            if(ok)route=*reply;
+            free(reply);
         }
     } else ok=0;
     map_delete(result_leaf);
@@ -275,8 +268,7 @@ static void poll(void) {
             ready=0;missing=0;
             if(!map_sequence && map_problem==MAP_PROBLEM_NONE)map_problem=MAP_PROBLEM_SURFACE;
         }
-    } else if(worked==WORK_AREA) {
-        to_view(VIEW_DOWNLOADS);area_page=saved_slot/4;
+
     } else if(worked==WORK_ROUTE) {
         route_visible=1;route_mode=profile;pinned=0;ready=0;
         to_view(VIEW_MAP);fit_route();load_map();
@@ -287,7 +279,6 @@ static void text(int x,int y,int w,int h,const char *s,PaintText role) {
 }
 static const char *status(void) {
     if(pending||job==WORK_MAP)return pick("Straßenkarte wird geladen …","Loading streets…","Chargement des rues…");
-    if(job==WORK_AREA)return pick("Gebiet wird geladen …","Downloading area…","Téléchargement de la zone…");
     if(last_error==WORK_MAP || (!ready && map_problem)) {
         switch(map_problem) {
         case MAP_PROBLEM_TIMEOUT:return pick("Kartendienst antwortet nicht.","The map service timed out.","Le service cartographique ne répond pas.");
@@ -304,8 +295,6 @@ static const char *status(void) {
             "Street maps unavailable. Check Wi-Fi.","Rues indisponibles. Vérifiez le Wi-Fi.");
         }
     }
-    if(last_error==WORK_AREA)return pick("Download fehlgeschlagen. Näher heranzoomen und erneut versuchen.",
-        "Could not save this area. Try zooming in and retry.","Échec du téléchargement. Zoomez et réessayez.");
     if(offline>=0)return pick("Offline · Gespeicherte Straßen und Wege","Offline · Saved streets and paths","Hors ligne · Routes et chemins");
     if(missing)return pick("Einige Kacheln sind nicht verfügbar","Some map tiles are unavailable","Certaines tuiles sont indisponibles");
     return "";
@@ -332,63 +321,77 @@ static void draw_street_names(void) {
         text(x+4,y,r.w-8,r.h,m->label,PAINT_SECONDARY);
     }
 }
+static void map_card(int x,int y,int width,int h) {
+    ui_paint_surface(x+2,y+3,width,h,14,95,95);
+    ui_paint_surface(x,y,width,h,14,255,0);
+}
+static const char *mode_name(int mode) {
+    return mode==0 ? pick("Auto","Drive","Voiture") : mode==1 ?
+        pick("Fahrrad","Bike","Vélo") : pick("Zu Fuß","Walk","À pied");
+}
+static void route_summary(char out[144]) {
+    char dist[64],time[64];
+    if(route.distance<1000)snprintf(dist,sizeof(dist),"%.0f m",route.distance);
+    else snprintf(dist,sizeof(dist),"%.1f km",route.distance/1000.);
+    int minutes=(int)lround(route.seconds/60);
+    if(minutes==0)snprintf(time,sizeof(time),"< 1 min");
+    else if(minutes>=60)snprintf(time,sizeof(time),"%d h %02d min",minutes/60,minutes%60);
+    else snprintf(time,sizeof(time),"%d min",minutes);
+    snprintf(out,144,"%s  ·  %s  ·  %s",dist,time,mode_name(route_mode));
+}
 static void draw_map(void) {
-    ui_paint_heading(maps_name(),offline>=0 ? 1 : 5);
-    if(offline<0) {
-        lumen_button_action("route",282,73,125,48,pick("Route","Route","Itinéraire"),0);
-        lumen_button_action("search",417,73,153,48,pick("Ort suchen","Find place","Rechercher"),1);
-    }
-    const char *location=offline>=0 && area ? area->head.name : label;
-    if(route_visible) {
-        char summary[144];double km=route.distance/1000.;
-        int minutes=(int)lround(route.seconds/60);
-        if(minutes<1)minutes=1;
-        snprintf(summary,sizeof(summary),"%.1f km · %d min · %s",km,minutes,
-                 route_mode==0 ? pick("Auto","Drive","Voiture") : route_mode==1 ?
-                 pick("Fahrrad","Bike","Vélo") : pick("Zu Fuß","Walk","À pied"));
-        text(30,124,467,36,summary,PAINT_BODY);
-        lumen_icon_action("clear-route",522,115,IC_CLOSE);
-    } else text(30,124,540,36,*location ? location : pick("Karte verschieben","Swipe to explore","Glissez pour explorer"),PAINT_BODY);
-    ui_paint_surface(MAP_X-1,MAP_Y-1,MAP_W+2,MAP_H+2,0,255,190);
     if(ready) {
         char name[32];raster_leaf(name,raster_slot);
         if(map_surface)lumen_transient_bitmap(name,MAP_X,MAP_Y,MAP_W,MAP_H,0,raster_revision);
         else lumen_bitmap(name,MAP_X,MAP_Y,MAP_W,MAP_H,raster_revision);
         if(offline>=0)draw_street_names();
-    }
-    if(!ready) {
-        // A genuine, bundled read-only map remains visible even if the device
-        // is offline or cannot create any temporary or persistent files.
+    } else {
         lumen_asset(MAP_X,MAP_Y,MAP_W,MAP_H,"assets/world-overview.pgm");
-        ui_paint_text(55,191,490,40,pick("Weltübersicht","World overview","Carte du monde"),PAINT_HEADING);
-        const char *notice=status();
-        if(*notice)ui_paint_text(52,226,496,40,notice,PAINT_SECONDARY);
-        int px=MAP_X+10+(int)lround(camera.center.x*520);
-        int py=MAP_Y+102+(int)lround((90-to_lat(camera.center.y))/180*260);
+        ui_paint_text(34,180,532,42,pick("Weltübersicht","World overview","Carte du monde"),PAINT_HEADING);
+        int px=28+(int)lround(camera.center.x*544),py=245+(int)lround((90-to_lat(camera.center.y))/180*272);
         ui_paint_surface(px-5,py-5,11,11,6,0,255);
         if(!worker && !pending && offline<0)
-            lumen_button_action("retry",182,555,236,48,pick("Erneut versuchen","Retry street map","Réessayer"),0);
+            lumen_button_action("retry",182,537,236,48,pick("Erneut versuchen","Retry street map","Réessayer"),1);
     }
-    if(ready) {
-        const char *line=status();
-        if(*line)text(30,640,540,28,line,PAINT_SECONDARY);
+    map_card(18,65,58,54);lumen_icon_action("back-map",25,70,IC_BACK);
+    if(map_pick) {
+        map_card(87,65,495,54);
+        text(101,65,465,54,map_pick==TEXT_FROM ? pick("Startpunkt auf der Karte wählen","Tap the map to set the start",
+             "Touchez la carte pour choisir le départ") : pick("Ziel auf der Karte wählen","Tap the map to set the destination",
+             "Touchez la carte pour choisir l’arrivée"),PAINT_BODY);
+    } else if(offline<0) {
+        lumen_button_action("search",87,65,323,54,*label && !route_visible ? label :
+                             pick("Ort suchen","Find a place","Rechercher un lieu"),0);
+        lumen_button_action("route",421,65,161,54,pick("Route","Route","Itinéraire"),1);
+    } else if(area) {
+        map_card(87,65,495,54);
+        text(101,65,465,54,area->head.name,PAINT_BODY);
     }
-    text(30,676,540,28,ready ? "© OpenStreetMap contributors · ODbL" :
+    if(route_visible && !map_pick) {
+        char summary[144];route_summary(summary);
+        map_card(18,618,564,62);
+        text(35,618,472,62,summary,PAINT_TITLE);
+        lumen_rounded_action("fit-route",18,618,489,62,14);
+        lumen_icon_action("clear-route",523,627,IC_CLOSE);
+    }
+    const char *line=status();
+    if(*line && !route_visible) {
+        map_card(18,628,564,52);
+        text(32,629,536,49,line,PAINT_SECONDARY);
+    }
+    map_card(18,700,324,74);
+    text(32,702,296,33,ready ? "© OpenStreetMap contributors" :
         pick("Weltkarte · Natural Earth","World overview · Natural Earth","Carte du monde · Natural Earth"),PAINT_SECONDARY);
-    lumen_rounded_action("info",30,670,540,39,6);
-    if(job==WORK_AREA)
-        lumen_button_action("cancel",30,724,240,54,pick("Abbrechen","Cancel download","Annuler"),0);
-    else {
-        lumen_button_action("downloads",30,724,174,54,
-            pick("Offline-Gebiete","Offline areas","Zones hors ligne"),0);
-        if(offline>=0)
-            lumen_button_action("online",216,724,180,54,pick("Online-Karte","Online map","Carte en ligne"),0);
-        else lumen_button_action("download",216,724,180,54,pick("Gebiet speichern","Save this area","Enregistrer"),0);
+    text(32,735,296,31,route_visible ? "OSRM · FOSSGIS · ODbL" : "ODbL · OpenStreetMap",PAINT_SECONDARY);
+    lumen_rounded_action("info",18,700,324,74,14);
+    if(legacy_saved && offline<0 && !map_pick) {
+        map_card(350,714,58,54);lumen_icon_action("saved",357,719,IC_FOLDER);
     }
-    lumen_button_action("zoom-out",409,724,74,54,"−",0);
-    lumen_button_action("zoom-in",496,724,74,54,"+",0);
-    if(ready && !last_error && job!=WORK_AREA)
-        lumen_pointer_area(MAP_X,MAP_Y,MAP_W,MAP_H);
+    lumen_button_action("zoom-out",426,714,71,54,"−",0);
+    lumen_button_action("zoom-in",511,714,71,54,"+",0);
+    // Keep the floating touch targets outside the gesture capture strip so
+    // an ordinary swipe is never consumed by a map button or the launcher.
+    if(ready || map_pick)lumen_pointer_area(0,125,MAP_W,ready ? 483 : 400);
 }
 static void draw_results(void) {
     ui_paint_heading(request_kind==TEXT_FROM ? pick("Start wählen","Choose start","Choisir un départ") :
@@ -414,40 +417,47 @@ static void draw_results(void) {
 static void draw_route(void) {
     const char *modes[]={pick("Auto","Drive","Voiture"),pick("Fahrrad","Bike","Vélo"),pick("Zu Fuß","Walk","À pied")};
     ui_paint_heading(pick("Route planen","Plan a route","Préparer un itinéraire"),0);
-    text(30,139,540,36,pick("Start","From","Départ"),PAINT_HEADING);
-    lumen_button_action("from",30,180,540,56,have_from?from.label:pick("Start suchen","Find a starting point","Chercher un départ"),0);
-    lumen_button_action("use-map",30,249,351,49,
-        pinned ? pick("Kartenmarkierung verwenden","Use map pin","Utiliser le repère") :
-            pick("Kartenmitte verwenden","Use map center","Utiliser le centre"),0);
+    text(30,129,540,36,pick("Start","From","Départ"),PAINT_HEADING);
+    lumen_button_action("from",30,168,540,54,have_from?from.label:pick("Start suchen","Find a starting point","Chercher un départ"),0);
+    lumen_button_action("pick-from",30,230,260,46,pick("Auf Karte wählen","Pick on map","Choisir sur la carte"),0);
+    lumen_button_action("use-map",304,230,266,46,
+        pinned ? pick("Markierung nutzen","Use map pin","Utiliser le repère") :
+            pick("Kartenmitte nutzen","Use map center","Utiliser le centre"),0);
+    text(30,289,540,36,pick("Ziel","To","Arrivée"),PAINT_HEADING);
+    lumen_button_action("to",30,328,540,54,have_to?to.label:pick("Ziel suchen","Find a destination","Chercher une arrivée"),0);
+    lumen_button_action("pick-to",30,390,260,46,pick("Auf Karte wählen","Pick on map","Choisir sur la carte"),0);
     if(have_from && have_to)
-        lumen_button_action("swap",395,249,175,49,pick("Tauschen","Swap","Inverser"),0);
-    text(30,325,540,36,pick("Ziel","To","Arrivée"),PAINT_HEADING);
-    lumen_button_action("to",30,366,540,56,have_to?to.label:pick("Ziel suchen","Find a destination","Chercher une arrivée"),0);
-    lumen_select_action("mode",459,pick("Verkehrsmittel","Travel mode","Mode de transport"),modes[profile]);
+        lumen_button_action("swap",304,390,266,46,pick("Tauschen","Swap","Inverser"),0);
+    lumen_select_action("mode",466,pick("Verkehrsmittel","Travel mode","Mode de transport"),modes[profile]);
     if(job==WORK_ROUTE) {
         text(30,546,540,48,pick("Route wird berechnet …","Planning route…","Calcul d’itinéraire…"),PAINT_SECONDARY);
         lumen_button_action("cancel-route",30,645,540,55,pick("Abbrechen","Cancel","Annuler"),0);
     } else {
-        if(last_error==WORK_ROUTE)
-            lumen_wrapped(30,538,540,91,pick("Keine Route. Start, Ziel und WLAN prüfen.",
-                "No route found. Check the places and Wi-Fi.","Pas d’itinéraire. Vérifiez les lieux et le Wi-Fi."),PAINT_BODY,3);
+        if(last_error==WORK_ROUTE) {
+            const char *problem=route_problem==ROUTE_NO_PATH ?
+                pick("Kein Weg für dieses Verkehrsmittel. Andere Punkte oder ein anderes Verkehrsmittel wählen.",
+                     "No route for this travel mode. Try different points or another mode.",
+                     "Aucun itinéraire pour ce mode. Essayez d’autres points ou un autre mode.") :
+                route_problem==ROUTE_FORMAT ?
+                pick("Route konnte nicht gelesen werden.","Could not read the returned route.","Impossible de lire l’itinéraire reçu.") :
+                pick("Routendienst nicht erreichbar. WLAN prüfen und erneut versuchen.",
+                     "Route service unavailable. Check Wi-Fi and retry.","Service indisponible. Vérifiez le Wi-Fi et réessayez.");
+            lumen_wrapped(30,538,540,91,problem,PAINT_BODY,3);
+        }
         if(have_from && have_to)
             lumen_button_action("plan",30,645,540,55,pick("Route anzeigen","Show route","Afficher l’itinéraire"),1);
         else text(30,648,540,48,pick("Lege Start und Ziel fest.","Choose a start and destination.","Choisissez le départ et l’arrivée."),PAINT_SECONDARY);
     }
     text(30,747,540,32,"FOSSGIS · OSRM · © OpenStreetMap contributors",PAINT_SECONDARY);
 }
-static void draw_downloads(void) {
-    ui_paint_heading(pick("Offline-Gebiete","Offline areas","Zones hors ligne"),0);
+static void draw_saved(void) {
+    ui_paint_heading(pick("Gespeicherte Karten","Saved maps","Cartes enregistrées"),0);
     int count=0;unsigned size=0;
     for(int i=0;i<AREA_SLOTS;i++)if(areas[i].count){count++;size+=sizeof(AreaHead)+areas[i].count*sizeof(Segment);}
     char totals[72];snprintf(totals,sizeof(totals),pick("%d von %d gespeichert · %u KiB","%d of %d saved · %u KiB","%d sur %d · %u Kio"),
                              count,AREA_SLOTS,(size+1023)/1024);
     text(30,129,540,36,totals,PAINT_SECONDARY);
-    if(!count)lumen_wrapped(30,232,540,145,pick("Keine Offline-Gebiete. Zoome in der Online-Karte hinein und speichere den sichtbaren Bereich.",
-        "No offline areas yet. Zoom in on the online map and save the visible area.",
-        "Aucune zone hors ligne. Zoomez sur la carte en ligne et enregistrez la zone visible."),PAINT_BODY,6);
-    if(last_error==WORK_AREA)text(30,181,540,36,pick("Gebiet konnte nicht geöffnet werden.","Could not open this area.","Impossible d’ouvrir cette zone."),PAINT_BODY);
+    if(last_error==WORK_SAVED)text(30,181,540,36,pick("Gebiet konnte nicht geöffnet werden.","Could not open this area.","Impossible d’ouvrir cette zone."),PAINT_BODY);
     int row=0;
     for(int i=4*area_page;i<4*area_page+4;i++)if(areas[i].count) {
         int y=229+row++*100;
@@ -456,13 +466,11 @@ static void draw_downloads(void) {
         text(38,y+7,474,37,areas[i].name,PAINT_BODY);
         text(38,y+41,474,30,size_label,PAINT_SECONDARY);
         lumen_index_action("area",i,30,y,475,82);
-        char action[32];snprintf(action,sizeof(action),"delete:%d",i);
-        lumen_icon_action(action,522,y+17,IC_DELETE);
+        ui_paint_icon_button(522,y+17,IC_NEXT);
         lumen_list_divider(30,y+84,570);
     }
     int later=0;
     for(int i=4;i<AREA_SLOTS;i++)later|=areas[i].count!=0;
-    if(!count)lumen_button_action("open-map",30,706,540,54,pick("Karte öffnen","Open map","Ouvrir la carte"),1);
     if(later) {
         if(area_page)lumen_icon_action("prev-areas",225,724,IC_PREV);
         else lumen_icon_action("next-areas",330,724,IC_NEXT);
@@ -473,9 +481,9 @@ static void draw_downloads(void) {
 static void draw_info(void) {
     ui_paint_heading(pick("Kartendienste","Map services","Services de carte"),0);
     lumen_wrapped(30,148,540,265,pick(
-        "Online-Karte: OpenStreetMap. Ortsnamen werden an Photon geschickt, Routenkoordinaten an den FOSSGIS-Routingdienst. Offline-Gebiete werden als Straßendaten von Dresel Systems oder Private.coffee Overpass gespeichert.",
-        "Online map: OpenStreetMap. Place searches go to Photon and route coordinates go to FOSSGIS routing. Offline areas save street data from Dresel Systems or Private.coffee Overpass.",
-        "Carte en ligne : OpenStreetMap. Les recherches passent par Photon et les coordonnées d’itinéraire par FOSSGIS. Les zones hors ligne utilisent les données d’Overpass Dresel Systems ou Private.coffee."),PAINT_BODY,10);
+        "Online-Karte: OpenStreetMap. Ortsnamen werden an Photon geschickt, Routenkoordinaten an den FOSSGIS-Routingdienst.",
+        "Online map: OpenStreetMap. Place searches go to Photon and route coordinates go to FOSSGIS routing.",
+        "Carte en ligne : OpenStreetMap. Les recherches passent par Photon et les coordonnées d’itinéraire par FOSSGIS."),PAINT_BODY,10);
     lumen_wrapped(30,415,540,155,pick("Offline kannst du Straßen und Wege ansehen. Ortsuche und Routenplanung brauchen WLAN.",
         "Browse saved streets and paths offline. Place search and route planning need Wi-Fi.",
         "Consultez les routes et chemins enregistrés hors ligne. La recherche et les itinéraires nécessitent le Wi-Fi."),PAINT_BODY,6);
@@ -486,25 +494,42 @@ static void draw_info(void) {
     lumen_button_action("fix-map",30,717,540,54,pick("OpenStreetMap korrigieren","Fix the map on OpenStreetMap","Corriger la carte sur OpenStreetMap"),0);
 }
 static void draw(void) {
-    if(lumen_back)lumen_set_back_title(view==VIEW_DELETE ? pick("Offline-Gebiete","Offline areas","Zones hors ligne") :
-        view==VIEW_RESULTS && request_kind!=TEXT_SEARCH ? pick("Route planen","Plan a route","Préparer un itinéraire") : maps_name());
+    lumen_fullscreen=view==VIEW_MAP;
+    if(lumen_back)lumen_set_back_title(view==VIEW_RESULTS && request_kind!=TEXT_SEARCH ?
+        pick("Route planen","Plan a route","Préparer un itinéraire") : maps_name());
     if(view==VIEW_MAP)draw_map();
     else if(view==VIEW_RESULTS)draw_results();
     else if(view==VIEW_ROUTE)draw_route();
-    else if(view==VIEW_DOWNLOADS)draw_downloads();
+    else if(view==VIEW_SAVED)draw_saved();
     else if(view==VIEW_INFO)draw_info();
-    else if(view==VIEW_DELETE) {
-        ui_paint_heading(pick("Gebiet löschen?","Delete area?","Supprimer la zone ?"),0);
-        if(remove_slot>=0)text(30,167,540,50,areas[remove_slot].name,PAINT_BODY);
-        lumen_button_action("keep",30,297,246,52,pick("Behalten","Keep area","Conserver"),0);
-        lumen_button_action("confirm-delete",294,297,276,52,pick("Gebiet löschen","Delete area","Supprimer la zone"),1);
-    }
     if(worker)lumen_schedule(250);
     else if(pending)lumen_schedule(160);
 }
 static void search_input(int target) {
     lumen_request("input",target==TEXT_FROM ? pick("Start","Start","Départ") : target==TEXT_TO ?
         pick("Ziel","Destination","Arrivée") : pick("Ort suchen","Find a place","Trouver un lieu"),place_query[target-1],target);
+}
+static int map_back(void) {
+    if(map_pick){map_pick=0;stop();to_view(VIEW_ROUTE);return 1;}
+    if(offline>=0){area_close();ready=0;to_view(VIEW_SAVED);return 1;}
+    if(route_visible){route_visible=0;update_back();ready=0;load_map();return 1;}
+    lumen_open("lumen.home");
+    return 1;
+}
+static void choose_map_point(int x,int y) {
+    Point p;
+    if(ready) {
+        Bounds b=visible(&camera);double s=scale(&camera);
+        p=(Point){wrap(b.west+x/s),clampd(b.north+y/s,0,1)};
+    } else {
+        if(x<28 || x>572 || y<245 || y>517)return;
+        p=to_world((x-28)*360./544-180,90-(y-245)*180./272);
+    }
+    Place *selected=map_pick==TEXT_FROM ? &from : &to;
+    selected->point=p;
+    snprintf(selected->label,sizeof(selected->label),"%.5f, %.5f",to_lat(p.y),to_lon(p.x));
+    if(map_pick==TEXT_FROM)have_from=1;else have_to=1;
+    map_pick=0;stop();last_error=0;to_view(VIEW_ROUTE);
 }
 static int input(const Input *in) {
     if(in->kind==INPUT_OPEN){to_view(VIEW_MAP);if(!ready || map_needs_load)load_map();return 1;}
@@ -520,14 +545,11 @@ static int input(const Input *in) {
         return 1;
     }
     if(in->kind==INPUT_BACK) {
-        if(view==VIEW_DELETE){to_view(VIEW_DOWNLOADS);return 1;}
         if(view==VIEW_RESULTS && request_kind!=TEXT_SEARCH){stop();last_error=0;to_view(VIEW_ROUTE);return 1;}
         if(view!=VIEW_MAP) {
             stop();last_error=0;to_view(VIEW_MAP);if(!ready || map_needs_load)load_map();return 1;
         }
-        if(offline>=0){area_close();ready=0;to_view(VIEW_DOWNLOADS);return 1;}
-        if(route_visible){route_visible=0;update_back();ready=0;load_map();return 1;}
-        return 0;
+        return map_back();
     }
     if(in->kind==INPUT_TEXT) {
         if(in->x>=TEXT_SEARCH && in->x<=TEXT_TO) {
@@ -536,8 +558,7 @@ static int input(const Input *in) {
                 request_kind=in->x;places.count=0;
                 to_view(VIEW_RESULTS);start(WORK_SEARCH);
             }
-        } else if(in->x==TEXT_AREA && offline<0 && saved_slot>=0 && fits_area(visible(&camera)) &&
-                  lumen_string("text",area_title,sizeof(area_title)) && *area_title)start(WORK_AREA);
+        }
         return 1;
     }
     if(in->kind==INPUT_SELECT && in->x==PICK_MODE) {
@@ -548,9 +569,12 @@ static int input(const Input *in) {
         next_pan=in->x>=MAP_X && in->x<MAP_X+MAP_W && in->y>=MAP_Y && in->y<MAP_Y+MAP_H;
         return 0;
     }
-    if(in->kind==INPUT_CANCEL || in->kind==INPUT_TAP){next_pan=0;return 0;}
+    if(in->kind==INPUT_CANCEL || in->kind==INPUT_TAP){
+        if(in->kind==INPUT_TAP && next_pan && view==VIEW_MAP && map_pick)choose_map_point(in->x,in->y);
+        next_pan=0;return 1;
+    }
     if(in->kind==INPUT_MOVE)return 0; // E-ink: update only after the swipe.
-    if(in->kind==INPUT_SWIPE && next_pan && view==VIEW_MAP && job!=WORK_AREA) {
+    if(in->kind==INPUT_SWIPE && next_pan && view==VIEW_MAP && ready) {
         next_pan=0;
         Camera c=camera;double s=scale(&c);
         c.center.x-=clampd(in->dx,-MAP_W,MAP_W)/s;
@@ -561,13 +585,13 @@ static int input(const Input *in) {
     char id[64];
     if(!lumen_action(in,id,"clicked"))return 0;
     if(view==VIEW_MAP) {
-        if(job==WORK_AREA) { if(!strcmp(id,"cancel"))stop();return 1; }
+        if(!strcmp(id,"back-map"))return map_back();
         if(!strcmp(id,"search"))search_input(TEXT_SEARCH);
         else if(!strcmp(id,"route")){stop();last_error=0;to_view(VIEW_ROUTE);}
         else if(!strcmp(id,"info")){stop();to_view(VIEW_INFO);}
-        else if(!strcmp(id,"downloads")){stop();scan_areas();area_page=0;last_error=0;to_view(VIEW_DOWNLOADS);}
+        else if(!strcmp(id,"saved") && legacy_saved){stop();scan_areas();area_page=0;last_error=0;to_view(VIEW_SAVED);}
         else if(!strcmp(id,"clear-route")){route_visible=0;update_back();ready=0;load_map();}
-        else if(!strcmp(id,"online")){area_close();ready=0;update_back();load_map();}
+        else if(!strcmp(id,"fit-route") && route_visible){fit_route();load_map();}
         else if(!strcmp(id,"retry"))load_map();
         else if(!strcmp(id,"zoom-in") || !strcmp(id,"zoom-out")) {
             int z=camera.zoom+(!strcmp(id,"zoom-in")?1:-1),minimum=area ? area->head.view.zoom : 2;
@@ -575,25 +599,6 @@ static int input(const Input *in) {
                 Camera c=camera;c.zoom=z;set_camera(c);
                 if(offline<0)save_camera();
                 load_map();
-            }
-        } else if(!strcmp(id,"download")) {
-            if(ready && map_needs_load && (pending || !map_sequence))lumen_request("notify","",pick(
-                "Warte, bis die neue Kartenansicht geladen ist.","Wait for the new map view before saving.",
-                "Attendez la nouvelle vue avant d’enregistrer."),0);
-            else if(!fits_area(visible(&camera)))lumen_request("notify","",pick(
-                "Zoome weiter hinein, um dieses Gebiet zu speichern.","Zoom in further to save this area.",
-                "Zoomez davantage pour enregistrer cette zone."),0);
-            else {
-                scan_areas();saved_slot=-1;
-                for(int i=0;i<AREA_SLOTS;i++)if(!areas[i].count){saved_slot=i;break;}
-                if(saved_slot<0)lumen_request("notify","",pick("Lösche zuerst ein Offline-Gebiet.",
-                    "Delete an existing offline area first.","Supprimez d’abord une zone hors ligne."),0);
-                else {
-                    char suggested[96];
-                    if(*label)snprintf(suggested,sizeof(suggested),"%.90s",label);
-                    else snprintf(suggested,sizeof(suggested),"%.4f, %.4f",to_lat(camera.center.y),to_lon(camera.center.x));
-                    lumen_request("input",pick("Offline-Gebiet benennen","Name offline area","Nommer la zone"),suggested,TEXT_AREA);
-                }
             }
         }
         return 1;
@@ -624,7 +629,11 @@ static int input(const Input *in) {
         }
         if(!strcmp(id,"from"))search_input(TEXT_FROM);
         else if(!strcmp(id,"to"))search_input(TEXT_TO);
-        else if(!strcmp(id,"use-map")) {
+        else if(!strcmp(id,"pick-from") || !strcmp(id,"pick-to")) {
+            map_pick=!strcmp(id,"pick-from") ? TEXT_FROM : TEXT_TO;
+            to_view(VIEW_MAP);
+            if(!ready || map_needs_load)load_map();
+        } else if(!strcmp(id,"use-map")) {
             from.point=pinned ? pin : camera.center;have_from=1;last_error=0;
             snprintf(from.label,sizeof(from.label),"%s",pinned && *label ? label : pinned ?
                 pick("Kartenmarkierung","Map pin","Repère") : pick("Kartenmitte","Map center","Centre de la carte"));
@@ -638,32 +647,15 @@ static int input(const Input *in) {
         } else if(!strcmp(id,"plan") && have_from && have_to) {
             struct timespec now;clock_gettime(CLOCK_MONOTONIC,&now);
             int64_t ms=(int64_t)now.tv_sec*1000+now.tv_nsec/1000000;
-            if(!last_route || ms-last_route>=1000){last_route=ms;start(WORK_ROUTE);}
+            if(!last_route || ms-last_route>=1000){last_route=ms;route_problem=ROUTE_NETWORK;start(WORK_ROUTE);}
         }
         return 1;
     }
-    if(view==VIEW_DOWNLOADS) {
-        if(!strcmp(id,"open-map")){to_view(VIEW_MAP);if(!ready || map_needs_load)load_map();return 1;}
+    if(view==VIEW_SAVED) {
         if(!strcmp(id,"prev-areas"))area_page=0;
         else if(!strcmp(id,"next-areas"))area_page=1;
         int i=lumen_action_index(id,"area",AREA_SLOTS);
         if(i>=0)area_open(i);
-        i=lumen_action_index(id,"delete",AREA_SLOTS);
-        if(i>=0 && areas[i].count){remove_slot=i;to_view(VIEW_DELETE);}
-        return 1;
-    }
-    if(view==VIEW_DELETE) {
-        if(!strcmp(id,"confirm-delete") && remove_slot>=0 && remove_slot<AREA_SLOTS) {
-            char name[40];area_leaf(name,remove_slot);
-            if(lumen_storage_delete(name)) {
-                if(offline==remove_slot){area_close();ready=0;}
-                scan_areas();
-                int later=0;
-                for(int i=4;i<AREA_SLOTS;i++)later|=areas[i].count!=0;
-                if(!later)area_page=0;
-            } else last_error=WORK_AREA;
-            to_view(VIEW_DOWNLOADS);
-        } else if(!strcmp(id,"keep"))to_view(VIEW_DOWNLOADS);
         return 1;
     }
     if(view==VIEW_INFO && !strcmp(id,"copyright")) {

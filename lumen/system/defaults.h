@@ -13,7 +13,7 @@
     [OPT_WIFI] = 1, \
     [OPT_INVERT] = 0, \
     [OPT_SWIPE] = 1, \
-    [OPT_TAP] = 0, \
+    [OPT_TAP] = READER_TAP_EQUAL, \
     [OPT_RESUME] = 0, \
     [OPT_LOCK] = 0, \
     [OPT_PORT] = 8080, \

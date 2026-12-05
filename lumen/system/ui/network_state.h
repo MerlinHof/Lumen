@@ -13,6 +13,10 @@ static struct {
     char target[129],reason[192];
 } wifi_join={.fd=-1};
 
+static void wifi_status_changed(int connected) {
+    device_wifi_status_hint(connected);
+    status_ui.status_time=0;
+}
 static void wifi_join_poll(void) {
     if(wifi_join.child<=0)return;
     int status;
@@ -26,6 +30,7 @@ static void wifi_join_poll(void) {
     int success=done>0 && WIFEXITED(status) && !WEXITSTATUS(status);
     wifi_join.state=success ? 2 : 3;
     if(success) {
+        wifi_status_changed(1);
         snprintf(wifi_ui.ssid,sizeof(wifi_ui.ssid),"%s",wifi_join.target);
         for(int i=0;i<wifi_count;i++)
             if(!strcmp(wifi_networks[i].ssid,wifi_join.target))wifi_networks[i].saved=1;
@@ -40,7 +45,7 @@ static int wifi_join_start(int index,const char *password) {
         wifi_join.state=ok ? 2 : 3;
         snprintf(wifi_join.reason,sizeof(wifi_join.reason),"%s",ok ? "" : network_error());
         network_status(wifi_ui.ssid,sizeof(wifi_ui.ssid));
-        if(ok){network_results();status_ui.status_time=0;}
+        if(ok){network_results();wifi_status_changed(1);}
         return 1;
     }
     int channel[2];

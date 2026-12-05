@@ -159,21 +159,6 @@ int main(void) {
     }
     picture("todo");
     assert(strstr(app_process_frame(),"Water the herbs"));
-    activate_app(app_package_find("lumen.city"));
-    app_process_open(active_app());
-    const char *city_actions[]={"cell:43","cell:44","cell:45","cell:46","cell:34","cell:24","cell:54",
-        "tool:1","cell:31","cell:33","cell:52","tool:2","cell:35","tool:3","cell:47",
-        "tool:4","cell:56","tool:5","cell:53","budget"};
-    for(size_t i=0;i<sizeof(city_actions)/sizeof(*city_actions);i++) {
-        char event[160];
-        snprintf(event,sizeof(event),"{\"event\":\"component\",\"id\":\"%s\",\"gesture\":\"clicked\"}",city_actions[i]);
-        assert(app_process_send(event));
-    }
-    assert(app_process_send("{\"event\":\"component\",\"id\":\"tax\",\"gesture\":\"selected\",\"text\":\"0\"}"));
-    assert(app_process_send("{\"event\":\"back\"}"));
-    for(int i=0;i<2;i++)assert(app_process_send("{\"event\":\"component\",\"id\":\"advance\",\"gesture\":\"clicked\"}"));
-    picture("city");
-    assert(strstr(app_process_frame(),"Month 3") && strstr(app_process_frame(),"Power"));
     activate_app(app_package_find("lumen.openai"));
     picture("chat");
     activate_app(app_package_find("lumen.settings"));
