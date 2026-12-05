@@ -3,7 +3,7 @@
   "api": 2,
   "id": "lumen.adventures",
   "name": "Ink Adventures",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "native_dependencies": [
     "quickjs",
     "stb_image"
@@ -24,7 +24,19 @@
     "assets/catalog/the-intercept-cover.png",
     "assets/catalog/the-intercept-LICENSE.txt",
     "assets/catalog/dark-aisle-LICENSE.txt",
-    "assets/catalog/README.md"
+    "assets/catalog/README.md",
+    "assets/catalog/innkeeper.json",
+    "assets/catalog/innkeeper-LICENSE.txt",
+    "assets/catalog/dream-on.json",
+    "assets/catalog/dream-on-LICENSE.txt",
+    "assets/catalog/antiu.json",
+    "assets/catalog/antiu-LICENSE.txt",
+    "assets/catalog/station-7.json",
+    "assets/catalog/station-7-LICENSE.txt",
+    "assets/catalog/cold-case.json",
+    "assets/catalog/cold-case-LICENSE.txt",
+    "assets/catalog/cold-case-title-screen.png",
+    "assets/catalog/cold-case-end-screen.png"
   ],
   "entry": "app",
   "surfaces": [
@@ -32,7 +44,7 @@
   ],
   "story_inbox": true,
   "launcher": {
-    "order": 37,
+    "order": 133,
     "visible": true
   }
 }

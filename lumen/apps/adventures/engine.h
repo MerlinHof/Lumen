@@ -17,6 +17,8 @@ typedef struct {
 static JSRuntime *ink_rt;
 static JSContext *ink_ctx;
 static int64_t ink_deadline;
+enum { INK_OK, INK_ENGINE, INK_FORMAT, INK_STORY };
+static int ink_failure;
 static int64_t ink_now(void) {
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC,&t);
@@ -33,14 +35,14 @@ static void ink_close(void) {
 }
 static JSValue ink_call(const char *method,int argc,JSValue *args) {
     JSValue global=JS_GetGlobalObject(ink_ctx),function=JS_GetPropertyStr(ink_ctx,global,method);
-    ink_deadline=ink_now()+350;
+    ink_deadline=ink_now()+2000;
     JSValue answer=JS_Call(ink_ctx,function,JS_UNDEFINED,argc,args);
     JS_FreeValue(ink_ctx,function);
     JS_FreeValue(ink_ctx,global);
     return answer;
 }
 static int ink_eval(const char *source,size_t bytes,const char *name) {
-    ink_deadline=ink_now()+450;
+    ink_deadline=ink_now()+2500;
     JSValue result=JS_Eval(ink_ctx,source,bytes,name,JS_EVAL_TYPE_GLOBAL);
     int ok=!JS_IsException(result);
     JS_FreeValue(ink_ctx,result);
@@ -68,10 +70,12 @@ static int ink_start(const char *story,size_t bytes,const char *state) {
           " if(line.length>2000)throw Error('Ink line too long');text+=line;tags(story.currentTags);}"
           "const more=story.canContinue;"
           "const choices=more?[]:story.currentChoices.map(c=>c.text);"
-          "return {text,art,title,more,choices,complete:!more&&!choices.length};"
+          "function plain(s){return s.replace(/<br ?\\/?>/gi,'\\n').replace(/<\\/?(?:i|strong)>/gi,'');}"
+          "return {text:plain(text),art,title,more,choices:choices.map(plain),complete:!more&&!choices.length};"
         "}\n"
         "function inkSave(){return story.state.ToJson();}";
     ink_close();
+    ink_failure=INK_ENGINE;
     ink_rt=JS_NewRuntime();
     if(!ink_rt)return 0;
     JS_SetMemoryLimit(ink_rt,14*1024*1024);
@@ -89,10 +93,11 @@ static int ink_start(const char *story,size_t bytes,const char *state) {
     free(js);
     if(ok && bytes>=3 && !memcmp(story,"\xef\xbb\xbf",3)){story+=3;bytes-=3;}
     if(ok) {
-        ink_deadline=ink_now()+350;
+        ink_deadline=ink_now()+2000;
         JSValue value=JS_ParseJSON(ink_ctx,story,bytes,"story.json");
-        if(JS_IsException(value))ok=0;
+        if(JS_IsException(value)){ink_failure=INK_FORMAT;ok=0;}
         else {
+            ink_failure=INK_STORY;
             JSValue args[2]={value,JS_NewString(ink_ctx,state ? state : "")};
             JSValue reply=ink_call("inkOpen",2,args);
             ok=!JS_IsException(reply) && JS_ToBool(ink_ctx,reply)>0;
@@ -102,6 +107,7 @@ static int ink_start(const char *story,size_t bytes,const char *state) {
         JS_FreeValue(ink_ctx,value);
     }
     if(!ok)ink_close();
+    else ink_failure=INK_OK;
     return ok;
 }
 static int ink_copy(JSValue value,char *out,size_t cap,int truncate) {

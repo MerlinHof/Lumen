@@ -164,7 +164,7 @@ int main(int argc, char **argv) {
         int kept=system_update_keep();
         if(kept) {
             unlink("/mnt/us/lumen/.update/system-starting");
-            app_packages_seed();
+            ui_refresh_launcher_after_seed(app_packages_seed());
             ui_prepare_home();
         }
     }

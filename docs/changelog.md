@@ -1,5 +1,9 @@
 # Changelog
 
+## 9.3.7 beta
+
+- [Device fixes for Reader, Home, Maps and Ink Adventures](releases/9.3.7.md).
+
 ## 9.3.6 beta
 
 - [Maps, Ink Adventures, Reader and system refinements](releases/9.3.6.md).

@@ -91,6 +91,14 @@ def run(http=False,native_only=False):
     binary=compile_test('fresh-settings','tools/tests/test_fresh_settings.c');subprocess.run([str(binary)],check=True)
     check_book_details()
     check_reader_spacing()
+    tap_zones=compile_test('reader-tap-zones','tools/tests/test_reader_tap_zones.c',True)
+    with tempfile.TemporaryDirectory(dir=OUT) as directory:
+        packages=Path(directory)/'app-packages'
+        packages.mkdir()
+        for key in ('lumen.home','lumen.reader','lumen.status-bar'):
+            filename=key+'.lumen-app'
+            (packages/filename).symlink_to(ROOT/'build/apps/host'/key/filename)
+        subprocess.run([str(tap_zones),directory],check=True)
     binary=compile_test('virtual-hardware','tools/tests/test_virtual_hardware.c');subprocess.run([str(binary)],check=True)
     sdk=OUT/'sdk'
     subprocess.run(['clang','-O1','-g','-fsanitize=address,undefined','tools/tests/test_sdk.c','-o',str(sdk)],check=True)

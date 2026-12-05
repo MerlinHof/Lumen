@@ -221,8 +221,7 @@ int main(int argc, char **argv) {
     test_editor_feedback();
     test_selection_contrast();
     assert(atomic_write("build/tests/test-data/photo-default-seeded","1",1));
-    /* Mimic an existing installation with the retired executable and personal
-       data. The migration removes only the old package, not its appdata. */
+    /* Only the explicitly purged app loses private saves, and only after Keep. */
     assert(package_mkdirs("build/tests/apps/lumen.transfer"));
     assert(package_mkdirs("build/tests/appdata/lumen.transfer"));
     assert(atomic_write("build/tests/apps/lumen.transfer/app","obsolete",8));
@@ -232,13 +231,29 @@ int main(int argc, char **argv) {
     assert(package_mkdirs("build/tests/app-packages"));
     assert(atomic_write("build/tests/apps/lumen.city/app","obsolete",8));
     assert(atomic_write("build/tests/app-packages/lumen.city.lumen-app","obsolete",8));
-    assert(atomic_write("build/tests/appdata/lumen.city/city-v3","town",4));
+    assert(atomic_write("build/tests/appdata/lumen.city/city-v3.bin","town",4));
+    assert(package_mkdirs("build/tests/test-data/app-state/lumen.city"));
+    assert(atomic_write("build/tests/test-data/app-state/lumen.city/city-v1.bin","town",4));
+    assert(package_mkdirs("build/tests/apps/.previous-lumen.city"));
+    assert(atomic_write("build/tests/apps/.deleted-lumen.city","1",1));
+    assert(!symlink("../lumen.transfer", "build/tests/appdata/lumen.city/symlink"));
+    assert(package_mkdirs("build/tests/.update"));
+    assert(atomic_write("build/tests/.update/system-trial","1",1));
+    app_packages_seed();
+    assert(!access("build/tests/appdata/lumen.city/city-v3.bin",F_OK));
+    assert(!access("build/tests/test-data/app-state/lumen.city/city-v1.bin",F_OK));
+    assert(!access("build/tests/apps/lumen.city/app",F_OK));
+    assert(!unlink("build/tests/.update/system-trial"));
     app_packages_seed();
 
     assert(app_package_find("lumen.city")<0);
     assert(access("build/tests/apps/lumen.city",F_OK)!=0);
     assert(access("build/tests/app-packages/lumen.city.lumen-app",F_OK)!=0);
-    assert(access("build/tests/appdata/lumen.city/city-v3",F_OK)==0);
+    assert(access("build/tests/appdata/lumen.city",F_OK)!=0);
+    assert(access("build/tests/test-data/app-state/lumen.city",F_OK)!=0);
+    assert(access("build/tests/apps/.previous-lumen.city",F_OK)!=0);
+    assert(access("build/tests/apps/.deleted-lumen.city",F_OK)!=0);
+    assert(!access("build/tests/appdata/lumen.transfer/state",F_OK));
     assert(rmdir("build/tests/app-packages")==0);
     ui_init();
     assert(access("build/tests/apps/lumen.transfer",F_OK)!=0);
@@ -1155,11 +1170,47 @@ int main(int argc, char **argv) {
     Input network_event={.kind=INPUT_NETWORK};
     assert(ui_input(&network_event)==0);
     unlink(restart_path);
+    /* Maps fills the content area, not the status bar; use real Back navigation. */
+    assert(activate_app(startup_app()));
+    AppIntent maps_intent={.app=app_package_find("lumen.maps"),.kind=INTENT_OPEN};
+    assert(app_send(&maps_intent));settle_app();ui_draw();
+    assert(active_app()==maps_intent.app && !package_fullscreen);
+    assert(!strcmp(status_navigation_title(),tr("Startseite")));
+    tap_component17("route");
+    assert(app_has_back());
+    tap17(20,25);
+    assert(active_app()==maps_intent.app);
+    assert(!strcmp(status_navigation_title(),tr("Startseite")));
+    tap17(20,25);
+    assert(active_app()==startup_app());
+    puts("PASS Maps uses the regular status bar, route Back, and Home Back.");
     /* Model upgrading an existing Kindle, then reordering and restarting. */
     const char *home_order_root=data_root;
     char order_profile[]="/tmp/lumen-home-order-XXXXXX";
     assert(mkdtemp(order_profile));
-    data_root=order_profile;
+    char order_data[2048],trial_dir[2048],trial_file[2048];
+    snprintf(order_data,sizeof(order_data),"%s/data",order_profile);
+    snprintf(trial_dir,sizeof(trial_dir),"%s/.update",order_profile);
+    snprintf(trial_file,sizeof(trial_file),"%s/.update/system-trial",order_profile);
+    assert(!mkdir(order_data,0700) && !mkdir(trial_dir,0700));
+    const int tetris_id=app_package_find("lumen.tetris");
+    assert(tetris_id>=0 && app_package_launcher_order(tetris_id)==137);
+    const char *tetris_manifest="build/tests/apps/lumen.tetris/manifest.json";
+    char stale[65536];
+    FILE *installed_manifest=fopen(tetris_manifest,"rb");
+    assert(installed_manifest);
+    size_t stale_size=fread(stale,1,sizeof(stale)-1,installed_manifest);
+    assert(!ferror(installed_manifest) && feof(installed_manifest));fclose(installed_manifest);
+    stale[stale_size]=0;
+    char *stale_order=strstr(stale,"\"order\": 137"),*stale_version=strstr(stale,"\"version\": \"1.0.5\"");
+    assert(stale_order && stale_version);
+    memcpy(stale_order+9," 37",3);
+    memcpy(stale_version+12,"1.0.4",5);
+    assert(atomic_write(tetris_manifest,stale,stale_size));
+    app_packages_scan();
+    assert(app_package_launcher_order(tetris_id)==37);
+    assert(!strcmp(app_package_version(tetris_id),"1.0.4"));
+    data_root=order_data;
     int library_id=app_package_find("lumen.library"),calc_id=app_package_find("lumen.calculator"),
         notes_id=app_package_find("lumen.notes"),keyboard_id=app_package_find("lumen.keyboard");
     char order_path[2048],revision_path[2048];
@@ -1168,18 +1219,47 @@ int main(int argc, char **argv) {
     assert(!launcher_order_revision_current());
     const char previous[]="1 lumen.calculator\n1 lumen.library\n0 lumen.notes\n1 lumen.keyboard\n";
     assert(atomic_write(order_path,previous,sizeof(previous)-1));
-    launcher_preferences_load();
+    /* Revision 2 was already written by the previous beta. Neither trial nor
+       a failed package seed should consume the next one-time migration. */
+    assert(atomic_write(revision_path,"2\n",2));
+    assert(atomic_write(trial_file,"1",1));
+    launcher_preferences_load(1);
+    assert(!launcher_order_revision_current() && launcher_order[0]==calc_id && !launcher_visible[notes_id]);
+    assert(system_update_keep() && !system_update_trial());
+    ui_refresh_launcher_after_seed(0);
+    assert(!launcher_order_revision_current() && launcher_order[0]==calc_id);
+    data_root=home_order_root;
+    const int seed_ready=app_packages_seed();
+    assert(seed_ready && app_package_launcher_order(tetris_id)==137);
+    data_root=order_data;
+    ui_refresh_launcher_after_seed(seed_ready);
     assert(launcher_order_revision_current());
+    const char *front_order[]={"lumen.library","lumen.calculator","lumen.notes","lumen.calendar",
+        "lumen.clock","lumen.todo","lumen.settings","lumen.weather","lumen.store","lumen.insights",
+        "lumen.home-assistant","lumen.wikipedia"};
+    int manage_order[APP_LIMIT],visible_order[APP_LIMIT];
+    assert(launcher_manage_indices(manage_order)>12);
+    for(int i=0;i<12;i++)
+        assert(!strcmp(app_package_key(launcher_order[manage_order[i]]),front_order[i]));
+    int visible_count=v1_visible(visible_order);
+    const char *games[]={"lumen.adventures","lumen.braintrain","lumen.minesweeper","lumen.hangman",
+        "lumen.tetris","lumen.snake","lumen.chess","lumen.tic-tac-toe","lumen.2048","lumen.solitaire",
+        "lumen.sudoku","lumen.wordle","lumen.nonograms","lumen.hex","lumen.bingo","lumen.connect-four",
+        "lumen.knights-tour","lumen.sokoban","lumen.maze","lumen.crossword","lumen.sliding-puzzle","lumen.frog-solitaire"};
+    const int game_count=sizeof(games)/sizeof(*games);
+    assert(visible_count>game_count);
+    for(int i=0;i<game_count;i++)
+        assert(!strcmp(app_package_key(visible_order[visible_count-game_count+i]),games[i]));
     assert(launcher_order[0]==library_id && launcher_order[1]==calc_id && launcher_order[2]==notes_id);
     assert(!launcher_visible[notes_id] && !launcher_visible[keyboard_id]);
     int manual[]={calc_id,library_id};
     launcher_apply(manual,2);
     assert(launcher_save());
-    launcher_preferences_load();
+    launcher_preferences_load(1);
     assert(launcher_order[0]==calc_id && launcher_order[1]==library_id && !launcher_visible[notes_id]);
     /* Stamp a fresh installation too, before it creates any manually saved order. */
     assert(!unlink(revision_path) && !unlink(order_path));
-    launcher_preferences_load();
+    launcher_preferences_load(1);
     assert(launcher_order_revision_current() && access(order_path,F_OK));
     assert(launcher_order[0]==library_id && launcher_visible[notes_id]);
     assert(!unlink(revision_path));
@@ -1190,14 +1270,15 @@ int main(int argc, char **argv) {
         legacy[OLD_BUILTIN_COUNT+i]=id>=0 && id!=notes_id && app_package_launcher_visible(id);
     }
     assert(app_state_save("launcher-36.bin",legacy,sizeof(legacy)));
-    launcher_preferences_load();
+    launcher_preferences_load(1);
     assert(launcher_order_revision_current() && launcher_order[0]==library_id);
     assert(!launcher_visible[notes_id]);
     char legacy_path[2048];
     local_path(legacy_path,sizeof(legacy_path),"launcher-36.bin");
-    assert(!unlink(legacy_path) && !unlink(revision_path) && !unlink(order_path) && !rmdir(order_profile));
+    assert(!unlink(legacy_path) && !unlink(revision_path) && !unlink(order_path));
+    assert(!rmdir(trial_dir) && !rmdir(order_data) && !rmdir(order_profile));
     data_root=home_order_root;
-    launcher_preferences_load();
+    launcher_preferences_load(1);
     puts("PASS Home resets an existing order to manifest defaults once and preserves visibility and later changes.");
     puts("PASS delayed game ticks, lossless four-turn photo rotation and shared Markdown emphasis.");
     ui_close();

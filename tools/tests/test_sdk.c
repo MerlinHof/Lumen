@@ -1,4 +1,18 @@
+#include <errno.h>
+#include <sys/stat.h>
+#include <unistd.h>
+static int fixture_dir_sync_error,fixture_file_sync_error;
+static int fixture_fsync(int fd) {
+    struct stat status;
+    if(!fstat(fd,&status)) {
+        int failure=S_ISDIR(status.st_mode) ? fixture_dir_sync_error : fixture_file_sync_error;
+        if(failure){errno=failure;return -1;}
+    }
+    return fsync(fd);
+}
+#define fsync fixture_fsync
 #include "../sdk/lumen_app.h"
+#undef fsync
 #include "../sdk/lumen_http.h"
 #include <assert.h>
 #include <stdio.h>
@@ -24,6 +38,8 @@ static void check_http(const char *directory) {
           " */dns) exit 6;;\n"
           " */tls) exit 60;;\n"
           " */server) exit 22;;\n"
+          " */client) exit 127;;\n"
+          " */errors) case \"$*\" in *--fail*) exit 22;; *--write-out*) exit 2;; *) printf %s 'error';; esac;;\n"
           " */redirect) exit 47;;\n"
           " */upgrade) printf %s https://fixture.invalid/upgrade;;\n"
           " */other-host) printf %s https://other.invalid/other-host;;\n"
@@ -44,6 +60,11 @@ static void check_http(const char *directory) {
     assert(lumen_http_text_result((LumenHttpRequest){.url="https://fixture.invalid/dns"},text,sizeof(text))==LUMEN_HTTP_DNS);
     assert(lumen_http_text_result((LumenHttpRequest){.url="https://fixture.invalid/tls"},text,sizeof(text))==LUMEN_HTTP_TLS);
     assert(lumen_http_text_result((LumenHttpRequest){.url="https://fixture.invalid/server"},text,sizeof(text))==LUMEN_HTTP_SERVER);
+    assert(lumen_http_text_result((LumenHttpRequest){.url="https://fixture.invalid/client"},text,sizeof(text))==LUMEN_HTTP_CLIENT);
+    LumenHttpRequest api={.url="https://fixture.invalid/errors"};
+    assert(lumen_http_text_result(api,text,sizeof(text))==LUMEN_HTTP_SERVER);
+    api.accept_http_errors=1;
+    assert(lumen_http_text_result(api,text,sizeof(text))==LUMEN_HTTP_OK && !strcmp(text,"error"));
     assert(lumen_http_text_result((LumenHttpRequest){.url="https://fixture.invalid/redirect",.redirects=1},text,sizeof(text))==LUMEN_HTTP_REDIRECT_LIMIT);
     assert(lumen_http_same_host_tls("http://fixture.invalid/upgrade"));
     assert(!lumen_http_same_host_tls("http://fixture.invalid/other-host"));
@@ -121,6 +142,20 @@ int main(int argc,char **argv) {
     assert(lumen_storage_delete("documents/notes/one.txt"));
     assert(!lumen_storage_exists("documents/notes/one.txt"));
     assert(lumen_storage_list("documents/notes",check_entry,&count) && count==1);
+    fixture_dir_sync_error=EINVAL; /* USB user storage with no directory fsync */
+    assert(lumen_storage_write("legacy-store/inbox/story.json","hello",5));
+    assert(lumen_storage_read("legacy-store/inbox/story.json",output,sizeof(output),&size));
+    assert(size==5 && !memcmp(output,"hello",5));
+    assert(lumen_storage_mkdir("legacy-store/progress"));
+    assert(lumen_storage_delete("legacy-store/inbox/story.json"));
+    fixture_dir_sync_error=EIO;
+    assert(!lumen_storage_write("legacy-store/new-dir/rejected.txt","x",1));
+    fixture_dir_sync_error=0;
+    fixture_file_sync_error=EIO;
+    assert(!lumen_storage_write("legacy-store/file-error","x",1));
+    assert(!lumen_storage_exists("legacy-store/file-error"));
+    fixture_file_sync_error=0;
+    puts("PASS user-store directory flush fallback; real directory and file I/O errors are not ignored.");
     check_http(argv[1]);
     check_registered_state();
     puts("PASS SDK JSON structure, Unicode, nested storage and traversal rejection.");

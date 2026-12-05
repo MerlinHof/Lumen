@@ -19,3 +19,20 @@ Pass each UTF-8 source to `new Compiler(source).Compile().ToJson()`, save the
 UTF-8 result unchanged, and run `python3 tools/tests/test_adventures.py`.
 Only admit works with clear distribution permission and verify an actual
 opening, branching choice, and saved resume through the packaged app.
+
+More author-published stories (MIT; only the narrative and explicitly listed art are vendored):
+
+- **It Is An Innkeeper**: [IFcoltransG/innkeeper@4faa001bc6](https://github.com/IFcoltransG/innkeeper/tree/4faa001bc656f52787740ceaa06243fe2f28035e), `story.ink`; MIT `LICENSE.md`; compile-time includes (not separately bundled): characters.ink, relations.ink, generic.ink; vendored SHA-256 `7d060b14b56c262ebbcfcb4b232743c02768162c35a816d3f808e4161ed1c853`.
+
+- **Dream On**: [bobon4uto/dream_on@1dca195c4d](https://github.com/bobon4uto/dream_on/tree/1dca195c4d041fc255228ca8c43a6e609ab454d5), `story.ink`; MIT `LICENSE`; vendored SHA-256 `bc74abfe2e93637f8f0a46041fd5172082294e2b9194237bfc9a55f28f662cfc`.
+
+- **Contra la letra veintidós**: [JumpyLetro/antiu@da7496119f](https://github.com/JumpyLetro/antiu/tree/da7496119fd5dd02c7c050535981b7b7ce67ba5f), `antiu.ink`; MIT `LICENSE`; vendored SHA-256 `27ffae75885f5dbc892ebe9a45badbac32684d7f49e7df80ba08baecbd9dcff6`.
+
+- **Последний кислород**: [ttopnikovroma-rgb/station-7-scenario@734300174f](https://github.com/ttopnikovroma-rgb/station-7-scenario/tree/734300174f4631d0ac43e56a33fd6866c708979d), `main.ink`; MIT `LICENSE`; vendored SHA-256 `7e26802f13c15be30858e72e27b95a06c44f545c6b3085588603f2839de2f11a`.
+
+- **Cold Case**: [olafmoriarty/nokia-jam-6@14a4bd3cfa](https://github.com/olafmoriarty/nokia-jam-6/tree/14a4bd3cfaa42c9f4379d9bdbd9f18043d98c4b7), `src/ink/cold-case-json.json`; MIT `LICENSE`; vendored SHA-256 `ad81636967d22b9cce781554ffe924e933682c89f050a1cf2596618167ba54e5`.
+
+Cold Case uses the author’s title/end assets from the pinned source. Its two custom web image tags were mapped to native image tags. The remaining added stories are text editions (no webpage code, music or additional assets).
+
+For the Innkeeper build, strip any source UTF-8 BOMs and resolve the three
+relative includes with the compiler’s `JsonFileHandler`.

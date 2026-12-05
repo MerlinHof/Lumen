@@ -4,7 +4,7 @@
 #define LUMEN_JSON_IMPLEMENTATION
 #include "lumen_json.h"
 
-static const char agent[]="LUMEN Maps/1.2.0 (https://github.com/MerlinHof/Lumen)";
+static const char agent[]="LUMEN Maps/1.3.0 (https://github.com/MerlinHof/Lumen)";
 static const char *profiles[]={"car","bike","foot"};
 int map_decode_tile(const unsigned char *png,int size,unsigned char *gray);
 
@@ -79,8 +79,8 @@ static void compose_tile(unsigned char *frame,const unsigned char *bytes,
     int top=dy<0 ? 0 : dy,bottom=(dy+TILE>MAP_H ? MAP_H : dy+TILE);
     for(int y=top;y<bottom;y++)for(int x=left;x<right;x++) {
         int gray=bytes[(y-dy)*TILE+x-dx];
-        frame[y*MAP_W+x]=(unsigned char)(gray<=35 ? 0 : gray<160 ? (gray-35)*112/125 :
-                            gray<240 ? 112+(gray-160)*143/80 : 255);
+        frame[y*MAP_W+x]=(unsigned char)(gray<=78 ? 0 : gray<177 ? (gray-78)*116/99 :
+                            gray<226 ? 116+(gray-177)*139/49 : 255);
     }
 }
 typedef int (*RasterPublish)(const unsigned char *,int,int);
@@ -224,43 +224,66 @@ static int route_line(const char *text,Route *out) {
     }
     return out->count>=2;
 }
-static int route_request(Point a,Point b,int mode,Route *out) {
+static int route_problem_for(LumenHttpResult transfer) {
+    switch(transfer) {
+    case LUMEN_HTTP_DNS:return ROUTE_DNS;
+    case LUMEN_HTTP_TLS:return ROUTE_TLS;
+    case LUMEN_HTTP_TIMEOUT:return ROUTE_TIMEOUT;
+    case LUMEN_HTTP_SERVER:return ROUTE_SERVER;
+    case LUMEN_HTTP_CLIENT:return ROUTE_CLIENT;
+    case LUMEN_HTTP_TOO_LARGE:return ROUTE_SIZE;
+    case LUMEN_HTTP_BAD_TEXT:return ROUTE_FORMAT;
+    case LUMEN_HTTP_IO:return ROUTE_STORAGE;
+    default:return ROUTE_NETWORK;
+    }
+}
+static size_t route_packet_size(const Route *route) {
+    return offsetof(Route,points)+(size_t)route->count*sizeof(Point);
+}
+static void route_request(Point a,Point b,int mode,Route *out) {
     memset(out,0,sizeof(*out));
-    out->problem=ROUTE_NETWORK;
-    char url[430],final[430];
+    out->problem=ROUTE_STORAGE;
+    if(mode<0 || mode>=3)return;
+    char url[430];
     snprintf(url,sizeof(url),"https://routing.openstreetmap.de/routed-%s/route/v1/driving/%.6f,%.6f;%.6f,%.6f?overview=simplified&geometries=polyline6&steps=false&generate_hints=false",
              profiles[mode],to_lon(a.x),to_lat(a.y),to_lon(b.x),to_lat(b.y));
     size_t capacity=164*1024;
     char *body=malloc(capacity);
-    JsonToken tokens[320];Json j;
-    int status=0;
-    if(body && lumen_http_page_status((LumenHttpRequest){.url=url,.timeout=20,.connect_timeout=6,
-        .compressed=1,.user_agent=agent},body,capacity,final,sizeof(final),&status)==LUMEN_HTTP_OK &&
-        json_parse(&j,body,tokens,sizeof(tokens)/sizeof(*tokens))) {
-        char code[32];
-        json_string(&j,json_get(&j,0,"code"),code,sizeof(code));
-        if(!strcmp(code,"NoRoute") || !strcmp(code,"NoSegment"))out->problem=ROUTE_NO_PATH;
-        else if(status==200 && !strcmp(code,"Ok")) {
-            out->problem=ROUTE_FORMAT;
-            int record=json_at(&j,json_get(&j,0,"routes"),0);
-            int geometry=json_get(&j,record,"geometry");
-            double distance=json_number(&j,json_get(&j,record,"distance"));
-            double seconds=json_number(&j,json_get(&j,record,"duration"));
-            if(geometry>=0 && j.tokens[geometry].type=='"' &&
-               distance>=0 && distance<=50000000 && seconds>=0 && seconds<=100*86400) {
-                size_t length=(size_t)(j.tokens[geometry].end-j.tokens[geometry].start)+1;
-                char *line=malloc(length);
-                if(line) {
-                    json_string(&j,geometry,line,(int)length);
-                    if(route_line(line,out)) {
-                        out->distance=distance;out->seconds=seconds;out->problem=ROUTE_OK;
-                    }
-                    free(line);
+    if(!body)return;
+    // Use a simple HTTPS GET with neither curl's --compressed option nor
+    // a --write-out trailer. Parse the API's own status even on HTTP 4xx.
+    // These optional curl features are not required on older firmware.
+    LumenHttpResult transfer=lumen_http_text_result((LumenHttpRequest){
+        .url=url,.timeout=28,.connect_timeout=10,.user_agent=agent,.accept_http_errors=1},body,capacity);
+    if(transfer!=LUMEN_HTTP_OK)out->problem=route_problem_for(transfer);
+    else {
+        JsonToken tokens[320];Json j;
+        out->problem=ROUTE_FORMAT;
+        if(json_parse(&j,body,tokens,sizeof(tokens)/sizeof(*tokens))) {
+            char code[32];
+            json_string(&j,json_get(&j,0,"code"),code,sizeof(code));
+            if(!strcmp(code,"NoRoute") || !strcmp(code,"NoSegment"))out->problem=ROUTE_NO_PATH;
+            else if(*code && strcmp(code,"Ok"))out->problem=ROUTE_SERVER;
+            else if(!strcmp(code,"Ok")) {
+                int record=json_at(&j,json_get(&j,0,"routes"),0);
+                int geometry=json_get(&j,record,"geometry");
+                double distance=json_number(&j,json_get(&j,record,"distance"));
+                double seconds=json_number(&j,json_get(&j,record,"duration"));
+                if(geometry>=0 && j.tokens[geometry].type=='"' &&
+                   distance>=0 && distance<=50000000 && seconds>=0 && seconds<=100*86400) {
+                    size_t length=(size_t)(j.tokens[geometry].end-j.tokens[geometry].start)+1;
+                    char *line=malloc(length);
+                    if(line) {
+                        json_string(&j,geometry,line,(int)length);
+                        if(route_line(line,out)) {
+                            out->distance=distance;out->seconds=seconds;out->problem=ROUTE_OK;
+                        } else out->count=0;
+                        free(line);
+                    } else out->problem=ROUTE_STORAGE;
                 }
             }
         }
     }
     free(body);
-    return 1; // Pass the classified result to the UI even if no route exists.
 }
 #endif

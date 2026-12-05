@@ -216,7 +216,6 @@ static const Translation translations[]={
 {"Check",{"Check","Check","Échec"}},
 {"Chlorine",{"Chlor","Chlorine","Chlore"}},
 {"Chromium",{"Chrom","Chromium","Chrome"}},
-{"City Builder",{"Städtebau","City Builder","Bâtisseur de villes"}},
 {"Computer",{"Computer","Computer","Ordinateur"}},
 {"Computer denkt …",{"Computer denkt …","Computer is thinking …","L’ordinateur réfléchit…"}},
 {"Connect beenden & Bibliothek aktualisieren",{"Connect beenden & Bibliothek aktualisieren","Stop Connect & refresh library","Arrêter le transfert et actualiser"}},

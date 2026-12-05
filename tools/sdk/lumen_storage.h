@@ -8,6 +8,23 @@
 #include <unistd.h>
 #include <errno.h>
 #include <dirent.h>
+#ifdef __linux__
+#include <sys/syscall.h>
+#endif
+
+/* Some Kindle user-store filesystems do not implement directory fsync.
+ * A file is always fsynced before rename. Flush the backing filesystem if
+ * the directory operation itself is unavailable; never mask real I/O errors. */
+static inline int lumen_storage_sync_dir(int fd) {
+    if(!fsync(fd))return 1;
+    if(errno!=EINVAL && errno!=ENOSYS && errno!=ENOTSUP)return 0;
+#ifdef SYS_syncfs
+    if(!syscall(SYS_syncfs,fd))return 1;
+    if(errno!=EINVAL && errno!=ENOSYS && errno!=ENOTSUP)return 0;
+#endif
+    sync();
+    return 1;
+}
 
 /* Resolve each parent through a directory descriptor. Symbolic links are rejected. */
 static int lumen_storage_parent_at(const char *root,const char *name,int create,char leaf[256]) {
@@ -22,7 +39,7 @@ static int lumen_storage_parent_at(const char *root,const char *name,int create,
         if(!slash)return fd;
         int next=openat(fd,leaf,O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);
         if(next<0 && create && errno==ENOENT) {
-            if((!mkdirat(fd,leaf,0700) || errno==EEXIST) && !fsync(fd))
+            if((!mkdirat(fd,leaf,0700) || errno==EEXIST) && lumen_storage_sync_dir(fd))
                 next=openat(fd,leaf,O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);
         }
         if(next<0)break;
@@ -52,7 +69,7 @@ static int lumen_storage_write_at(const char *root,const char *name,const void *
         if(fclose(file))ok=0;
     } else close(fd);
     if(ok)ok=!renameat(parent,temporary,parent,leaf);
-    if(ok)ok=!fsync(parent);
+    if(ok)ok=lumen_storage_sync_dir(parent);
     else unlinkat(parent,temporary,0);
     close(parent);return ok;
 }
@@ -103,7 +120,7 @@ static inline int lumen_storage_mkdir(const char *name) {
     int parent=lumen_storage_parent(name,1,leaf);
     if(parent<0)return 0;
     int created=!mkdirat(parent,leaf,0700);
-    int ok=created && !fsync(parent);
+    int ok=created && lumen_storage_sync_dir(parent);
     if(!created && errno==EEXIST) {
         struct stat status;
         ok=!fstatat(parent,leaf,&status,AT_SYMLINK_NOFOLLOW) && S_ISDIR(status.st_mode);
@@ -151,7 +168,7 @@ static int lumen_storage_delete(const char *name) {
     char leaf[256];
     int parent=lumen_storage_parent(name,0,leaf);
     if(parent<0)return 0;
-    int ok=!unlinkat(parent,leaf,0) && !fsync(parent);
+    int ok=!unlinkat(parent,leaf,0) && lumen_storage_sync_dir(parent);
     close(parent);return ok;
 }
 #endif

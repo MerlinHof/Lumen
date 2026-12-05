@@ -35,6 +35,11 @@ elif "photon.komoot.io/" in url:
                         "properties":{"name":"Munich" if end else "Rosenheim","country":"Germany"}}]}))
 elif "routing.openstreetmap.de/routed-" in url:
     assert "geometries=polyline6" in url and "generate_hints=false" in url
+    # Model a curl build with neither compression nor useful metadata output.
+    assert not set(sys.argv)&{"--compressed","--write-out","--fail","--insecure"}
+    error=d/"route-error"
+    if error.exists():
+        raise SystemExit(int(error.read_text()))
     def polyline(coords):
         out=""
         last=[0,0]
@@ -55,7 +60,6 @@ elif "routing.openstreetmap.de/routed-" in url:
     else:
         print(json.dumps({"code":"Ok","routes":[{"geometry":polyline([(47.853,12.122),
                          (47.860,12.143),(47.86,12.145)]),"distance":2023,"duration":480}]}),end="")
-    print("\nLUMEN-EFFECTIVE-URL:"+url+"\t"+("400" if failed else "200"))
 else:
     raise SystemExit(22)
 """
@@ -137,8 +141,8 @@ with tempfile.TemporaryDirectory() as tmp:
                          any(c.get('type')=='bitmap' for c in m.get('ui',[])))
         assert any('Loading streets' in c.get('text','') for c in partial['ui'])
         raster=next(c for c in partial['ui'] if c['type']=='bitmap')
-        assert partial['fullscreen']==1 and (raster['x'],raster['y'],raster['w'],raster['h'])==(0,0,600,800)
-        assert not any(c.get('id') in ('download','downloads','saved') for c in partial['ui'])
+        assert partial['fullscreen']==0 and (raster['x'],raster['y'],raster['w'],raster['h'])==(0,56,600,744)
+        assert not any(c.get('id') in ('download','downloads','saved','back-map') for c in partial['ui'])
         app.wait(lambda m:not m.get('tick',0) and
                  any(c.get('type')=='bitmap' for c in m.get('ui',[])))
         first_urls=(base/'requests').read_text().splitlines()
@@ -173,7 +177,16 @@ with tempfile.TemporaryDirectory() as tmp:
         app.click('mode')
         app.wait(lambda m:m.get('request')=='select' and m.get('action')==4)
         app.send('select', action=4, value=1)
+        (base/'route-error').write_text('60')
+        app.click('plan')
+        app.label('Secure route connection failed.')
+        (base/'route-error').write_text('6')
+        time.sleep(1.05)
+        app.click('plan')
+        app.label('Could not find the route server.')
+        (base/'route-error').unlink()
         (base/'route-no-path').touch()
+        time.sleep(1.05)
         app.click('plan')
         app.label('No route for this travel mode.')
         (base/'route-no-path').unlink()
@@ -190,30 +203,19 @@ with tempfile.TemporaryDirectory() as tmp:
                  m.get('text','').startswith('https://www.openstreetmap.org/'))
     finally:
         app.close()
-    # Existing version-1 offline data is still browsable, never changed.
+    # Upgrade cleanup is confined to the former download directory, including
+    # interrupted old writes. Normal display cache and symlink targets survive.
     area_dir=base/'appdata'/'areas-v1'
     area_dir.mkdir()
-    x,y,z=.532,.350,15
-    source=struct.pack('<III4x2di4x4d96s',1,1,1,x,y,z,x-.00003,y-.000025,
-                       x+.00003,y+.000025,b'Legacy offline map')
-    source+=struct.pack('<HHB63s',24000,31000,2,b'Fixture Street')+bytes(68*63)
-    source+=struct.pack('<HHHHBB',8000,16000,60000,45000,2,0)
-    saved=area_dir/'0.bin'
-    saved.write_bytes(source)
+    (area_dir/'0.bin').write_bytes(b'old directory entry')
+    (area_dir/'.lumen-123-45').write_bytes(b'interrupted write')
+    cache_marker=base/'appdata'/'tiles-v1'/'untouched'
+    cache_marker.write_text('display cache marker')
+    (area_dir/'1.bin').symlink_to(cache_marker)
     app=Maps(base)
     try:
-        # The old collection remains accessible as a read-only folder.
-        app.click('saved')
-        app.label('Legacy offline map')
-        before=(base/'requests').read_text()
-        app.click('area:0')
-        app.label('Fixture Street')
-        app.bitmap()
-        app.click('zoom-in')
-        app.send('input',kind=7,x=305,y=335)
-        app.send('input',kind=2,x=345,y=380,dx=40,dy=45)
-        app.bitmap()
-        assert saved.read_bytes()==source and before==(base/'requests').read_text()
+        assert app.messages.get(timeout=3)['fullscreen']==0
+        assert not area_dir.exists() and cache_marker.read_text()=='display cache marker'
     finally:
         app.close()
 with tempfile.TemporaryDirectory() as tmp:
@@ -240,9 +242,9 @@ with tempfile.TemporaryDirectory() as tmp:
         loaded=app.bitmap()
         cmd=next(c for c in loaded['ui'] if c.get('type')=='bitmap')
         assert cmd.get('transient')==1
-        assert (app.raster_dir/cmd['text']).stat().st_size==600*800
+        assert (app.raster_dir/cmd['text']).stat().st_size==600*744
         assert (base/'appdata').read_text()=='unavailable userstore'
     finally:
         app.close()
 
-print('Maps fixtures: center-first progressive tiles, place search, routing with map point, no-route and ETA, attribution, TLS fallback and retry without userstore')
+print('Maps fixtures: standard status bar, progressive tiles, map selection, old curl + route diagnostics, scoped migration, fallback and retry')

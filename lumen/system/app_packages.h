@@ -5,7 +5,7 @@
 #define APP_PACKAGE_API 2
 #define APP_FRAME_MAX 262144
 void app_packages_scan(void);
-void app_packages_seed(void);
+int app_packages_seed(void);
 int app_package_installed(AppId id);
 int app_package_foreground(AppId id);
 int app_package_launcher_order(AppId id);

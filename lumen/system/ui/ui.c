@@ -193,7 +193,7 @@ static void commit_keyboard(void);
 static void keyboard_insert(const char *s);
 static void keyboard_backspace(void);
 
-static void v1_init(void), v1_save(void);
+static void v1_init(int packages_ready), v1_save(void);
 static int v1_tick(void), v1_poll(void);
 static int clipboard_input(const Input *);
 static void clipboard_draw(void), v1_effect(void), v1_close(void);
@@ -1026,13 +1026,13 @@ static void settings_airplane_init(void);
 void ui_init(void) {
     settings_airplane_init();
     app_packages_scan();
-    if(!system_update_trial() || !app_package_foreground(startup_app()))app_packages_seed();
+    const int packages_ready=(!system_update_trial() || !app_package_foreground(startup_app())) && app_packages_seed();
     app_provider_overlay_send(PROVIDER_TEXT_INPUT,"{\"event\":\"prepare\"}");
     app_runtime_init(&runtime, app_leave, NULL);
     library_settings_load();
     apps_init();
     extra_init();
-    v1_init();
+    v1_init(packages_ready);
     if (options[OPT_LANGUAGE] < 0 || options[OPT_LANGUAGE] > 2)
         options[OPT_LANGUAGE] = 0;
     options[OPT_CONFIRM] = 1;
@@ -2180,6 +2180,11 @@ void ui_paint_image(int x, int y, int w, int h, const unsigned char *gray) {
         memcpy(ui_pixels+(y+row)*WIDTH+x, gray+row*w, (size_t)w);
 }
 int64_t ui_clock_millis(void) { return extra_millis(); }
+void ui_refresh_launcher_after_seed(int packages_ready) {
+    launcher_preferences_load(packages_ready);
+    if(active_app()==startup_app() && app_process_owner()==(int)startup_app())
+        app_process_send("{\"event\":\"refresh\"}");
+}
 int ui_prepare_home(void) {
     if(app_package_deleted(startup_app()))return 1;
     if(!app_process_open(startup_app()))return 0;

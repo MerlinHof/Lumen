@@ -32,6 +32,9 @@ typedef struct {
     int redirect_target;
     const char *user_agent;
     const char *cookie_jar;
+    /* Pass raw HTTP error bodies to API parsers without requiring a curl
+       status/URL trailer. The caller must validate the protocol response. */
+    int accept_http_errors;
 } LumenHttpRequest;
 
 static inline int lumen_url_encode(const char *value,char *output,size_t capacity) {
@@ -114,7 +117,7 @@ static inline pid_t lumen_http_start(LumenHttpRequest request,int output,size_t 
     snprintf(bytes,sizeof(bytes),"%zu",limit);
     snprintf(redirects,sizeof(redirects),"%d",request.redirects);
     const char *protocols=request.allow_http ? "=http,https" : "=https";
-    const char *args[40]={"curl","-q","--silent",request.report_status ? "--show-error" : "--fail","--proto",protocols,
+    const char *args[40]={"curl","-q","--silent",(request.report_status || request.accept_http_errors) ? "--show-error" : "--fail","--proto",protocols,
         "--proto-redir",protocols,"--connect-timeout",connect,"--max-time",seconds,
         "--max-filesize",bytes,"--globoff","--user-agent",request.user_agent ?
         request.user_agent : "LUMEN Kindle Reader (https://github.com/MerlinHof/Lumen)"};
@@ -166,7 +169,7 @@ typedef enum {
     LUMEN_HTTP_OK, LUMEN_HTTP_INVALID, LUMEN_HTTP_TRANSPORT,
     LUMEN_HTTP_TIMEOUT, LUMEN_HTTP_REDIRECT_LIMIT, LUMEN_HTTP_TOO_LARGE,
     LUMEN_HTTP_INTERRUPTED, LUMEN_HTTP_BAD_TEXT, LUMEN_HTTP_IO,
-    LUMEN_HTTP_DNS, LUMEN_HTTP_TLS, LUMEN_HTTP_SERVER
+    LUMEN_HTTP_DNS, LUMEN_HTTP_TLS, LUMEN_HTTP_SERVER, LUMEN_HTTP_CLIENT
 } LumenHttpResult;
 
 static inline LumenHttpResult lumen_http_finish(pid_t child) {
@@ -179,6 +182,7 @@ static inline LumenHttpResult lumen_http_finish(pid_t child) {
     if(!WIFEXITED(status))return LUMEN_HTTP_INTERRUPTED;
     switch(WEXITSTATUS(status)) {
     case 0:return LUMEN_HTTP_OK;
+    case 1: case 2: case 4: case 127:return LUMEN_HTTP_CLIENT;
     case 6:return LUMEN_HTTP_DNS; /* CURLE_COULDNT_RESOLVE_HOST */
     case 22:return LUMEN_HTTP_SERVER; /* --fail got a non-success status */
     case 35: case 51: case 58: case 60: case 77: case 82: case 83: case 90: case 91:

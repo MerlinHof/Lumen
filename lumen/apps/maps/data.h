@@ -3,19 +3,15 @@
 
 #include <math.h>
 
-enum { MAP_W=600, MAP_H=800, MAP_X=0, MAP_Y=0, TILE=256,
-       AREA_SLOTS=8, AREA_SEGMENTS=24000, AREA_MARKS=64, ROUTE_POINTS=4096, SEARCH_MAX=7 };
+enum { MAP_W=600, MAP_H=744, MAP_X=0, MAP_Y=56, TILE=256,
+       ROUTE_POINTS=4096, SEARCH_MAX=7 };
 typedef struct { double x,y; } Point;
 typedef struct { double west,north,east,south; } Bounds;
 typedef struct { Point center; int zoom; } Camera;
-typedef struct { uint16_t x1,y1,x2,y2; uint8_t style,pad; } Segment;
-typedef struct { uint16_t x,y; uint8_t style; char label[63]; } AreaMark;
-typedef struct { uint32_t version,count,marks; Camera view; Bounds bounds; char name[96];
-                 AreaMark names[AREA_MARKS]; } AreaHead;
-typedef struct { AreaHead head; Segment items[AREA_SEGMENTS]; } Area;
 typedef struct { char label[144]; Point point; } Place;
 typedef struct { int count; Place hits[SEARCH_MAX]; } Places;
-enum { ROUTE_OK, ROUTE_NO_PATH, ROUTE_NETWORK, ROUTE_FORMAT };
+enum { ROUTE_OK, ROUTE_NO_PATH, ROUTE_NETWORK, ROUTE_FORMAT, ROUTE_DNS,
+       ROUTE_TLS, ROUTE_TIMEOUT, ROUTE_SERVER, ROUTE_CLIENT, ROUTE_SIZE, ROUTE_STORAGE };
 typedef struct { int count,problem; double distance,seconds; Point points[ROUTE_POINTS]; } Route;
 
 static double clampd(double v,double lo,double hi){return fmax(lo,fmin(v,hi));}
@@ -41,12 +37,6 @@ static int valid_camera(Camera c){
     return c.zoom>=2 && c.zoom<=18 && c.center.x>=0 && c.center.x<=1 &&
            c.center.y>=0 && c.center.y<=1;
 }
-static int fits_area(Bounds b) {
-    // At most about 7 km × 6 km at the equator; smaller at higher latitudes.
-    return b.west>=0 && b.north>=0 && b.east<=1 && b.south<=1 &&
-           b.east>b.west && b.south>b.north &&
-           b.east-b.west<=540/4194304.0 && b.south-b.north<=470/4194304.0;
-}
 static int clip_axis(double p,double q,double *lo,double *hi) {
     if(p==0)return q>=0;
     double t=q/p;
@@ -69,9 +59,6 @@ static int clip(Bounds b,Point *a,Point *z) {
     *a=(Point){a->x+dx*low,a->y+dy*low};
     return 1;
 }
-static Point decode_point(Bounds b,uint16_t x,uint16_t y) {
-    return (Point){b.west+(b.east-b.west)*x/65535.,b.north+(b.south-b.north)*y/65535.};
-}
 static void dot(unsigned char *pixels,int x,int y,int gray,int radius) {
     for(int j=y-radius;j<=y+radius;j++)for(int i=x-radius;i<=x+radius;i++)
         if((unsigned)j<MAP_H && (unsigned)i<MAP_W) pixels[j*MAP_W+i]=(unsigned char)gray;
@@ -85,23 +72,6 @@ static void segment(unsigned char *pixels,Point a,Point z,int gray,int radius) {
         if(x==xx && y==yy)break;
         int e=2*err;
         if(e>=dy){err+=dy;x+=sx;}if(e<=dx){err+=dx;y+=sy;}
-    }
-}
-static void draw_area(unsigned char *pixels,const Camera *c,const Area *a) {
-    memset(pixels,241,MAP_W*MAP_H);
-    Bounds b=a->head.bounds;
-    Point tl=screen_point(c,(Point){b.west,b.north});
-    Point br=screen_point(c,(Point){b.east,b.south});
-    int x0=(int)clampd(floor(tl.x),0,MAP_W), x1=(int)clampd(ceil(br.x),0,MAP_W);
-    int y0=(int)clampd(floor(tl.y),0,MAP_H), y1=(int)clampd(ceil(br.y),0,MAP_H);
-    for(int y=y0;y<y1;y++)memset(pixels+y*MAP_W+x0,255,(size_t)(x1-x0));
-    // Draw secondary paths first so major roads stay legible in grayscale.
-    static const int grays[]={174,90,35};
-    for(int pass=0;pass<3;pass++)for(uint32_t i=0;i<a->head.count;i++) {
-        const Segment *s=&a->items[i];
-        if(s->style!=pass)continue;
-        segment(pixels,screen_point(c,decode_point(b,s->x1,s->y1)),
-            screen_point(c,decode_point(b,s->x2,s->y2)),grays[pass],pass==2 && c->zoom>=15);
     }
 }
 #endif

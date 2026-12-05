@@ -86,7 +86,7 @@ static int launcher_import(const char *name,int count) {
 /* Reset the order once on the release that ships the new default layout.
  * This is a separate, persistent migration stamp: old readers can still load
  * launcher-order.txt and a later reboot does not erase new customizations. */
-enum { LAUNCHER_ORDER_REVISION=2 };
+enum { LAUNCHER_ORDER_REVISION=3 };
 static int launcher_order_revision_current(void) {
     char path[2048];
     local_path(path,sizeof(path),"launcher-order-revision");
@@ -103,7 +103,7 @@ static void launcher_record_order_revision(void) {
     int n=snprintf(value,sizeof(value),"%u\n",(unsigned)LAUNCHER_ORDER_REVISION);
     if(n>0 && (size_t)n<sizeof(value))atomic_write(path,value,(size_t)n);
 }
-static void launcher_preferences_load(void) {
+static void launcher_preferences_load(int packages_ready) {
     launcher_defaults();
     int stored=launcher_load(),imported=0;
     if(!stored) {
@@ -113,16 +113,19 @@ static void launcher_preferences_load(void) {
         for(int count=OLD_BUILTIN_COUNT;count>=52 && !imported;count--)
             imported=launcher_import("launcher-16.bin",count);
     }
-    if(!launcher_order_revision_current()) {
+    /* Trial startup uses previous packages until Keep. Do not stamp an order
+       derived from stale extracted manifests or after a failed package install. */
+    if(system_update_trial())return;
+    if(packages_ready && !launcher_order_revision_current()) {
         launcher_manifest_order(); /* Keep the visibility flags loaded above. */
         /* Do not stamp a failed save; retry on the next launch with writable storage. */
         if((!stored && !imported) || launcher_save())launcher_record_order_revision();
     } else if(imported)launcher_save();
 }
-static void v1_init(void) {
+static void v1_init(int packages_ready) {
     if(v1_ready)return;
     v1_ready=1;
-    launcher_preferences_load();
+    launcher_preferences_load(packages_ready);
     media_scan();
 }
 static void v1_save(void) {

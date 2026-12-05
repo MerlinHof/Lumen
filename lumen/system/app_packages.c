@@ -990,22 +990,64 @@ uint64_t app_overlay_frame_serial(int slot) {
     return process ? process->frame_serial : 0;
 }
 static int version_newer(const char*a,const char*b){for(int i=0;i<3;i++){long x=strtol(a,(char**)&a,10),y=strtol(b,(char**)&b,10);if(x!=y)return x>y;if(*a=='.')a++;if(*b=='.')b++;}return 0;}
-void app_packages_seed(void) {
+/* Remove only an explicitly retired package's storage. Directory handles keep
+ * cleanup inside that package even if a save contains a symbolic link. */
+static int remove_retired_at(int directory,const char *name,int depth) {
+    struct stat status;
+    if(fstatat(directory,name,&status,AT_SYMLINK_NOFOLLOW))return errno==ENOENT;
+    if(!S_ISDIR(status.st_mode))return !unlinkat(directory,name,0);
+    if(depth>32)return 0;
+    int fd=openat(directory,name,O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);
+    if(fd<0)return 0;
+    DIR *contents=fdopendir(fd);
+    if(!contents){close(fd);return 0;}
+    int ok=1;
+    for(;;) {
+        errno=0;
+        struct dirent *entry=readdir(contents);
+        if(!entry){if(errno)ok=0;break;}
+        if(!strcmp(entry->d_name,".") || !strcmp(entry->d_name,".."))continue;
+        if(!remove_retired_at(fd,entry->d_name,depth+1))ok=0;
+    }
+    closedir(contents);
+    return ok && !unlinkat(directory,name,AT_REMOVEDIR);
+}
+static void purge_retired_city(void) {
+    static const char *const locations[][2]={
+        {"../appdata","lumen.city"}, {"app-state","lumen.city"},
+        {"../apps","lumen.city"}, {"../app-packages","lumen.city.lumen-app"},
+        {"../apps",".previous-lumen.city"}, {"../apps",".deleted-lumen.city"}
+    };
+    for(size_t i=0;i<sizeof(locations)/sizeof(*locations);i++) {
+        char parent[2048];
+        int n=snprintf(parent,sizeof(parent),"%s/%s",data_root,locations[i][0]);
+        if(n<0 || (size_t)n>=sizeof(parent))continue;
+        int fd=open(parent,O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);
+        if(fd<0)continue;
+        if(!remove_retired_at(fd,locations[i][1],0))
+            fprintf(stderr,"Could not finish removing retired package storage: lumen.city\n");
+        close(fd);
+    }
+}
+int app_packages_seed(void) {
  /* Keep the old executable intact until any system trial can no longer roll back.
-    Remove only the retired app package, never its appdata or shared settings. */
+    Other retired apps keep their data; City Builder is explicitly purged. */
  if(!system_update_trial()) {
     for(size_t i=0;i<sizeof(builtin_retired)/sizeof(*builtin_retired);i++) {
+        if(!strcmp(builtin_retired[i],"lumen.city"))continue; /* confined purge below */
         char path[2048];root(path,builtin_retired[i]);
         package_remove(path);
         snprintf(path,sizeof(path),"%s/../app-packages/%s.lumen-app",data_root,builtin_retired[i]);
         unlink(path);
     }
+    purge_retired_city();
  }
  char directory[2048];snprintf(directory,sizeof(directory),"%s/../app-packages",data_root);
 #ifdef LUMEN_HOST
  if(access(directory,F_OK))snprintf(directory,sizeof(directory),"build/apps/host");
 #endif
- DIR*d=opendir(directory);if(!d)return;Package*p=malloc(sizeof(*p));if(!p){closedir(d);return;}
+ DIR*d=opendir(directory);if(!d)return 0;Package*p=malloc(sizeof(*p));if(!p){closedir(d);return 0;}
+ int ready=1;
  struct dirent*e;
  while((e=readdir(d))) {
    if(e->d_name[0]=='.')continue;char archive[2048];snprintf(archive,sizeof(archive),"%s/%s",directory,e->d_name);
@@ -1014,7 +1056,8 @@ void app_packages_seed(void) {
 #endif
    if(!package_peek(archive,p)||!app_manifest_valid(p)||(deleted(p->id) && !system_package_key(p->id)))continue;
    int id=identify(p->id);
-   if(id<0 || !app_package_installed(id) || version_newer(p->version,entries[id].version))app_package_install(archive);
+   if((id<0 || !app_package_installed(id) || version_newer(p->version,entries[id].version)) &&
+      !app_package_install(archive))ready=0;
  }
- free(p);closedir(d);app_packages_scan();
+ free(p);closedir(d);app_packages_scan();return ready;
 }

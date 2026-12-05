@@ -153,8 +153,8 @@ for app_icon in ('adventures','maps','todo'):
     signature=b'P5\n76 76\n255\n'
     assert artwork.startswith(signature) and len(artwork)==len(signature)+76*76,app_icon
 
-assert default_ids[-21:]==['lumen.'+key for key in (
-    'braintrain','minesweeper','hangman','tetris','snake','chess','tic-tac-toe','2048',
+assert default_ids[-22:]==['lumen.'+key for key in (
+    'adventures','braintrain','minesweeper','hangman','tetris','snake','chess','tic-tac-toe','2048',
     'solitaire','sudoku','wordle','nonograms','hex','bingo','connect-four','knights-tour',
     'sokoban','maze','crossword','sliding-puzzle','frog-solitaire',
 )]

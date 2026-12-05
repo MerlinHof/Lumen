@@ -373,7 +373,7 @@ static const char **choices(int id,int *count) {
     } else if(id==8) {
         *count=READER_TAP_COUNT;
         values[0]=word("Standard","Default","Par défaut");
-        values[1]=word("Mehr Platz vorwärts","More room forward","Plus d’espace pour avancer");
+        values[1]=word("Mehr Platz vorwärts","More room forward","Zone suivante élargie");
         values[2]=word("Breitere Zurück-Zone","Wider back zone","Zone de retour élargie");
         values[3]=word("Blättern am Rand","Edge turns","Tourner par les bords");
         values[4]=word("Linkshändig","Left-handed","Pour gauchers");
@@ -425,7 +425,7 @@ static void draw_settings(void) {
         draw_tap_map(59,READER_MAP_Y);
         int n=0;
         const char **layouts=choices(8,&n);
-        int selected=preferences[8];
+        int selected=choice_index(8);
         lumen_text(235,266,337,41,setting_label(8),PAINT_HEADING,-1,1);
         lumen_dropdown_action("setting-8",235,320,337,49,layouts[selected>=0 && selected<n ? selected : 0]);
         lumen_wrapped(235,384,337,69,word("Menü-Zonen öffnen die Lesewerkzeuge.",

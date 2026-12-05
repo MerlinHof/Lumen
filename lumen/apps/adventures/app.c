@@ -3,6 +3,7 @@
 #include "source.h"
 
 enum { SHELF, PLAY, DISCOVER, RESTART, ADD, PROJECT };
+enum { CATALOG_PAGE_SIZE=7 };
 enum { EDIT_SEARCH=11, EDIT_URL=12, MEASURE_BASE=200, ART_W=504, ART_H=177, CARD_W=248, CARD_H=87, PROJECT_ART_W=528, PROJECT_ART_H=130, SHELF_MAX=48 };
 enum { JOB_DOWNLOAD=1, JOB_IMAGE };
 typedef struct { char slug[65],title[128]; int choices,complete,started; } Adventure;
@@ -17,7 +18,12 @@ int ink_image(const unsigned char *,size_t,unsigned char *,int,int);
 typedef struct { const char *id,*title,*author,*summary,*asset,*cover; } CatalogStory;
 static const CatalogStory catalog[]={
  {"catalog-the-intercept","The Intercept","inkle","Bletchley Park, 1942. A component from the Bombe machine has vanished, and you are under suspicion.","assets/catalog/the-intercept.json","assets/catalog/the-intercept-cover.png"},
- {"catalog-dark-aisle","Dark Aisle: A Retail Roguelike","Nick Bush","The mall has closed for the night. Find your way out in this replayable Ink mini-roguelike.","assets/catalog/dark-aisle.json",NULL}
+ {"catalog-dark-aisle","Dark Aisle: A Retail Roguelike","Nick Bush","The mall has closed for the night. Find your way out in this replayable Ink mini-roguelike.","assets/catalog/dark-aisle.json",NULL},
+ {"catalog-innkeeper","It Is An Innkeeper","IFcoltransG","Run an inn in a land of adventurers. A melancholy tale about the person left behind when heroes go questing.","assets/catalog/innkeeper.json",NULL},
+ {"catalog-dream-on","Dream On","bobon4uto","It is late. Go to sleep or wander through a short, strange story with four endings.","assets/catalog/dream-on.json",NULL},
+ {"catalog-antiu","Contra la letra veintidós","JumpyLetro","A young newcomer to Madrid has urgent news to share. An interactive story in Spanish.","assets/catalog/antiu.json",NULL},
+ {"catalog-station-7","Последний кислород","ttopnikovroma-rgb","The oxygen pump at Station 7 has failed. A science-fiction survival story in Russian.","assets/catalog/station-7.json",NULL},
+ {"catalog-cold-case","Cold Case","Olaf Moriarty Solstrand","A detective arrives at an ice cream parlor to investigate its owner’s murder.","assets/catalog/cold-case.json","assets/catalog/cold-case-title-screen.png"}
 };
 static const CatalogStory *matches[sizeof(catalog)/sizeof(*catalog)];
 static int match_count,project_art;
@@ -31,9 +37,14 @@ static const char *word(const char *de,const char *en,const char *fr) {
     return lumen_language==1 ? en : lumen_language==2 ? fr : de;
 }
 static void set_status(const char *message) {snprintf(status,sizeof(status),"%s",message);}
-static void mark_failure(void) {
-    set_status(word("Geschichte oder Datei nicht lesbar.","Could not read this story or file.",
-        "Impossible de lire cette histoire ou ce fichier."));
+static void save_warning(void) {
+    set_status(word("Fortschritt konnte nicht gespeichert werden.","Progress could not be saved.",
+        "La progression n’a pas pu être enregistrée."));
+}
+static void engine_failure(void) {
+    if(ink_failure==INK_ENGINE) set_status(word("Ink-Engine konnte nicht starten.","Could not start the Ink engine.","Impossible de démarrer le moteur Ink."));
+    else if(ink_failure==INK_FORMAT) set_status(word("Ungültige JSON-Datei.","Invalid JSON file.","Fichier JSON invalide."));
+    else set_status(word("Diese Ink-Geschichte ist nicht kompatibel.","This Ink story is not compatible.","Cette histoire Ink n’est pas compatible."));
 }
 static void path_for(char out[256],const char *slug,const char *suffix,int incoming) {
     snprintf(out,256,"%s/%s%s",incoming ? "inbox" : "progress",slug,suffix);
@@ -73,6 +84,7 @@ static int list_one(const char *name,int directory,void *user) {
     size_t n=strlen(name);
     if(directory || n<=5 || strcmp(name+n-5,".json") || !slug_valid(name,n-5))return 0;
     if(shelf_count>=SHELF_MAX)return 1;
+    for(int i=0;i<shelf_count;i++)if(strlen(shelf[i].slug)==n-5 && !memcmp(shelf[i].slug,name,n-5))return 0;
     Adventure *item=&shelf[shelf_count++];
     memset(item,0,sizeof(*item));memcpy(item->slug,name,n-5);
     InkScene head;
@@ -88,6 +100,10 @@ static int shelf_sort(const void *a,const void *b) {
 }
 static void reload_shelf(void) {
     shelf_count=0;lumen_storage_list("inbox",list_one,NULL);
+    for(size_t i=0;i<sizeof(catalog)/sizeof(*catalog);i++) {
+        InkScene head;
+        if(read_head(catalog[i].id,&head)){char name[80];snprintf(name,sizeof(name),"%s.json",catalog[i].id);list_one(name,0,NULL);}
+    }
     qsort(shelf,(size_t)shelf_count,sizeof(*shelf),shelf_sort);
 }
 static uint32_t fingerprint(const unsigned char *data,size_t bytes) {
@@ -108,10 +124,16 @@ static int save_play(void) {
 }
 static int open_play(const char *slug,int reset) {
     char path[256];unsigned char *source=malloc(INK_JSON_MAX+1);
-    if(!source)return 0;
+    const CatalogStory *verified=catalog_story(slug);
     path_for(path,slug,".json",1);
     size_t bytes=0;
-    if(!lumen_storage_read(path,source,INK_JSON_MAX,&bytes) || !bytes) {free(source);return 0;}
+    if(!source || !(verified ? lumen_storage_read_at(getenv("LUMEN_APP_ASSETS"),verified->asset,source,INK_JSON_MAX,&bytes)
+                              : lumen_storage_read(path,source,INK_JSON_MAX,&bytes)) || !bytes) {
+        free(source);
+        set_status(verified ? word("Ink-Paket unvollständig. Bitte aktualisieren.","Bundled story missing. Update Ink Adventures.","Histoire intégrée manquante. Mettez l’application à jour.")
+                            : word("Ink-Datei fehlt, ist zu groß oder nicht lesbar.","Ink file missing, too large, or unreadable.","Fichier Ink absent, trop grand ou illisible."));
+        return 0;
+    }
     source[bytes]=0;
     InkScene draft={0},head;
     draft.version=1;draft.source=fingerprint(source,bytes);
@@ -131,10 +153,15 @@ static int open_play(const char *slug,int reset) {
     }
     if(!valid)ok=ink_start((const char*)source,bytes,NULL) && ink_advance(&draft,-1);
     free(checkpoint);free(source);
-    if(!ok){ink_close();return 0;}
+    if(!ok){engine_failure();ink_close();return 0;}
+    if(!strcmp(slug,"catalog-cold-case"))
+        for(int i=0;i<draft.count;i++) {
+            char *alias=strchr(draft.choices[i],'|');
+            if(alias)*alias=0;
+        }
     scene=draft;
     snprintf(active,sizeof(active),"%s",slug);
-    if(!valid && !save_play()){ink_close();return 0;}
+    if(!valid && !save_play())save_warning();
     path_for(path,slug,".source",0);
     size_t used=0;remote[0]=0;
     if(lumen_storage_read(path,remote,sizeof(remote)-1,&used))remote[used]=0;
@@ -162,10 +189,13 @@ static void layout_read(void) {
     if(offset!=size)return;
     offsets[n]=(unsigned short)offset;rows=n;ready=1;
 }
+static const char *render_root(void) {return getenv("LUMEN_APP_SURFACES");}
 static int build_raster(const unsigned char *data,size_t size,const char *path,int width,int height) {
     unsigned char *raster=malloc((size_t)width*height);
     if(!raster)return 0;
-    int ok=ink_image(data,size,raster,width,height) && lumen_storage_write(path,raster,(size_t)width*height);
+    int transient=!strcmp(path,"art.gray") || !strcmp(path,"project.gray");
+    const char *root=transient ? render_root() : NULL;
+    int ok=ink_image(data,size,raster,width,height) && (root ? lumen_storage_write_at(root,path,raster,(size_t)width*height) : lumen_storage_write(path,raster,(size_t)width*height));
     free(raster);return ok;
 }
 static void story_cover(const unsigned char *data,size_t size) {
@@ -185,6 +215,10 @@ static void import_explicit_cover(void) {
         if(lumen_storage_read(path,data,INK_JSON_MAX,&size) &&
            build_raster(data,size,output,CARD_W,CARD_H))break;
     }
+    const CatalogStory *verified=catalog_story(active);
+    size_t size=0;
+    if(verified && verified->cover && !lumen_storage_exists(output) && lumen_storage_read_at(getenv("LUMEN_APP_ASSETS"),verified->cover,data,INK_JSON_MAX,&size))
+        build_raster(data,size,output,CARD_W,CARD_H);
     free(data);
 }
 static void stop_job(void) {if(worker>0)lumen_worker_cancel(&worker);job=0;}
@@ -196,7 +230,14 @@ static void art_load(void) {
     unsigned char *data=malloc(INK_JSON_MAX);
     if(!data)return;
     size_t size;
-    if(lumen_storage_read(path,data,INK_JSON_MAX,&size) &&
+    const CatalogStory *verified=catalog_story(active);
+    int bundled=0;
+    if(verified && !strcmp(verified->id,"catalog-cold-case") &&
+       (!strcmp(scene.art,"title-screen.png") || !strcmp(scene.art,"end-screen.png"))) {
+        char asset[128];snprintf(asset,sizeof(asset),"assets/catalog/cold-case-%s",scene.art);
+        bundled=lumen_storage_read_at(getenv("LUMEN_APP_ASSETS"),asset,data,INK_JSON_MAX,&size);
+    }
+    if((bundled || lumen_storage_read(path,data,INK_JSON_MAX,&size)) &&
        build_raster(data,size,"art.gray",ART_W,ART_H)) {
         if(!scene.decisions)story_cover(data,size);
         image_on=1;revision++;free(data);return;
@@ -222,15 +263,21 @@ static void art_load(void) {
 }
 static void enter_adventure(const char *slug,int reset) {
     set_status("");
-    if(!open_play(slug,reset)){mark_failure();view=SHELF;reload_shelf();return;}
+    if(!open_play(slug,reset)){if(view!=PROJECT){view=SHELF;reload_shelf();}return;}
     view=PLAY;measure();art_load();
 }
 static void next_passage(int choice) {
     if(!ink_ctx)return;
     InkScene draft=scene;
     if(ink_advance(&draft,choice)) {
+        if(!strcmp(active,"catalog-cold-case"))
+            for(int i=0;i<draft.count;i++) {
+                char *alias=strchr(draft.choices[i],'|');
+                if(alias)*alias=0;
+            }
         scene=draft;
-        if(save_play()){set_status("");measure();art_load();return;}
+        if(save_play())set_status("");else save_warning();
+        measure();art_load();return;
     }
     char slug[65];snprintf(slug,sizeof(slug),"%s",active);
     enter_adventure(slug,0);
@@ -261,22 +308,7 @@ static int catalog_cover(const CatalogStory *story) {
     free(data);return ok;
 }
 static void catalog_play(const CatalogStory *story) {
-    char path[256];path_for(path,story->id,".json",1);
-    if(lumen_storage_exists(path)){enter_adventure(story->id,0);return;}
-    if(shelf_count>=SHELF_MAX){set_status(word("Das Regal ist voll.","Your shelf is full.","Votre bibliothèque est pleine."));return;}
-    unsigned char *data=malloc(INK_JSON_MAX+1);size_t size=0;
-    if(!data || !lumen_storage_read_at(getenv("LUMEN_APP_ASSETS"),story->asset,data,INK_JSON_MAX,&size) || !size) {
-        free(data);mark_failure();return;
-    }
-    data[size]=0;InkScene first={0};
-    int ok=ink_start((const char*)data,size,NULL) && ink_advance(&first,-1);
-    ink_close();
-    if(ok)ok=lumen_storage_write(path,data,size);
-    if(ok && story->cover && lumen_storage_read_at(getenv("LUMEN_APP_ASSETS"),story->cover,data,INK_JSON_MAX,&size)) {
-        snprintf(path,sizeof(path),"inbox/%s/cover.png",story->id);lumen_storage_write(path,data,size);
-    }
-    free(data);
-    if(ok)enter_adventure(story->id,0);else mark_failure();
+    enter_adventure(story->id,0);
 }
 
 static void start_download(const char *url) {
@@ -299,7 +331,7 @@ static void start_download(const char *url) {
         return;
     }
     worker=lumen_worker_start();
-    if(worker<0){mark_failure();return;}
+    if(worker<0){set_status(word("Download konnte nicht starten.","Could not start the download.","Impossible de démarrer le téléchargement."));return;}
     if(!worker) {
         char *data=malloc(INK_JSON_MAX+1);
         size_t size=0;
@@ -407,13 +439,14 @@ static void draw_search(void) {
         PAINT_BODY,0,1);
     if(worker>0 || *status)
         lumen_text(28,159,544,38,worker>0 ? word("Wird geladen …","Loading stories…","Chargement des histoires…") : status,PAINT_SECONDARY,0,1);
-    for(int i=0;i<6 && page*6+i<match_count;i++) {
-        int at=page*6+i,y=206+i*71;
+    for(int i=0;i<CATALOG_PAGE_SIZE && page*CATALOG_PAGE_SIZE+i<match_count;i++) {
+        int at=page*CATALOG_PAGE_SIZE+i,y=179+i*66;
         char id[24];snprintf(id,sizeof(id),"project-%d",at);
-        lumen_rounded_action(id,28,y,544,68,9);
-        lumen_wrapped(32,y+4,486,60,matches[at]->title,PAINT_BODY,2);
+        lumen_rounded_action(id,28,y,544,65,9);
+        lumen_text(32,y+4,486,33,matches[at]->title,PAINT_BODY,0,1);
+        lumen_text(32,y+36,486,23,matches[at]->author,PAINT_SECONDARY,70,1);
         ui_paint_icon_button(528,y+9,IC_NEXT);
-        lumen_list_divider(28,y+68,572);
+        lumen_list_divider(28,y+65,572);
     }
     if(worker<=0 && !match_count) {
         if(!*status)lumen_wrapped(28,237,544,72,word("Keine passenden Geschichten.","No matching stories.",
@@ -423,7 +456,7 @@ static void draw_search(void) {
             "Ajouter un fichier Ink"),0);
     }
     lumen_wrapped(28,666,544,64,word("Geprüft und ohne Browser spielbar.","Tested and playable without a browser.","Testées et jouables sans navigateur."),PAINT_SECONDARY,2);
-    lumen_pager(746,page,(match_count+5)/6);
+    lumen_pager(746,page,(match_count+CATALOG_PAGE_SIZE-1)/CATALOG_PAGE_SIZE);
 }
 static void draw_add(void) {
     ui_paint_heading(word("Geschichte hinzufügen","Add an Ink story","Ajouter une histoire Ink"),0);
@@ -451,15 +484,16 @@ static void draw_project(void) {
     if(selection<0 || selection>=match_count)return;
     const CatalogStory *story=matches[selection];
     if(!story)return;
-    if(project_art)lumen_bitmap("project.gray",36,125,PROJECT_ART_W,PROJECT_ART_H,project_revision);
+    if(project_art && render_root())lumen_transient_bitmap("project.gray",36,125,PROJECT_ART_W,PROJECT_ART_H,0,project_revision);
+    else if(project_art)lumen_bitmap("project.gray",36,125,PROJECT_ART_W,PROJECT_ART_H,project_revision);
     else folio_mark(36,125,PROJECT_ART_W,PROJECT_ART_H,IC_BOOK);
     lumen_wrapped(36,273,528,78,story->title,PAINT_HEADING,2);
     lumen_text(36,354,528,30,story->author,PAINT_SECONDARY,70,1);
     lumen_wrapped(36,407,528,105,story->summary,PAINT_BODY,4);
     lumen_text(36,530,528,30,word("Offline spielbar · MIT-Lizenz","Playable offline · MIT licensed","Jouable hors ligne · Licence MIT"),PAINT_SECONDARY,70,1);
     if(*status)lumen_wrapped(36,566,528,60,status,PAINT_SECONDARY,2);
-    char path[256];path_for(path,story->id,".json",1);
-    lumen_button_action("verified-play",36,641,528,49,lumen_storage_exists(path) ?
+    InkScene head;
+    lumen_button_action("verified-play",36,641,528,49,read_head(story->id,&head) ?
         word("Spielen","Play story","Jouer") : word("Hinzufügen und spielen","Add and play","Ajouter et jouer"),1);
 }
 
@@ -502,7 +536,11 @@ static void draw_play(void) {
     int pages=text_pages(),at=scene.page<pages ? scene.page : pages-1;
     int first=text_page_start(at),end=text_page_start(at+1),top=159;
     lumen_list_divider(62,133,538);
-    if(!at && image_on) {lumen_bitmap("art.gray",48,146,ART_W,ART_H,revision);top=343;}
+    if(!at && image_on) {
+        if(render_root())lumen_transient_bitmap("art.gray",48,146,ART_W,ART_H,0,revision);
+        else lumen_bitmap("art.gray",48,146,ART_W,ART_H,revision);
+        top=343;
+    }
     for(int i=first;i<end && i<rows;i++)passage_line(i,top+(i-first)*31);
     if(at+1==pages) {
         int inline_y=inline_choice_y();
@@ -594,7 +632,7 @@ static int handle_input(const Input *in) {
         if(view==PLAY) {
             const int count=scene.picking ? (scene.count+5)/6 : text_pages();
             if(in->x<count)scene.page=in->x;
-        } else if((view==DISCOVER && in->x<(match_count+5)/6) ||
+        } else if((view==DISCOVER && in->x<(match_count+CATALOG_PAGE_SIZE-1)/CATALOG_PAGE_SIZE) ||
                   (view==SHELF && in->x<(shelf_count+5)/6))page=in->x;
         return 1;
     }
