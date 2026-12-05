@@ -29,6 +29,7 @@
     [OPT_LOCK_HINT] = 0, \
     [OPT_DATE] = 0, \
     [OPT_BATTERY_PERCENT] = 0, \
+    [OPT_STATUS_WEATHER] = 0, \
     [OPT_LOW_BATTERY_WARNINGS] = 1, \
     [OPT_COVER_CROP] = 1, \
     [OPT_ROUNDING] = 1, \

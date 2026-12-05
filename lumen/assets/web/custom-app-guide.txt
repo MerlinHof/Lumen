@@ -73,6 +73,9 @@ for it. Report what you tested or could not verify.
    Reader can show inline Markdown or app-private documents via the documented
    helpers. Use documented open/intent/service contracts for inter-app
    actions; keep Back behavior and handle unavailable apps.
+   On runtimes that advertise overlay_services, an overlay can use
+   lumen_overlay_service to call a manifest-declared background operation
+   without navigation. Reuse its cache and semantic icons; back off on failure.
    LUMEN_APP_DATA is the app's own persistent storage; LUMEN_APP_ASSETS is
    its packaged read-only material. Use scoped lumen_storage_* helpers,
    atomic writes, versioned data and checkpoint/save hooks. Never read or

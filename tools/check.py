@@ -99,6 +99,28 @@ def run(http=False,native_only=False):
             filename=key+'.lumen-app'
             (packages/filename).symlink_to(ROOT/'build/apps/host'/key/filename)
         subprocess.run([str(tap_zones),directory],check=True)
+    status_weather=compile_test('status-weather','tools/tests/test_status_weather.c',True)
+    with tempfile.TemporaryDirectory(dir=OUT) as directory:
+        profile=Path(directory)
+        packages=profile/'app-packages'
+        packages.mkdir()
+        for key in ('lumen.home','lumen.settings','lumen.status-bar','lumen.weather'):
+            filename=key+'.lumen-app'
+            (packages/filename).symlink_to(ROOT/'build/apps/host'/key/filename)
+        curl=profile/'curl'
+        curl.write_text("""#!/bin/sh
+for url do :; done
+printf '%s\n' "$url" >> "$LUMEN_TEST_WEATHER_TRACE"
+case "$url" in
+  *geocoding-api.open-meteo.com*) printf '%s' '{"results":[{"name":"Prague","latitude":50.1,"longitude":14.4}]}';;
+  *) printf '%s' '{"current":{"temperature_2m":-4,"weather_code":71,"is_day":0},"daily":{"time":["2026-12-05"],"weather_code":[71]}}';;
+esac
+""")
+        curl.chmod(0o755)
+        subprocess.run([str(status_weather),directory],check=True,
+                       env=dict(os.environ,PATH=directory+os.pathsep+os.environ['PATH'],
+                                LUMEN_TEST_WEATHER_TRACE=str(profile/'requests')))
+    subprocess.run([sys.executable,'lumen/apps/weather/test_current.py'],check=True)
     binary=compile_test('virtual-hardware','tools/tests/test_virtual_hardware.c');subprocess.run([str(binary)],check=True)
     sdk=OUT/'sdk'
     subprocess.run(['clang','-O1','-g','-fsanitize=address,undefined','tools/tests/test_sdk.c','-o',str(sdk)],check=True)

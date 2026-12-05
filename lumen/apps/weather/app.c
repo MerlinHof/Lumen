@@ -14,15 +14,8 @@ static void request(void) {
     lumen_app_service("lumen.weather","refresh_forecast",city,1);
 }
 static int stale(void) {
-    const char *root=getenv("LUMEN_APP_DATA");
-    char path[2048];struct stat info;
-    int n=root ? snprintf(path,sizeof(path),"%s/forecast-v1.bin",root) : -1;
-    if(n<=0 || (size_t)n>=sizeof(path) || stat(path,&info)) {
-        root=getenv("LUMEN_LEGACY_DATA");
-        n=root ? snprintf(path,sizeof(path),"%s/weather.json",root) : -1;
-        if(*forecast.city || n<=0 || (size_t)n>=sizeof(path) || stat(path,&info))return 1;
-    }
-    return time(NULL)-info.st_mtime>1800;
+    long age=forecast_age();
+    return age<0 || age>1800;
 }
 static void text(int x,int y,int width,const char *value,PaintText role) {
     lumen_text(x,y,width,40,value,role,-1,1);
@@ -111,12 +104,8 @@ static int input(const Input *in) {
     return 1;
 }
 int main(void) {
-    char saved[256];size_t n=0;
-    if((lumen_storage_read("city.txt",saved,sizeof(saved)-1,&n) ||
-        lumen_legacy_read("weather-city.txt",saved,sizeof(saved)-1,&n)) && n) {
-        while(n && (saved[n-1]=='\r' || saved[n-1]=='\n'))n--;
-        if(n){saved[n]=0;snprintf(city,sizeof(city),"%s",saved);}
-    }
+    char saved[256];
+    if(weather_city_read(0,saved))snprintf(city,sizeof(city),"%s",saved);
     lumen_service_handler=forecast_operation;
     lumen_run(draw,input,NULL);
     return 0;

@@ -25,6 +25,7 @@ const int option_maximum[OPT_COUNT]={
     [OPT_LOCK_HINT]=1,
     [OPT_DATE]=1,
     [OPT_BATTERY_PERCENT]=1,
+    [OPT_STATUS_WEATHER]=1,
     [OPT_LOW_BATTERY_WARNINGS]=1,
     [OPT_COVER_CROP]=1,
     [OPT_ROUNDING]=1,

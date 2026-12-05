@@ -269,6 +269,36 @@ int main(int argc, char **argv) {
     tap_component17("history");
     assert(app_has_back());
     assert(!strcmp(status_navigation_title(),tr("Rechner")));
+    /* Both ink elements should register the same target and invert together. */
+    for(int i=0;i<80 && (overlay_title_x!=47 || status_back_width<=72);i++) {
+        usleep(3000);status_overlay_poll();ui_draw();
+    }
+    int arrow_x=29,label_x=70;
+    assert(overlay_title_x==47 && status_back_width>label_x);
+    int back_target_widget=hit(arrow_x,28);
+    assert(back_target_widget>=0 && hit(label_x,28)==back_target_widget && widgets[back_target_widget].system==WIDGET_SYSTEM_BACK);
+    assert(hit(status_back_width,28)!=back_target_widget);
+    unsigned char back_unpressed[STATUS_HEIGHT*WIDTH];
+    memcpy(back_unpressed,ui_pixels,sizeof(back_unpressed));
+    Input arrow_down={.kind=INPUT_DOWN,.x=arrow_x,.y=28};
+    Input label_down={.kind=INPUT_DOWN,.x=label_x,.y=28};
+    Input cancel_back={.kind=INPUT_CANCEL};
+    for(int end=0;end<2;end++) {
+        assert(ui_input(end ? &label_down : &arrow_down)==3);
+        assert(ui_feedback_active());
+        ui_draw();
+        int arrow_flipped=0,label_flipped=0;
+        for(int y=16;y<40;y++)for(int x=17;x<status_back_width-10;x++) {
+            size_t i=(size_t)y*WIDTH+x;
+            if(back_unpressed[i]<96 && back_unpressed[i]+ui_pixels[i]==255) {
+                if(x<44)arrow_flipped++;
+                if(x>=47)label_flipped++;
+            }
+        }
+        assert(arrow_flipped>20 && label_flipped>20);
+        ui_input(&cancel_back);ui_draw();
+        assert(!ui_feedback_active() && app_has_back());
+    }
     static const char *status_choices[]={"One","Two"};
     open_dropdown(0,status_choices,2,0,320,250,242);
     assert(dropdown && !strcmp(status_navigation_title(),tr("Rechner")));
@@ -281,10 +311,10 @@ int main(int argc, char **argv) {
     assert(!strcmp(status_navigation_title(),return_page));
     tap17(20,20);
     assert(active_app()==calculator_intent.app && app_has_back());
-    tap17(20,20);
+    ui_input(&label_down);tap17(label_x,28);
     assert(active_app()==calculator_intent.app && !app_has_back());
     assert(!strcmp(status_navigation_title(),tr("Startseite")));
-    tap17(20,20);
+    ui_input(&arrow_down);tap17(arrow_x,28);
     assert(active_app()==startup_app());
     char home_title[128];snprintf(home_title,sizeof(home_title),"%s",status_navigation_title());
     open_dropdown(0,status_choices,2,0,320,250,242);

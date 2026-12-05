@@ -1,5 +1,9 @@
 # Changelog
 
+## 9.3.8 beta
+
+- [Optional status bar weather and a combined Back button](releases/9.3.8.md).
+
 ## 9.3.7 beta
 
 - [Device fixes for Reader, Home, Maps and Ink Adventures](releases/9.3.7.md).

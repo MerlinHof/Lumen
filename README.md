@@ -112,7 +112,7 @@ network. The example library uses excerpts and real jackets from
 - **System surfaces:** Home, Control Center, Notifications, Status Bar, Keyboard, Lock Screen. Open Reader from Library; it isn’t a separate Home tile by default.
 
 Lists, Maps and Ink Adventures are available on the beta channel.
-See the [latest beta notes](docs/releases/9.3.7.md). Ink Adventures includes
+See the [latest beta notes](docs/releases/9.3.8.md). Ink Adventures includes
 verified stories ready to play offline; use the [Ink import guide](docs/releases/9.3.1.md#ink-adventures)
 to add your own compatible stories and illustrations.
 

@@ -73,6 +73,27 @@ enum {
     IC_BATTERY,
     IC_WEB,
     IC_REFRESH_SCREEN,
-    IC_LAST = IC_REFRESH_SCREEN
+    IC_WEATHER_SUN,
+    IC_WEATHER_CLOUD,
+    IC_WEATHER_PARTLY,
+    IC_WEATHER_RAIN,
+    IC_WEATHER_SNOW,
+    IC_WEATHER_STORM,
+    IC_WEATHER_FOG,
+    IC_LAST = IC_WEATHER_FOG
 };
+
+/* WMO weather interpretation for apps which own meteorological data.
+ * A consumer should display the returned semantic symbol, not map WMO itself. */
+static inline int lumen_weather_icon(int condition,int is_day) {
+    if(condition==0)return is_day ? IC_WEATHER_SUN : IC_MOON;
+    if(condition==1 || condition==2)return is_day ? IC_WEATHER_PARTLY : IC_WEATHER_CLOUD;
+    if(condition==3)return IC_WEATHER_CLOUD;
+    if(condition==45 || condition==48)return IC_WEATHER_FOG;
+    if(condition==71 || condition==73 || condition==75 || condition==77 ||
+       condition==85 || condition==86)return IC_WEATHER_SNOW;
+    if(condition>=95)return IC_WEATHER_STORM;
+    if(condition>=51)return IC_WEATHER_RAIN;
+    return IC_WEATHER_CLOUD;
+}
 #endif

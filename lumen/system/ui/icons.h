@@ -10,9 +10,48 @@ static void icon_chevron(int cx, int cy, int direction) {
     stroke(cx - 4 * direction, cy - 9, cx + 5 * direction, cy, 3);
     stroke(cx + 5 * direction, cy, cx - 4 * direction, cy + 9, 3);
 }
+static void weather_cloud(int x,int y) {
+    /* Make a single outlined silhouette from the lobes and rounded base. */
+    disc(x+14,y+20,7,0);disc(x+23,y+17,10,0);disc(x+32,y+21,7,0);
+    control_surface(x+5,y+18,34,13,7,0);
+    disc(x+14,y+20,4,255);disc(x+23,y+17,7,255);disc(x+32,y+21,4,255);
+    control_surface(x+8,y+21,28,7,4,255);
+}
+static void weather_sun(int cx,int cy,int small) {
+    ring(cx,cy,small ? 5 : 8,3);
+    const int ray[8][2]={{0,-1},{1,-1},{1,0},{1,1},{0,1},{-1,1},{-1,0},{-1,-1}};
+    for(int i=0;i<8;i++) {
+        int diag=i&1,inner=small ? (diag ? 6 : 8) : (diag ? 9 : 12);
+        int outer=small ? (diag ? 8 : 11) : (diag ? 13 : 18);
+        stroke(cx+ray[i][0]*inner,cy+ray[i][1]*inner,cx+ray[i][0]*outer,cy+ray[i][1]*outer,3);
+    }
+}
 static void icon_native(int x, int y, int kind) {
     int c = x + 22, d = y + 22;
     switch (kind) {
+    case IC_WEATHER_SUN: weather_sun(c,d,0);break;
+    case IC_WEATHER_CLOUD: weather_cloud(x,y+3);break;
+    case IC_WEATHER_PARTLY: weather_sun(x+14,y+13,1);weather_cloud(x+2,y+7);break;
+    case IC_WEATHER_RAIN:
+    case IC_WEATHER_SNOW:
+    case IC_WEATHER_STORM:
+    case IC_WEATHER_FOG:
+        weather_cloud(x,y-3);
+        if(kind==IC_WEATHER_FOG) {
+            stroke(x+8,y+33,x+35,y+33,3);stroke(x+13,y+39,x+31,y+39,2);
+        } else if(kind==IC_WEATHER_RAIN) {
+            for(int i=0;i<3;i++)stroke(x+13+i*9,y+33,x+9+i*9,y+40,3);
+        } else if(kind==IC_WEATHER_SNOW) {
+            for(int i=0;i<3;i++) {
+                int p=x+12+i*10;
+                stroke(p,y+31,p,y+41,2);
+                stroke(p-4,y+33,p+4,y+39,2);stroke(p-4,y+39,p+4,y+33,2);
+            }
+        } else {
+            stroke(x+24,y+29,x+17,y+36,3);
+            stroke(x+17,y+36,x+26,y+36,3);stroke(x+26,y+36,x+21,y+42,3);
+        }
+        break;
     case IC_BATTERY:
         /* Status-bar battery silhouette, scaled onto the 44 px icon grid. */
         control_surface(x+2,y+11,37,22,11,0);

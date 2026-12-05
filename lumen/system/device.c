@@ -866,7 +866,7 @@ int device_wait(Input *input) {
     static int64_t began;
     static int slot;
     memset(input, 0, sizeof(*input));
-    enum { STATUS_PIPE=6+APP_OVERLAY_COUNT, POWER_PIPE, VOLUME_PIPE, WEB_RELEASE_PIPE, POLL_COUNT };
+    enum { STATUS_PIPE=6+APP_OVERLAY_COUNT, POWER_PIPE, VOLUME_PIPE, WEB_RELEASE_PIPE, QUERY_PIPE, POLL_COUNT };
     struct pollfd p[POLL_COUNT] = {
         {touch, POLLIN, 0}, {power, POLLIN, 0}, {eventfd, POLLIN, 0}, {usbfd, POLLIN, 0}, {-1, POLLIN, 0}, {-1, POLLIN, 0}};
     p[VOLUME_PIPE]=(struct pollfd){volumefd,POLLIN,0};
@@ -929,6 +929,9 @@ int device_wait(Input *input) {
         p[5+APP_OVERLAY_COUNT]=(struct pollfd){app_service_fd(),POLLIN,0};
         int service_wait=app_service_wait_ms();
         if(service_wait>=0 && (timeout<0 || service_wait<timeout))timeout=service_wait;
+        p[QUERY_PIPE]=(struct pollfd){app_system_query_fd(),POLLIN,0};
+        int query_wait=app_system_query_wait_ms();
+        if(query_wait>=0 && (timeout<0 || query_wait<timeout))timeout=query_wait;
         p[STATUS_PIPE]=(struct pollfd){status_job.fd,POLLIN,0};
         p[POWER_PIPE]=(struct pollfd){power_job.fd,POLLIN,0};
         int internal=device_internal_wait(now,probe_next,probe_until,status_job,power_job);
@@ -1076,6 +1079,9 @@ int device_wait(Input *input) {
         }
         for(int i=0;i<APP_OVERLAY_COUNT;i++)if(p[5+i].revents&(POLLIN|POLLHUP|POLLERR)) {
             input->kind=INPUT_OVERLAY;input->x=i;return 1;
+        }
+        if(p[QUERY_PIPE].revents&(POLLIN|POLLHUP|POLLERR)) {
+            input->kind=INPUT_STATUS;input->x=0;return 1;
         }
         if (p[5+APP_OVERLAY_COUNT].revents & (POLLIN | POLLHUP | POLLERR)) {
             input->kind=INPUT_APP_SERVICE;

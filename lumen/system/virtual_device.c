@@ -170,12 +170,15 @@ int virtual_device_wait(Input *input) {
         if (touching && !held && touch_started + 550 < deadline) deadline = touch_started + 550;
         if(simulated_power.active && !simulated_power.held && simulated_power.began+POWER_HOLD_MS<deadline)
             deadline=simulated_power.began+POWER_HOLD_MS;
-        struct pollfd fds[3+APP_OVERLAY_COUNT]={{input_fd,POLLIN,0},{app_process_fd(),POLLIN,0}};
+        struct pollfd fds[4+APP_OVERLAY_COUNT]={{input_fd,POLLIN,0},{app_process_fd(),POLLIN,0}};
         for(int i=0;i<APP_OVERLAY_COUNT;i++)fds[2+i]=(struct pollfd){app_overlay_fd(i),POLLIN,0};
         fds[2+APP_OVERLAY_COUNT]=(struct pollfd){app_service_fd(),POLLIN,0};
         int service_wait=app_service_wait_ms();
         if(service_wait>=0 && now+service_wait<deadline)deadline=now+service_wait;
-        int ready = poll(fds, 3+APP_OVERLAY_COUNT, deadline == INT64_MAX ? -1 :
+        fds[3+APP_OVERLAY_COUNT]=(struct pollfd){app_system_query_fd(),POLLIN,0};
+        int query_wait=app_system_query_wait_ms();
+        if(query_wait>=0 && now+query_wait<deadline)deadline=now+query_wait;
+        int ready = poll(fds, 4+APP_OVERLAY_COUNT, deadline == INT64_MAX ? -1 :
                         deadline > now ? (int)(deadline - now) : 0);
         if (ready < 0 && errno == EINTR) continue;
         if (ready < 0) break;
@@ -191,7 +194,7 @@ int virtual_device_wait(Input *input) {
                 return 1;
             }
             if (!app_service_wait_ms()) {input->kind=INPUT_APP_SERVICE;return 1;}
-            if (now >= status_due) {
+            if (!app_system_query_wait_ms() || now >= status_due) {
                 input->kind = INPUT_STATUS;
                 return 1;
             }
@@ -203,6 +206,9 @@ int virtual_device_wait(Input *input) {
             }
             if(fds[2+APP_OVERLAY_COUNT].revents&(POLLIN|POLLHUP|POLLERR)) {
                 input->kind=INPUT_APP_SERVICE;return 1;
+            }
+            if(fds[3+APP_OVERLAY_COUNT].revents&(POLLIN|POLLHUP|POLLERR)) {
+                input->kind=INPUT_STATUS;return 1;
             }
             if(fds[1].revents&(POLLIN|POLLHUP|POLLERR)) {input->kind=INPUT_APP;return 1;}
             continue;

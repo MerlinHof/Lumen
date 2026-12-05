@@ -1150,6 +1150,20 @@ assert any(f.get('request')=='secret' for f in frames)
 assert any(f.get('operation')=='wifi_connect' and f.get('text')=='Wi-Fi fixture\ntest-password' for f in frames)
 assert any(c.get('text')=='Connecting…' for f in frames for c in f.get('ui',[]))
 assert any(f.get('operation')=='check' for f in frames)
+status_weather,_=app_session('lumen.settings',[
+    component('appearance'),dict(event='service',action=1,ok=1,language=1),
+    component('tab','selected','1'),
+    component('status_weather','changed','1'),
+    dict(event='service',action=1,ok=1,language=1,status_weather=1),
+    component('status_weather','changed','0'),
+    dict(event='service',action=1,ok=1,language=1,status_weather=0),
+    component('tab','selected','2')])
+weather_rows=[c for f in status_weather for c in f.get('ui',[]) if c.get('id')=='status_weather']
+assert {c['checked'] for c in weather_rows}=={0,1}
+assert all(c['type']=='switch_row' and c['text']=='Show weather' for c in weather_rows)
+assert not any(c.get('id')=='status_weather' for c in status_weather[-1]['ui'])
+assert [f.get('text') for f in status_weather if f.get('operation')=='preference']==[
+    'status_weather 1','status_weather 0']
 hardware,_=app_session('lumen.settings',[
     component('appearance'),dict(event='service',action=1,ok=1,hardware_controls=1,brightness=-1,bluetooth=-1),
     component('brightness','selected','70'),

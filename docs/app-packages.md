@@ -453,3 +453,18 @@ an exact bounded response in the caller's buffer, accepts embedded NUL,
 and sets `written` to zero on failures. Use this for tiles and thumbnails
 that don't need a scratch file. Check success, byte count and image geometry
 before decoding. Use `lumen_http_download_result` for larger private files.
+
+### Background calls from overlays
+
+A runtime advertising `overlay_services: 1` in the overlay's `open` event
+accepts `lumen_overlay_service(app, operation, data, action)`. This calls any
+installed package's manifest-declared background operation without opening
+or changing the foreground. Give each outstanding call a positive action ID.
+The caller receives `overlay_service_result` with that ID, boolean `ok`, and
+string `data` (up to 2,047 bytes). Failed replies include a `reason` such as
+`busy`, `unavailable`, `closed` or `timeout`. The call times out after
+30 seconds and is canceled if its overlay goes away. Background operations
+should share their app's normal cache and stay read-only for passive display.
+Overlays decide when to refresh and should back off after a busy reply.
+Use a semantic SDK icon ID in app-defined results rather than copying art
+or making another request to the original network provider.

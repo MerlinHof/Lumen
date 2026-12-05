@@ -21,6 +21,7 @@ enum { LUMEN_WIFI_PAGE_SIZE = 7 };
     X("lock_hint", LOCK_HINT) \
     X("auto_time", AUTO_TIME) \
     X("time_zone", ZONE) \
-    X("low_battery_warnings", LOW_BATTERY_WARNINGS)
+    X("low_battery_warnings", LOW_BATTERY_WARNINGS) \
+    X("status_weather", STATUS_WEATHER)
 
 #endif

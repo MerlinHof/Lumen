@@ -17,7 +17,9 @@ int main(void) {
     assert(!options[OPT_KEYBOARD_LANGUAGE]);
     assert(options[OPT_APP_ICON_STYLE]);
     assert(options[OPT_CLOCK] && options[OPT_WIFI] && options[OPT_BATTERY]);
-    assert(!options[OPT_DATE] && !options[OPT_BATTERY_PERCENT]);
+    assert(!options[OPT_DATE] && !options[OPT_BATTERY_PERCENT] && !options[OPT_STATUS_WEATHER]);
+    options[OPT_STATUS_WEATHER]=1;library_settings_save();library_settings_load();
+    assert(options[OPT_STATUS_WEATHER]==1);
     assert(access("build/tests/fresh-data/settings.txt",F_OK)==0);
     options[OPT_KEYBOARD_LANGUAGE]=2;options[OPT_LANGUAGE]=1;settings.size=29;library_settings_save();
     library_settings_load();assert(options[OPT_KEYBOARD_LANGUAGE]==2&&options[OPT_LANGUAGE]==1&&settings.size==29);

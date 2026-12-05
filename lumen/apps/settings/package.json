@@ -3,7 +3,7 @@
   "api": 2,
   "id": "lumen.settings",
   "name": "Einstellungen",
-  "version": "1.3.16",
+  "version": "1.3.17",
   "sources": [
     "app.c"
   ],

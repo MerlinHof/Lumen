@@ -35,6 +35,8 @@ int app_service_wait_ms(void);
 void app_service_poll(void);
 void app_periodic_poll(int awake);
 void app_system_query_poll(void);
+int app_system_query_fd(void);
+int app_system_query_wait_ms(void);
 int app_system_request(PackageProvider role,const char *operation,void (*complete)(const char *));
 int app_process_open(AppId id);
 void app_process_pause(void);

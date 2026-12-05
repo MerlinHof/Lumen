@@ -5,6 +5,9 @@ enum {HOME,WIFI,APPEARANCE,TIME,APPS,SYSTEM,WEB,BATTERY=8};
 #define PREFERENCE_NAME(name, option) name,
 static const char *const preference_names[]={LUMEN_DEVICE_PREFERENCES(PREFERENCE_NAME)};
 #undef PREFERENCE_NAME
+#define PREFERENCE_INDEX(name, option) PREF_##option,
+enum { LUMEN_DEVICE_PREFERENCES(PREFERENCE_INDEX) };
+#undef PREFERENCE_INDEX
 static int screen,tab,page,count,prefs[sizeof(preference_names)/sizeof(*preference_names)],
     sleep_minutes=10,autostart,release_state,enabled,busy;
 static int movable_count,wifi_page_size=LUMEN_WIFI_PAGE_SIZE;
@@ -166,6 +169,8 @@ static void draw_appearance(void) {
             lumen_select_action(id,y,label(i),options[selected<n ? selected : 0]);
         } else toggle_row(id,y,label(i),prefs[i]);
     }
+    if(tab==1)toggle_row(preference_names[PREF_STATUS_WEATHER],543,
+        word("Wetter anzeigen","Show weather","Afficher la météo"),prefs[PREF_STATUS_WEATHER]);
     if(!tab) {
         lumen_slider("brightness",28,475,544,56,
             word("Bildschirmbeleuchtung","Screen brightness","Luminosité de l’écran"),
@@ -520,6 +525,8 @@ static int component_input(void) {
             int selected=1;
             for(int i=0;i<6;i++)if(durations[i]==sleep_minutes)selected=i;
             lumen_select(options,6,selected,30);
+        } else if(screen==APPEARANCE && tab==1 && !strcmp(id,preference_names[PREF_STATUS_WEATHER])) {
+            if(changed)preference(PREF_STATUS_WEATHER,value[0]-'0');
         } else if(clicked && screen==TIME && !prefs[13] && !strcmp(id,"time")) {
             time_t now=time(NULL);struct tm t;localtime_r(&now,&t);
             char text[32];strftime(text,sizeof(text),"%Y-%m-%d %H:%M",&t);

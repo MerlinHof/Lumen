@@ -22,8 +22,8 @@ static const char *status_navigation_title(void) {
 }
 static void status_send(void) {
     typedef struct {
-        int state[10];
-        char name[192],date[32],clock[16],timer[64];
+        int state[11];
+        char name[192],date[32],clock[16],timer[64],front[64];
     } StatusSnapshot;
     static StatusSnapshot sent;
     static int valid;
@@ -45,12 +45,14 @@ static void status_send(void) {
     snprintf(timer_label,sizeof(timer_label),"%s%s%s",timer,*timer && *alarm ? " · " : "",alarm);
     StatusSnapshot snapshot={.state={atoi(status_ui.battery),status_ui.battery_charging,
         !strcmp(status_ui.wifi,"Offline"),can_back(),status_sheet_open(),options[OPT_BATTERY],
-        options[OPT_BATTERY_PERCENT],options[OPT_WIFI],options[OPT_CLOCK],options[OPT_DATE]}};
+        options[OPT_BATTERY_PERCENT],options[OPT_WIFI],options[OPT_CLOCK],options[OPT_DATE],options[OPT_STATUS_WEATHER]}};
     const char *name=status_navigation_title();
+    const char *front=app_package_key(active_app());
     if(alive && valid && !memcmp(sent.state,snapshot.state,sizeof(sent.state)) &&
        !strcmp(sent.name,name) && !strcmp(sent.date,date) && !strcmp(sent.clock,clock) &&
-       !strcmp(sent.timer,timer_label))return;
+       !strcmp(sent.timer,timer_label) && !strcmp(sent.front,front))return;
     snprintf(snapshot.name,sizeof(snapshot.name),"%s",name);
+    snprintf(snapshot.front,sizeof(snapshot.front),"%s",front);
     memcpy(snapshot.date,date,strlen(date)+1);
     memcpy(snapshot.clock,clock,strlen(clock)+1);
     memcpy(snapshot.timer,timer_label,strlen(timer_label)+1);
@@ -59,9 +61,10 @@ static void status_send(void) {
     if(!out)return;
     const int *v=snapshot.state;
     fprintf(out,"{\"event\":\"system_state\",\"battery\":%d,\"charging\":%d,\"offline\":%d,\"back\":%d,"
-        "\"control_center_open\":%d,\"show_battery\":%d,\"show_percent\":%d,\"show_wifi\":%d,\"show_clock\":%d,\"show_date\":%d",
-        v[0],v[1],v[2],v[3],v[4],v[5],v[6],v[7],v[8],v[9]);
+        "\"control_center_open\":%d,\"show_battery\":%d,\"show_percent\":%d,\"show_wifi\":%d,\"show_clock\":%d,\"show_date\":%d,\"show_weather\":%d",
+        v[0],v[1],v[2],v[3],v[4],v[5],v[6],v[7],v[8],v[9],v[10]);
     package_field(out,"name",name);
+    package_field(out,"front_app",front);
     package_field(out,"date",date);package_field(out,"clock",clock);package_field(out,"timer",timer_label);
     fputc('}',out);
     if(!fclose(out) && message) {
@@ -90,7 +93,16 @@ static void header(void) {
     overlay_title_x=overlay_title_width=0;
     if(*frame)overlay_paint(frame,(OverlayBounds){0,0,WIDTH,STATUS_HEIGHT},title);
     int back=can_back();
-    int left=back ? 68 : 24;
+    int left=back ? 68 : 24,back_limit=62;
+    if(back && overlay_title_x>=42 && overlay_title_x<68)
+        for(int i=0;i<status_action_count;i++) {
+            const OverlayAction *action=&status_actions[i];
+            if(strcmp(action->command,"back") || action->bounds.x || action->bounds.y ||
+               action->bounds.h!=STATUS_HEIGHT || action->bounds.w<=62 || action->bounds.w>270)continue;
+            left=overlay_title_x;
+            back_limit=action->bounds.w;
+            break;
+        }
     int width=overlay_title_width>0 ? overlay_title_x+overlay_title_width-left : 195;
     if(width>195)width=195;
     if(width>0)label_ellipsis(left,0,width,STATUS_HEIGHT,title,&small,0);
@@ -108,8 +120,23 @@ static void header(void) {
             button->system=2; /* Include the antialiased glyph in the inversion. */
         }
     }
+    status_back_width=62;
     if(back) {
-        system_region(0,0,62,STATUS_HEIGHT);
+        if(back_limit>62 && width>0) {
+            int ink=textwidth_raw(title,&small);
+            if(ink>width)ink=width;
+            int edge=left+ink+10;
+            status_back_width=edge<62 ? 62 : edge>back_limit ? back_limit : edge;
+        }
+        int before=widget_count;
+        system_region(0,0,status_back_width,STATUS_HEIGHT);
+        if(widget_count>before) {
+            Widget *button=&widgets[before];
+            button->paint_x=8;button->paint_w=status_back_width-8;
+            button->paint_y=(STATUS_HEIGHT-36)/2;button->paint_h=36;
+            button->radius=RADIUS_MEDIUM;
+            button->system=WIDGET_SYSTEM_BACK;
+        }
         icon_sized(9,6,IC_BACK,44);
     }
 }

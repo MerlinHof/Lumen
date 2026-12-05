@@ -45,6 +45,9 @@ static int overlay_provider_slots[PROVIDER_COUNT]={-1,-1,-1,-1,-1,-1,-1,-1,-1,-1
 static AppProcess *service,*periodic_process,*system_query;
 static int64_t system_query_deadline;
 static void (*system_query_result)(const char *data);
+static int query_slot=-1,query_action;
+static uint64_t query_generation;
+static AppProcess *overlay_process(int slot);
 static int64_t periodic_due[APP_LIMIT],periodic_deadline;
 static int64_t periodic_probe;
 static char periodic_key[APP_LIMIT][64];
@@ -468,11 +471,17 @@ static int process_open(AppProcess *p,AppId id,const char *role) {
  if(p==service || p==periodic_process || p==system_query)return 1;
  char*event=NULL;size_t n=0;FILE*f=open_memstream(&event,&n);
  int background_action=p==&foreground && service_background_owner==(int)id ? service_action : 0;
- fprintf(f,"{\"event\":\"open\",\"api\":%d,\"surface_api\":3,\"catalog_query\":1,\"reader_preferences\":1,\"coordinate_space\":\"logical\",\"width\":%d,\"height\":%d,\"content_y\":%d,\"language\":%d,\"background_action\":%d,\"data_dir\":",entries[id].api,WIDTH,HEIGHT,STATUS_HEIGHT,options[OPT_LANGUAGE],background_action);json_text(f,state);fputs(",\"role\":",f);json_text(f,role);fputc('}',f);fclose(f);int ok=process_send(p,event);free(event);return ok;
+ fprintf(f,"{\"event\":\"open\",\"api\":%d,\"surface_api\":3,\"overlay_services\":1,\"catalog_query\":1,\"reader_preferences\":1,\"coordinate_space\":\"logical\",\"width\":%d,\"height\":%d,\"content_y\":%d,\"language\":%d,\"background_action\":%d,\"data_dir\":",entries[id].api,WIDTH,HEIGHT,STATUS_HEIGHT,options[OPT_LANGUAGE],background_action);json_text(f,state);fputs(",\"role\":",f);json_text(f,role);fputc('}',f);fclose(f);int ok=process_send(p,event);free(event);return ok;
 }
 static int wire_true(const char *key) {
     const WireField *field=wire_get(key);
     return field && field->end-field->value==4 && !memcmp(field->value,"true",4);
+}
+static int is_overlay_service_request(const AppProcess *p) {
+    char name[32];
+    if(!wire_bounded_string("request",name,sizeof(name)) || strcmp(name,"overlay_service"))return 0;
+    for(int i=0;i<APP_OVERLAY_COUNT;i++)if(overlays[i]==p)return 1;
+    return 0;
 }
 static int process_poll(AppProcess *p) {
  reap_apps();if(p->child<=0)return 0;flush_events(p);
@@ -486,7 +495,8 @@ static int process_poll(AppProcess *p) {
            const WireField *request=wire_get("request");
            if(request) {
                if(*request->value=='"' && p->incoming_n<APP_REQUEST_MAX && !p->paused &&
-                  (p==&foreground || p==service || p==periodic_process || p==system_query)) {
+                  (p==&foreground || p==service || p==periodic_process || p==system_query ||
+                   is_overlay_service_request(p))) {
                    if(!queue_request(p)) {
                        process_close(p);
                        snprintf(p->failure,sizeof(p->failure),"Zu viele App-Anfragen.");
@@ -539,31 +549,61 @@ static int64_t service_now(void) {
     return (int64_t)now.tv_sec*1000+now.tv_nsec/1000000;
 }
 static void system_query_close(void) {
-    if(!system_query)return;
-    process_close(system_query);
-    free(system_query);
+    if(system_query) {
+        process_close(system_query);
+        free(system_query);
+    }
     system_query=NULL;
     system_query_result=NULL;
+    query_slot=-1;query_generation=0;query_action=0;
+}
+static void overlay_service_reply(int slot,uint64_t generation,int action,int ok,const char *data,const char *reason) {
+    AppProcess *owner=overlay_process(slot);
+    if(!owner || owner->generation!=generation)return;
+    char *event=NULL;size_t bytes=0;
+    FILE *out=open_memstream(&event,&bytes);
+    if(!out)return;
+    fprintf(out,"{\"event\":\"overlay_service_result\",\"action\":%d,\"ok\":%s,\"data\":",
+            action,ok ? "true" : "false");
+    json_text(out,data);fputs(",\"reason\":",out);json_text(out,reason);fputc('}',out);
+    if(!fclose(out) && event)process_send(owner,event);
+    free(event);
+}
+static void system_query_complete(int ok,const char *data,const char *reason) {
+    int slot=query_slot,action=query_action;
+    uint64_t generation=query_generation;
+    void (*complete)(const char *)=system_query_result;
+    system_query_close();
+    if(slot>=0)overlay_service_reply(slot,generation,action,ok,data,reason);
+    else if(ok && complete)complete(data);
+}
+int app_system_query_fd(void) {return system_query ? system_query->read_fd : -1;}
+int app_system_query_wait_ms(void) {
+    if(!system_query)return -1;
+    int64_t remain=system_query_deadline-service_now();
+    return remain>0 ? (int)remain : 0;
 }
 void app_system_query_poll(void) {
     if(!system_query)return;
+    if(query_slot>=0) {
+        AppProcess *owner=overlay_process(query_slot);
+        if(!owner || owner->generation!=query_generation) {system_query_close();return;}
+    }
     process_poll(system_query);
     char *response=take_request(system_query);
     if(response) {
-        char data[2048],kind[48];
+        char data[2048]="",kind[48];
         int ok=wire_read(response) && wire_true("ok") &&
             wire_bounded_string("request",kind,sizeof(kind)) && !strcmp(kind,"service_result") &&
             wire_bounded_string("data",data,sizeof(data));
         free(response);
-        void (*complete)(const char *)=system_query_result;
-        system_query_close();
-        if(ok)complete(data);
-    } else if(system_query->child<=0 || service_now()>=system_query_deadline)system_query_close();
+        system_query_complete(ok,data,ok ? "" : "unavailable");
+    } else if(system_query->child<=0 || !app_system_query_wait_ms())
+        system_query_complete(0,"",system_query->child<=0 ? "closed" : "timeout");
 }
-int app_system_request(PackageProvider provider,const char *operation,void (*complete)(const char *)) {
-    if(system_query || !complete || !package_operation_valid(operation))return 0;
-    int id=app_package_provider_id(provider);
-    if(id<0 || !(entries[id].surfaces & PACKAGE_BACKGROUND))return 0;
+static int system_query_start(int id,const char *caller,const char *operation,const char *data,int timeout) {
+    if(system_query || !app_package_installed(id) || !(entries[id].surfaces & PACKAGE_BACKGROUND) ||
+       !package_operation_valid(operation))return 0;
     char directory[2048];
     root(directory,entries[id].key);
     Package *manifest=malloc(sizeof(*manifest));
@@ -577,14 +617,43 @@ int app_system_request(PackageProvider provider,const char *operation,void (*com
     if(!system_query)return 0;
     system_query->read_fd=system_query->write_fd=system_query->active=-1;
     if(!process_open(system_query,id,"service")){system_query_close();return 0;}
-    char event[240];
-    snprintf(event,sizeof(event),
-        "{\"event\":\"service_call\",\"language\":%d,\"caller\":\"system\",\"operation\":\"%s\",\"data\":\"\"}",
-        options[OPT_LANGUAGE],operation);
-    if(!process_send(system_query,event)){system_query_close();return 0;}
-    system_query_result=complete;
-    system_query_deadline=service_now()+5000;
+    char *event=NULL;size_t bytes=0;
+    FILE *out=open_memstream(&event,&bytes);
+    if(!out){system_query_close();return 0;}
+    fprintf(out,"{\"event\":\"service_call\",\"language\":%d,\"caller\":",options[OPT_LANGUAGE]);
+    json_text(out,caller);fputs(",\"operation\":",out);json_text(out,operation);
+    fputs(",\"data\":",out);json_text(out,data);fputc('}',out);
+    int ok=!fclose(out) && event && process_send(system_query,event);
+    free(event);
+    if(!ok){system_query_close();return 0;}
+    system_query_deadline=service_now()+timeout;
     return 1;
+}
+int app_system_request(PackageProvider provider,const char *operation,void (*complete)(const char *)) {
+    if(!complete)return 0;
+    /* System-owned time-sensitive lookups take precedence over a display widget. */
+    if(query_slot>=0)system_query_complete(0,"","busy");
+    if(!system_query_start(app_package_provider_id(provider),"system",operation,"",5000))return 0;
+    system_query_result=complete;
+    return 1;
+}
+static void overlay_service_request(int slot,AppProcess *owner,char *request) {
+    char key[64],operation[48],data[2048];
+    if(!wire_read(request))return;
+    int action=lumen_number("action");
+    if(action<=0)return;
+    const char *reason="invalid";
+    if(wire_bounded_string("app",key,sizeof(key)) &&
+       wire_bounded_string("operation",operation,sizeof(operation)) &&
+       wire_bounded_string("text",data,sizeof(data))) {
+        int target=identify(key);
+        if(system_query)reason="busy";
+        else if(system_query_start(target,app_package_key(owner->active),operation,data,SERVICE_TIMEOUT_MS)) {
+            query_slot=slot;query_action=action;query_generation=owner->generation;
+            return;
+        } else reason="unavailable";
+    }
+    overlay_service_reply(slot,owner->generation,action,0,"",reason);
 }
 static void periodic_close(void) {
     if(!periodic_process)return;
@@ -969,6 +1038,7 @@ void app_overlay_close(int slot) {
     if(!process)return;
     for(int role=0;role<PROVIDER_COUNT;role++)
         if(overlay_provider_slots[role]==slot)overlay_provider_slots[role]=-1;
+    if(query_slot==slot && query_generation==process->generation)system_query_close();
     process_close(process);
     free(process);
     overlays[slot]=NULL;
@@ -979,7 +1049,14 @@ int app_overlay_event(int slot,const char *event) {
 }
 int app_overlay_poll(int slot) {
     AppProcess *process=overlay_process(slot);
-    return process && process_poll(process);
+    if(!process)return 0;
+    uint64_t before=process->frame_serial;
+    int changed=process_poll(process),requested=0;
+    for(char *request=take_request(process);request;request=take_request(process)) {
+        overlay_service_request(slot,process,request);
+        free(request);requested=1;
+    }
+    return changed && (!requested || before!=process->frame_serial);
 }
 const char *app_overlay_frame(int slot) {
     AppProcess *process=overlay_process(slot);

@@ -568,6 +568,14 @@ static inline void lumen_app_service(const char *app,const char *operation,const
 static inline void lumen_app_service_background(const char *app,const char *operation,const char *data,int action) {
  lumen_app_service_request(app,operation,data,action,1);
 }
+/* Asynchronous background call from an overlay without a foreground intent.
+ * Only manifest-declared service operations can run; replies go to this overlay. */
+static inline void lumen_overlay_service(const char *app,const char *operation,const char *data,int action) {
+ fputs("{\"request\":\"overlay_service\",\"app\":",stdout);lumen_json(app);
+ fputs(",\"operation\":",stdout);lumen_json(operation);
+ fputs(",\"text\":",stdout);lumen_json(data);
+ printf(",\"action\":%d}\n",action);fflush(stdout);
+}
 static inline void lumen_overlay_open(const char *app,int handle,const char *presentation,
                                      const char *anchor,int width,int height,int action) {
  fputs("{\"request\":\"overlay_open\",\"app\":",stdout);lumen_json(app);

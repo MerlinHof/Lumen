@@ -109,6 +109,7 @@ typedef struct {
     int x, y, w, h, system, radius, sides, quiet;
     int paint_x,paint_y,paint_w,paint_h;
 } Widget;
+enum { WIDGET_SYSTEM_BACK=3 };
 static Widget widgets[1024], press_bounds;
 static int widget_count, pressed = -1, press_canceled, down_y, history[64], history_count;
 static int dropdown, drop_target,
@@ -203,6 +204,10 @@ static int v1_sleep_poll(void), v1_sleep_tick(void);
 static void header(void);
 static int status_overlay_poll(void);
 static int status_action(const Input *input);
+static int status_back_width=62;
+static int status_back_hit(const Input *in) {
+    return in->x>=0 && in->x<status_back_width && in->y>=0 && in->y<STATUS_HEIGHT;
+}
 static int keyboard_package_poll(void);
 static void package_back_results(void);
 
@@ -1660,7 +1665,7 @@ static int ui_dispatch_input(const Input *in) {
         return 1;
     }
     if(pending_document>=0 && !sleeping) {
-        if(in->kind==INPUT_TAP && in->x<62 && in->y<STATUS_HEIGHT) {
+        if(in->kind==INPUT_TAP && status_back_hit(in)) {
             pending_document=-1;
             activate_app(history_count ? history[--history_count] : books_provider());
             return 1;
@@ -1695,8 +1700,8 @@ static int ui_dispatch_input(const Input *in) {
     int input18 = keyboard_intercept18(in);
     if (input18 >= 0)
         return input18;
-    int back_release = pressed >= 0 && press_bounds.system && press_bounds.x == 0 &&
-                       press_bounds.y == 0 && press_bounds.w == 62 && in->y < STATUS_HEIGHT+8 && in->x < 70;
+    int back_release = pressed >= 0 && press_bounds.system==WIDGET_SYSTEM_BACK &&
+                       in->y < STATUS_HEIGHT+8 && in->x < press_bounds.w+8;
     int status_tap = in->kind == INPUT_TAP && (in->y < STATUS_HEIGHT || back_release) &&
                      (active_app()!=document_provider() || reader_ui.reader_chrome || app_package_installed(document_provider()));
     int system_pager = !sleeping && !editor_ui.keyboard && !dropdown &&
@@ -1806,11 +1811,10 @@ static int ui_dispatch_input(const Input *in) {
             (in->x < press_bounds.x - 8 || in->x >= press_bounds.x + press_bounds.w + 8 ||
              in->y < press_bounds.y - 8 || in->y >= press_bounds.y + press_bounds.h + 8))
             return 1;
-        if (was >= 0 && press_bounds.system && press_bounds.x == 0 && press_bounds.y == 0 &&
-            press_bounds.w == 62) {
+        if (was >= 0 && press_bounds.system==WIDGET_SYSTEM_BACK) {
             normalized = *in;
-            if (normalized.x > 61)
-                normalized.x = 61;
+            if (normalized.x >= status_back_width)
+                normalized.x = status_back_width-1;
             if (normalized.y >= STATUS_HEIGHT)
                 normalized.y = STATUS_HEIGHT-1;
             in = &normalized;
@@ -1875,8 +1879,8 @@ static int ui_dispatch_input(const Input *in) {
     if(in->kind==INPUT_TAP && y<STATUS_HEIGHT && !editor_ui.keyboard &&
        !dropdown && !battery_popup && status_action(in))return 1;
     if (in->kind == INPUT_TAP && y < STATUS_HEIGHT && (active_app()!=document_provider() || reader_ui.reader_chrome || app_package_installed(document_provider()))) {
-        if(x<62 && app_has_back() && !editor_ui.keyboard && !dropdown){app_process_send("{\"event\":\"back\"}");return 2;}
-        if (x < 62 && can_back()) {
+        if(status_back_hit(in) && app_has_back() && !editor_ui.keyboard && !dropdown){app_process_send("{\"event\":\"back\"}");return 2;}
+        if (status_back_hit(in) && can_back()) {
             apps_pause();
             if (editor_ui.keyboard || dropdown) {
                 if (editor_ui.keyboard && keyboard_multiline())
@@ -2361,7 +2365,7 @@ void ui_feedback_draw(void) {
             unsigned char *pixel=&ui_pixels[(y+y0)*WIDTH+x+x0];
             /* Status glyphs include antialiased arcs that must invert with the
              * icon. Keep other controls' existing binary feedback policy. */
-            if(r.system==2 || *pixel==0 || *pixel==255)*pixel=255-*pixel;
+            if(r.system>=2 || *pixel==0 || *pixel==255)*pixel=255-*pixel;
         }
     }
 }
