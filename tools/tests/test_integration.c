@@ -270,11 +270,11 @@ int main(int argc, char **argv) {
     assert(app_has_back());
     assert(!strcmp(status_navigation_title(),tr("Rechner")));
     /* Both ink elements should register the same target and invert together. */
-    for(int i=0;i<80 && (overlay_title_x!=47 || status_back_width<=72);i++) {
+    for(int i=0;i<80 && (overlay_title_x!=55 || status_back_width<=72);i++) {
         usleep(3000);status_overlay_poll();ui_draw();
     }
     int arrow_x=29,label_x=70;
-    assert(overlay_title_x==47 && status_back_width>label_x);
+    assert(overlay_title_x==55 && status_back_width>label_x);
     int back_target_widget=hit(arrow_x,28);
     assert(back_target_widget>=0 && hit(label_x,28)==back_target_widget && widgets[back_target_widget].system==WIDGET_SYSTEM_BACK);
     assert(hit(status_back_width,28)!=back_target_widget);
@@ -292,7 +292,7 @@ int main(int argc, char **argv) {
             size_t i=(size_t)y*WIDTH+x;
             if(back_unpressed[i]<96 && back_unpressed[i]+ui_pixels[i]==255) {
                 if(x<44)arrow_flipped++;
-                if(x>=47)label_flipped++;
+                if(x>=55)label_flipped++;
             }
         }
         assert(arrow_flipped>20 && label_flipped>20);

@@ -102,10 +102,13 @@ static void legacy_status(void) {
     lumen_end();
 }
 
-static void label(int x,int width,const char *text,int centered,int live,int small) {
+static void hud_label(int x,int width,const char *text,int centered,int live,int small,int black) {
     lumen_cmd("hud_text",x,0,width,56);
     fputs(",\"text\":",stdout);lumen_json(text);
-    printf(",\"center\":%d,\"live\":%d,\"small\":%d}",centered,live,small);
+    printf(",\"center\":%d,\"live\":%d,\"small\":%d,\"black\":%d}",centered,live,small,black);
+}
+static void label(int x,int w,const char *text,int centered,int live,int small) {
+    hud_label(x,w,text,centered,live,small,0);
 }
 static void symbol(int x,int y,int width,int icon) {
     lumen_cmd("symbol",x,y,width,width);
@@ -148,7 +151,7 @@ static void status(void) {
     lumen_string("timer",timer,sizeof(timer));
     int battery=lumen_number("battery"),back=lumen_number("back");
     int with_weather=*temperature!=0;
-    int right=581,left=back ? 47 : 24,battery_left=-1;
+    int right=581,left=back ? 55 : 24,battery_left=-1;
     lumen_begin();
     if(back)symbol(9,6,44,IC_BACK);
     if(lumen_number("show_battery")) {
@@ -182,8 +185,8 @@ static void status(void) {
         const int width=right-330<70 ? right-330 : 70;
         if(width>=54) {
             right-=width;
-            symbol(right+1,15,26,weather_icon);
-            label(right+28,width-28,temperature,0,0,1);
+            hud_label(right,width-27,temperature,1,0,1,1);
+            symbol(right+width-26,15,26,weather_icon);
             action(right,width,"open","lumen.weather","",1);
         }
     }

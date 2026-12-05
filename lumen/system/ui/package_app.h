@@ -586,7 +586,10 @@ static void package_paint_frame_mode(const char *text,int mode) {
                 int length=textwidth_raw(value,font);
                 if(length<w)shift=(w-length)/2;
             }
+            int previous_ink=ink_color;
+            if(package_value(&j,item,"black"))ink_color=-1; /* Explicit primary black, including compact text. */
             label_ellipsis(x+shift,y,w-shift,h,value,font,0);
+            ink_color=previous_ink;
         }
         else if(!strcmp(type,"asset"))package_asset_paint(label,x,y,w,h);
         else if(!strcmp(type,"sprite") && h==w)

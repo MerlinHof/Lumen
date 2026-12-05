@@ -1,5 +1,9 @@
 # Changelog
 
+## 9.3.9 beta
+
+- [Status bar spacing and weather contrast](releases/9.3.9.md).
+
 ## 9.3.8 beta
 
 - [Optional status bar weather and a combined Back button](releases/9.3.8.md).

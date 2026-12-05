@@ -3,7 +3,7 @@
   "api": 2,
   "id": "lumen.status-bar",
   "name": "Statusleiste",
-  "version": "1.0.11",
+  "version": "1.0.12",
   "sources": [
     "app.c"
   ],

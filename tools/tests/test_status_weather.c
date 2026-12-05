@@ -68,6 +68,26 @@ int main(int argc,char **argv) {
     assert(strstr(bar,"-4 °C"));
     char icon[40];snprintf(icon,sizeof(icon),"\"icon\":%d",IC_WEATHER_SNOW);
     assert(strstr(bar,icon));
+    Json json;JsonToken tokens[3000];
+    assert(json_parse(&json,bar,tokens,3000));
+    int entries=json_get(&json,0,"ui"),text_x=-1,icon_x=-1;
+    for(int i=0;;i++) {
+        int entry=json_at(&json,entries,i);
+        if(entry<0)break;
+        char value[24];
+        json_string(&json,json_get(&json,entry,"text"),value,sizeof(value));
+        if(!strcmp(value,"-4 °C")) {
+            assert(package_value(&json,entry,"black")==1);
+            text_x=package_position(&json,entry,"x",WIDTH,1);
+        }
+        if(package_value(&json,entry,"icon")==IC_WEATHER_SNOW)
+            icon_x=package_position(&json,entry,"x",WIDTH,1);
+    }
+    assert(text_x>=weather.x && icon_x>text_x);
+    int darkest=255;
+    for(int y=15;y<42;y++)for(int x=text_x;x<icon_x-1;x++)
+        if(ui_pixels[y*WIDTH+x]<darkest)darkest=ui_pixels[y*WIDTH+x];
+    assert(darkest<UI_SECONDARY_INK);
     const char *preview=getenv("LUMEN_TEST_STATUS_PREVIEW");
     if(preview) {
         FILE *image=fopen(preview,"wb");assert(image);
